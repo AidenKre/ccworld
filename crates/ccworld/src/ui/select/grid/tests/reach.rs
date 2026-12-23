@@ -42,7 +42,7 @@ fn the_top_left_and_bottom_right_corners_lead_to_the_far_ends_of_their_row_and_c
     let bottom = id("Fishing1");
     assert_eq!(
         along_across(h.at(&north_west), h.at(&bottom), Dir::Down),
-        (56, 0)
+        (49, 0)
     );
     assert_eq!(h.step(&north_west, Dir::Up), bottom);
     assert_eq!(h.step(&south_east, Dir::Right), id("Fishing1"));

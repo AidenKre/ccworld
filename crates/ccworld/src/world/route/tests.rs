@@ -458,8 +458,8 @@ fn routes_round_the_island_are_pinned() {
     let (a, b) = (FISHING[3], PIER[0]);
     let west = g.route((a.x, a.y), (b.x, b.y));
     let corners = [
-        (78848, 44288),
-        (67584, 27228),
+        (78848, 40960),
+        (62464, 19036),
         (61440, 18012),
         (39936, 13916),
         (16384, 13916),
@@ -467,7 +467,7 @@ fn routes_round_the_island_are_pinned() {
         (13568, 18752),
     ];
     assert_eq!(west.points(), &corners);
-    assert_eq!(west.len_units(), 329);
+    assert_eq!(west.len_units(), 318);
     // The mole closes the inner harbour to the west, so the way in is round its east end.
     let (a, b) = (ANCHORAGE[8], CALM[1]);
     let east = g.route((a.x, a.y), (b.x, b.y));

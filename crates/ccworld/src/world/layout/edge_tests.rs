@@ -4,7 +4,9 @@
 //! with nothing cut off, the columns move apart as the window widens and the middle rows keep
 //! their share of the sea as it grows taller.
 
-use super::{EDGE_ROOM, FISHING, ROWS, Slot, Spread, fishing_slots, full_move, slot};
+use super::{
+    EDGE_ROOM, FISHING, ROWS, SOUTH_FISHING, Slot, Spread, fishing_slots, full_move, slot,
+};
 use crate::world::dory::{DoryPhase, FLEET_DORIES, MAX_DORIES, Water, dory_rest_points};
 use crate::world::effects::ShipFx;
 use crate::world::extent::{Rect, ship_reach};
@@ -111,7 +113,13 @@ fn reach() -> (Rect, Rect, i32) {
 #[test]
 fn the_sixth_working_ship_takes_the_north_row_on_the_west_side() {
     assert_eq!(FISHING[5], slot(-36, ROWS[0], false, true));
-    assert_eq!(FISHING[6], slot(-86, ROWS[3], false, false));
+    assert_eq!(
+        FISHING[6],
+        Slot {
+            y: fx(160),
+            ..slot(-86, ROWS[3], false, false)
+        }
+    );
     assert_eq!(fishing_slots(&View::sized(136, 40)), FISHING);
 }
 
@@ -278,13 +286,19 @@ fn from_top_and_bottom(view: &View, slots: &[Slot; 12]) -> (Fx, Fx) {
 fn the_north_and_south_rows_lie_close_to_the_top_and_bottom_of_the_sea() {
     let small = View::sized(136, 40);
     let (top0, bottom0) = from_top_and_bottom(&small, &FISHING);
-    assert_eq!((top0 / 256, bottom0 / 256), (42, 28));
+    assert_eq!((top0 / 256, bottom0 / 256), (42, 41));
     let mut whole = 0;
     for (cols, rows) in sweep() {
         let view = View::sized(cols, rows);
         let got = fishing_slots(&view);
         let s = Spread::of(&view);
         let (top, bottom) = from_top_and_bottom(&view, &got);
+        // At 136 x 40, and where there is no more sea below, the south row lies above its line.
+        let south0 = if s.ey_down > 0 {
+            bottom0 - fx(ROWS[3] - SOUTH_FISHING)
+        } else {
+            bottom0
+        };
         let at = format!("{cols}x{rows}");
         let down_whole = |i: usize| got[i].y - FISHING[i].y == full_move(&FISHING[i], &s).1;
         // The inner and outer slot of a row move down together; both are checked.
@@ -296,7 +310,7 @@ fn the_north_and_south_rows_lie_close_to_the_top_and_bottom_of_the_sea() {
         }
         if down_whole(6) && down_whole(1) {
             assert!(
-                (bottom - bottom0).abs() <= 256,
+                (bottom - south0).abs() <= 256,
                 "{at}: south {}",
                 bottom / 256
             );
@@ -345,7 +359,9 @@ fn the_columns_of_a_side_and_row_move_apart_as_the_window_widens() {
 fn the_middle_rows_move_in_step_with_a_taller_window() {
     let middle_at = |rows: u16| {
         let got = fishing_slots(&View::sized(272, rows));
-        let (north, middle, south) = (got[4].y, got[0].y, got[3].y);
+        // The south row's line, on which a ship lies only where the islets leave room.
+        let line = fx(ROWS[3]) + Spread::of(&View::sized(272, rows)).ey_down;
+        let (north, middle, south) = (got[4].y, got[0].y, line);
         assert_eq!(got[2].y, middle, "x {rows}: both sides together");
         let share = i64::from(middle - north) * 156 * 256 / i64::from(south - north);
         assert!((share - 48 * 256).abs() <= 256, "x {rows}: {}", share / 256);

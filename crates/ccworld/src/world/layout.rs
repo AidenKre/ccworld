@@ -16,6 +16,8 @@
 mod docks;
 #[cfg(test)]
 mod edge_tests;
+#[cfg(test)]
+mod islet_tests;
 mod queue;
 #[cfg(test)]
 mod tests;
@@ -25,8 +27,9 @@ mod view_tests;
 use std::collections::BTreeMap;
 
 use super::fixed::{Fx, fx};
-use super::geo::{CX, View};
+use super::geo::{CX, View, clear_of_islets};
 use super::route::open_at;
+use super::ship::{Rig, hull_len};
 
 pub use docks::{CALM, PIER, PITCH};
 use queue::Held;
@@ -78,6 +81,19 @@ const fn slot(x: i32, y: i32, mirror: bool, label_above: bool) -> Slot {
     }
 }
 
+/// The world y of the waterline of the south row's fishing slots at 136 x 40: north of their
+/// row's line, on which the outer ones would lie 8 and 14 units from the islets below. A window
+/// with more sea below lets them down to their line and beyond, where the islets leave room.
+pub const SOUTH_FISHING: i32 = 160;
+
+/// A fishing slot of the south row: at `SOUTH_FISHING`, in the line of `ROWS[3]`.
+const fn south(x: i32, mirror: bool) -> Slot {
+    Slot {
+        y: fx(SOUTH_FISHING),
+        ..slot(x, ROWS[3], mirror, false)
+    }
+}
+
 /// The anchorage, in number order: the north row from the middle outward, west then east,
 /// then the three south slots clear of the gray dock's outer berths. Only ships that find
 /// their dock full wait here, and at most eight can: twelve blocked ships less the wooden
@@ -105,18 +121,28 @@ pub const ANCHORAGE: [Slot; 9] = [
 /// all north.
 pub const FISHING: [Slot; 12] = [
     slot(308, ROWS[1], true, false),
-    slot(-36, ROWS[3], false, false),
+    south(-36, false),
     slot(-36, ROWS[1], false, false),
-    slot(308, ROWS[3], true, false),
+    south(308, true),
     slot(308, ROWS[0], true, true),
     slot(-36, ROWS[0], false, true),
-    slot(-86, ROWS[3], false, false),
-    slot(358, ROWS[3], true, false),
+    south(-86, false),
+    south(358, true),
     slot(358, ROWS[1], true, false),
     slot(-86, ROWS[1], false, false),
     slot(358, ROWS[0], true, true),
     slot(-86, ROWS[0], false, true),
 ];
+
+/// The least open water, in world units, between the hull of a ship in a fishing slot and the
+/// coast of any islet, so that it reads as fishing at sea and not as moored.
+pub const ISLET_WATER: i32 = 20;
+
+/// Whether a fishing ship can lie at the world point in `view`: open water for its hull
+/// (`route::open_at`) with `ISLET_WATER` to every islet for the longest hull.
+fn fishable(view: &View, x: Fx, y: Fx) -> bool {
+    open_at(view, x, y) && clear_of_islets(x, y, hull_len(Rig::Ship) / 2, fx(ISLET_WATER))
+}
 
 /// World units between the two columns of fishing slots of one side and row, which is as wide as
 /// a fishing ship's label may be, so that two ships side by side have labels that tile.
@@ -167,7 +193,8 @@ fn outer_reach() -> Fx {
 /// columns of a side move apart. Down, the rows are stretched with the sea: the north row
 /// moves up by `ey_up`, the south row down by `ey_down`, and a row between by the share of
 /// both that its place between them gives, so every row keeps its distance from the sea's
-/// edge in its own proportion.
+/// edge in its own proportion. A slot that lies north of its row's line also moves down to it,
+/// once there is more sea below.
 fn full_move(slot: &Slot, spread: &Spread) -> (Fx, Fx) {
     let base_room = (CX - View::new(1).to_world(0, 0).0) - outer_reach();
     let outer = (spread.ex - (fx(EDGE_ROOM) - base_room)).max(0);
@@ -179,7 +206,12 @@ fn full_move(slot: &Slot, spread: &Spread) -> (Fx, Fx) {
     let (top, span) = (fx(ROWS[0]), fx(ROWS[3] - ROWS[0]));
     let stretch =
         i64::from(spread.ey_up + spread.ey_down) * i64::from(slot.row - top) / i64::from(span);
-    let dy = i32::try_from(stretch).unwrap_or(0) - spread.ey_up;
+    let lift = if spread.ey_down > 0 {
+        slot.row - slot.y
+    } else {
+        0
+    };
+    let dy = i32::try_from(stretch).unwrap_or(0) - spread.ey_up + lift;
     (if slot.x < CX { -dx } else { dx }, dy)
 }
 
@@ -202,9 +234,9 @@ pub fn fishing_slots(view: &View) -> [Slot; 12] {
 
 /// The fishing slots in `view` in `FISHING`'s order: each moves out as far as
 /// `Spread::of(view)` and `full_move` say. The slots of one side and row (the two columns that share a row) are cut together:
-/// if the whole move would land one of them on land, a skerry, an islet or the works
-/// (`route::open_at`), the group keeps the furthest sixteenth of the move across at which
-/// some sixteenth of the move down puts all of them on open water, and of those the furthest
+/// if the whole move would land one of them on land, a skerry or the works, or bring it near an
+/// islet (`fishable`), the group keeps the furthest sixteenth of the move across at which
+/// some sixteenth of the move down suits all of them, and of those the furthest
 /// down. The move across is the one kept whole first because it is what takes the ships to the
 /// edges; the islets that close a slot lie in its row, below it. At 136 x 40 the slots are
 /// `FISHING`. A slot keeps its mirror, label side and row.
@@ -228,7 +260,7 @@ fn spread_slots(view: &View) -> [Slot; 12] {
         let all_open = |k: (i32, i32)| {
             group().all(|s| {
                 let (x, y) = moved(s, k);
-                open_at(view, x, y)
+                fishable(view, x, y)
             })
         };
         let k = parts().find(|&k| all_open(k)).unwrap_or((0, 0));
