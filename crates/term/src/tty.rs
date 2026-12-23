@@ -11,6 +11,7 @@ use std::sync::{OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+pub(crate) mod outbox;
 #[cfg(test)]
 mod tests;
 

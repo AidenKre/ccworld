@@ -12,6 +12,7 @@ mod notify;
 mod panic_hook;
 mod resize;
 mod signals;
+mod stalled;
 mod stats;
 
 use super::{Incoming, Kitty, Parts, REMOTE_OFF};
