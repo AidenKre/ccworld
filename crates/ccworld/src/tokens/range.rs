@@ -16,7 +16,7 @@ pub use detail::{details, details_hours};
 
 pub use breakdown::{Period, When, breakdown};
 
-use super::{History, Label, OffsetAt, Tally, day_start, local_day};
+use super::{History, Label, OffsetAt, SmallMap, Tally, day_start, local_day};
 
 /// A span of time, as the table counts it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,6 +172,28 @@ struct Window {
 }
 
 impl Window {
+    /// The hours from `from_s` up to `until_s`, and no day totals.
+    fn hours_between(from_s: u64, until_s: u64) -> Window {
+        Window {
+            hours_from_s: from_s,
+            hours_until_s: until_s,
+            days_from: None,
+            bounded: true,
+        }
+    }
+
+    /// The buckets of a session's `hours` and `days` that fall in the window.
+    fn parts<'a, V>(
+        &self,
+        hours: &'a SmallMap<u64, V>,
+        days: &'a SmallMap<i64, V>,
+    ) -> impl Iterator<Item = &'a V> {
+        let hours = hours.range(self.hours_from_s..self.hours_until_s);
+        let first = self.days_from.into_iter();
+        let since = first.flat_map(move |day| days.range(day..).map(|(_, part)| part));
+        hours.map(|(_, part)| part).chain(since)
+    }
+
     /// The window of `range` at `now_s`: a call or two of `offset_at`, never one for each
     /// bucket.
     fn of(range: Range, now_s: u64, offset_at: OffsetAt) -> Window {
@@ -231,12 +253,7 @@ pub fn query_hours(
     live: &BTreeSet<String>,
     offset_at: OffsetAt,
 ) -> Table {
-    let window = Window {
-        hours_from_s: from_s,
-        hours_until_s: until_s,
-        days_from: None,
-        bounded: true,
-    };
+    let window = Window::hours_between(from_s, until_s);
     sum(history, &window, live, offset_at)
 }
 
@@ -246,16 +263,7 @@ fn sum(history: &History, window: &Window, live: &BTreeSet<String>, offset_at: O
     let mut total = Tally::default();
     for (id, session) in &history.sessions {
         let mut tally = Tally::default();
-        // `BTreeMap::range` panics on an end before the start.
-        let hours = window.hours_from_s..window.hours_until_s.max(window.hours_from_s);
-        for part in session.hours.range(hours).map(|(_, t)| t) {
-            tally.add(part);
-        }
-        for part in window
-            .days_from
-            .iter()
-            .flat_map(|&from| session.days.range(from..).map(|(_, t)| t))
-        {
+        for part in window.parts(&session.hours, &session.days) {
             tally.add(part);
         }
         if tally == Tally::default() {
