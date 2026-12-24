@@ -14,10 +14,12 @@ pub struct Binding {
     /// What the hint under the panel says of them; `None` for a key only the legend lists, as
     /// the hint has no room for every one.
     pub hint: Option<&'static str>,
+    /// The porthole's: listed only where the terminal can open one.
+    pub porthole: bool,
 }
 
 /// Every key of the map, in the order shown.
-pub const BINDINGS: [Binding; 11] = [
+pub const BINDINGS: [Binding; 14] = [
     key(
         "h j k l, arrows",
         "move to the ship that way",
@@ -34,6 +36,13 @@ pub const BINDINGS: [Binding; 11] = [
         None,
     ),
     key("Enter", "switch to the selected session", Some("Enter go")),
+    porthole(
+        "p",
+        "look into the selected session's window",
+        Some("p porthole"),
+    ),
+    porthole("i", "in the porthole: type to that session", None),
+    porthole("Ctrl-]", "stop typing", None),
     key("r", "rename the selected session", Some("r rename")),
     key(
         "L",
@@ -52,15 +61,35 @@ pub const BINDINGS: [Binding; 11] = [
 ];
 
 const fn key(keys: &'static str, does: &'static str, hint: Option<&'static str>) -> Binding {
-    Binding { keys, does, hint }
+    Binding {
+        keys,
+        does,
+        hint,
+        porthole: false,
+    }
 }
 
-/// The hint under the panel.
+const fn porthole(keys: &'static str, does: &'static str, hint: Option<&'static str>) -> Binding {
+    Binding {
+        porthole: true,
+        ..key(keys, does, hint)
+    }
+}
+
+/// The keys to list, the porthole's among them only when `porthole`, as the terminal can then
+/// open one.
+pub fn listed(porthole: bool) -> impl Iterator<Item = &'static Binding> {
+    BINDINGS.iter().filter(move |b| porthole || !b.porthole)
+}
+
+/// The hint under the panel, which names the porthole only when `porthole`.
 #[must_use]
-pub fn hint() -> &'static str {
-    static HINT: LazyLock<String> = LazyLock::new(|| {
-        let shown: Vec<&str> = BINDINGS.iter().filter_map(|b| b.hint).collect();
-        shown.join(crate::ui::text::SEP)
+pub fn hint(porthole: bool) -> &'static str {
+    static HINTS: LazyLock<[String; 2]> = LazyLock::new(|| {
+        [false, true].map(|porthole| {
+            let shown: Vec<&str> = listed(porthole).filter_map(|b| b.hint).collect();
+            shown.join(crate::ui::text::SEP)
+        })
     });
-    &HINT
+    &HINTS[usize::from(porthole)]
 }

@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::model::types::{Activity, BlockReason, Usage, UsageWindow};
-use crate::ui::keys::hint;
 use crate::ui::labels::{COVERED, MIN_COLS, MIN_ROWS};
 use crate::ui::text::LocalTime;
 
@@ -142,14 +141,14 @@ fn panel_rows_have_every_cell_filled() {
 fn the_key_hint_is_centred_on_the_bottom_border() {
     let grid = blocked_grid();
     let r39 = row_text(&grid, 39);
-    assert!(r39.contains(hint()));
+    assert!(r39.contains(keys::hint(false)));
     let left = r39.chars().take_while(|&c| c == '╰' || c == '─').count();
     let right = r39
         .chars()
         .rev()
         .take_while(|&c| c == '╯' || c == '─')
         .count();
-    assert_eq!(left + hint().chars().count() + 2 + right, 136);
+    assert_eq!(left + keys::hint(false).chars().count() + 2 + right, 136);
     assert!(left.abs_diff(right) <= 1, "{left} vs {right}: {r39}");
     assert!(left > 10 && right > 10);
     assert!(r39.starts_with("╰─"));
@@ -464,8 +463,9 @@ fn the_empty_fleet_row_is_filled_to_the_border() {
 
 #[test]
 fn the_help_line_names_the_lighthouse_key_and_no_other() {
-    let named = hint().contains(" · r rename · L lighthouse · s settings · ");
-    assert!(named && !hint().contains("o lighthouse"), "{}", hint());
+    let help = keys::hint(false);
+    let named = help.contains(" · r rename · L lighthouse · s settings · ");
+    assert!(named && !help.contains("o lighthouse"), "{help}");
     assert!(row_text(&blocked_grid(), 39).contains("L lighthouse"));
 }
 

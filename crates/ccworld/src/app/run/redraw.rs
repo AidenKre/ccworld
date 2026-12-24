@@ -230,7 +230,7 @@ impl App {
             boxes[2] = self.draw_watch(frame, view);
             boxes[3] = self
                 .draw_porthole(frame, view, now_ms)
-                .or_else(|| self.legend.and_then(|_| legend::draw(frame)));
+                .or_else(|| self.legend.and_then(|open| legend::draw(frame, open)));
         }
         boxes
     }

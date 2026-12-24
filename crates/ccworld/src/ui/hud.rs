@@ -31,8 +31,6 @@ pub struct Hud<'a> {
     pub local: LocalTime<'a>,
 }
 
-/// What the hint gains, after `Enter go`, where a porthole can be opened.
-const PORTHOLE_KEY: &str = " · p porthole";
 /// Fewest columns a notice needs; with fewer left it is dropped, not squeezed.
 pub const MIN_NOTICE_COLS: u16 = 12;
 /// Blank columns kept between the top bar and the notices.
@@ -385,11 +383,7 @@ fn boxed_row(w: usize, content: &[Seg], hint: &str) -> Vec<Seg> {
 /// The panel's bottom border with the key hint centred.
 fn bottom_row(w: usize, porthole: bool) -> Vec<Seg> {
     let inner = w - 2;
-    let mut keys = keys::hint().to_owned();
-    if porthole {
-        keys = keys.replace("Enter go", &["Enter go", PORTHOLE_KEY].concat());
-    }
-    let hint = truncate(&format!(" {keys} "), inner);
+    let hint = truncate(&format!(" {} ", keys::hint(porthole)), inner);
     let rest = inner - width(&hint);
     let left = rest / 2;
     vec![

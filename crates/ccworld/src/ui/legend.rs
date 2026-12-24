@@ -5,16 +5,19 @@
 
 use ccworld_term::{Frame, Key};
 
-use crate::ui::keys::BINDINGS;
+use crate::ui::keys::listed;
 use crate::ui::settings::{clear_blocks, draw_box, put};
 use crate::ui::text::Tone;
 
 #[cfg(test)]
 mod tests;
 
-/// The box while it is open; it keeps nothing.
+/// The box while it is open.
 #[derive(Clone, Copy, Debug)]
-pub struct Open;
+pub struct Open {
+    /// Whether the porthole's keys are listed: only where the terminal can open one.
+    pub porthole: bool,
+}
 
 /// Box width in cells.
 const BOX_W: u16 = 100;
@@ -72,11 +75,11 @@ pub fn closes(key: Key) -> bool {
     matches!(key, Key::Esc | Key::Char('q' | '?'))
 }
 
-/// Draws the box centred over `frame`, or nothing when the frame cannot hold it. Returns the
-/// box drawn, as left column, top row, columns and rows.
-pub fn draw(frame: &mut Frame) -> Option<(u16, u16, u16, u16)> {
+/// Draws the box `open` centred over `frame`, or nothing when the frame cannot hold it. Returns
+/// the box drawn, as left column, top row, columns and rows.
+pub fn draw(frame: &mut Frame, open: Open) -> Option<(u16, u16, u16, u16)> {
     let signs = u16::try_from(SIGNS.len()).ok()?;
-    let keys = u16::try_from(BINDINGS.len()).ok()?;
+    let keys = u16::try_from(listed(open.porthole).count()).ok()?;
     // Two borders, two titles, a gap between the parts and one before the key line.
     let h = signs + keys + 8;
     if frame.cols() < BOX_W || frame.rows() < h {
@@ -95,7 +98,7 @@ pub fn draw(frame: &mut Frame) -> Option<(u16, u16, u16, u16)> {
     }
     put(frame, at, row + 1, "Keys", Tone::Bright);
     row += 2;
-    for b in &BINDINGS {
+    for b in listed(open.porthole) {
         put(frame, at, row, b.keys, Tone::Alert);
         put(frame, at + LABEL_W, row, b.does, Tone::Text);
         row += 1;

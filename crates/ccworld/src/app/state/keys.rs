@@ -45,7 +45,10 @@ impl App {
             Key::Char('u') => self.open_usage(now_ms),
             Key::Char('w') => self.open_watch(now_ms),
             Key::Char('p') => self.open_porthole(selected, term, now_ms),
-            Key::Char('?') => self.legend = Some(legend::Open),
+            Key::Char('?') => {
+                let porthole = term.reaches_screens();
+                self.legend = Some(legend::Open { porthole });
+            }
             Key::Char('r') => {
                 if let Some(id) = selected
                     && let Some(name) = self.fleet.edit_name_of(&id)

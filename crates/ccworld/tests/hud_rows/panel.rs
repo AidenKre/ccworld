@@ -266,7 +266,7 @@ fn the_bottom_border_names_the_settings_key_and_cuts_nothing() {
         "{bottom}"
     );
     assert!(
-        bottom.contains(&format!("─ {} ─", keys::hint())),
+        bottom.contains(&format!("─ {} ─", keys::hint(false))),
         "{bottom}"
     );
     assert!(!bottom.contains('…'), "{bottom}");
