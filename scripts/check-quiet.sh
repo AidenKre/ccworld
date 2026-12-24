@@ -8,7 +8,7 @@
 set -u
 
 # Steps of `make check-task`, with `check-fast` (guard, fmt) written out.
-steps="guard fmt lint docs test-changed secrets"
+steps="guard fmt lint docs test-suite secrets"
 
 cd "$(dirname "$0")/.." || exit 1
 

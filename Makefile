@@ -4,7 +4,7 @@
 # targets mirror its "Checked by" column; if the two disagree, CONSTRAINTS.md wins.
 #
 #   make check-fast   after an edit                floor guard, format                    (seconds)
-#   make check-task   before handing work back     + lint, docs, the change's tests, secrets (under 90 s)
+#   make check-task   before handing work back     + lint, docs, the whole suite, secrets   (under 90 s)
 #   make pre-push     before the first push      + mutation testing of the diff, niced, 2 jobs
 #   make check-full   before a pull request, in CI + the whole suite with coverage, mutation testing,
 #                                                    dependency policy
@@ -32,11 +32,11 @@ COVERAGE_RUN = $(HERMETIC) LLVM_PROFILE_FILE_NAME='ccworld-%8m.profraw' \
 	cargo llvm-cov nextest --cargo-profile ci --all-features --locked --lcov
 COVERAGE_JUDGE = diff-cover $(LCOV) --compare-branch $(BASE) --include-untracked --fail-under 80
 
-.PHONY: check-fast check-task check-full check-full-checks check-static pre-push guard fmt lint docs test test-changed coverage coverage-part coverage-judge mutants mutants-baseline warm-mutants secrets deps
+.PHONY: check-fast check-task check-full check-full-checks check-static pre-push guard fmt lint docs test test-suite test-changed coverage coverage-part coverage-judge mutants mutants-baseline warm-mutants secrets deps
 
 check-fast: guard fmt
-check-task: check-fast lint docs test-changed secrets
-# coverage runs every test test-changed would, so check-full does not run them twice.
+check-task: check-fast lint docs test-suite secrets
+# coverage runs every test test-suite would, so check-full does not run them twice.
 check-full: check-full-checks mutants
 # Everything in check-full but mutation testing. CI runs it beside the mutation shards: check-static
 # and the coverage parts on runners of their own (docs/decisions/0087, 0109), and check-full's job
@@ -49,7 +49,7 @@ check-static: check-fast lint docs secrets deps
 # The mutant copies go to target/mutants-tmp, removed when the run ends or is interrupted. Exit 3
 # means the change has too many mutants to run here: split it.
 pre-push:
-	nice -n 19 env CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 $(MAKE) check-task
+	nice -n 19 env CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 NEXTEST_TEST_THREADS=2 $(MAKE) check-task
 	rm -rf target/mutants-tmp; mkdir -p target/mutants-tmp; \
 	trap 'rm -rf target/mutants-tmp' EXIT INT TERM; \
 	$(HERMETIC) nice -n 19 env TMPDIR="$(CURDIR)/target/mutants-tmp" MUTATION_JOBS=2 node scripts/mutation-gate.mjs --base $(BASE) --min 80
@@ -75,7 +75,12 @@ test:
 	$(HERMETIC) cargo nextest run --all-features --locked
 	$(HERMETIC) cargo test --doc --all-features --locked
 
-# The unit tests of the changed modules and every integration test; see scripts/test-changed.mjs.
+# The whole suite, built with the `ci` profile as the coverage run and the mutation gate are.
+test-suite:
+	$(HERMETIC) cargo nextest run --cargo-profile ci --all-features --locked
+
+# The unit tests of the changed modules and every integration test, in no stage; see
+# scripts/test-changed.mjs.
 test-changed:
 	$(HERMETIC) node scripts/test-changed.mjs --base $(BASE)
 
