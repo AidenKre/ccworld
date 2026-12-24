@@ -1,7 +1,7 @@
 # 0185. A thread of its own writes to the terminal, and a frame it has no room for is skipped
 
 Date: 2026-12-23
-Status: accepted
+Status: accepted; amended by 0190 (no frame is waited for)
 
 ## Context
 The main loop wrote to the tty with blocking writes. A terminal can stop reading its output for

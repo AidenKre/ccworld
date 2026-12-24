@@ -18,6 +18,12 @@ use crate::ui::compose::{ComposeInput, Fit, fit};
 use crate::ui::settings::ScreenInfo;
 use crate::ui::text::LocalTime;
 
+/// Milliseconds before an owed key frame looks again at a write under way, which a terminal
+/// that reads ends within a few milliseconds.
+const KEY_RETRY_MS: u64 = 5;
+/// The same for a terminal that is not reading: the fewest between two key frames, so the key
+/// shows within that of its reading again.
+const STALL_RETRY_MS: u64 = KEY_FRAME_MIN_MS;
 /// Fewest milliseconds between two frames drawn for keys, which is as often as the fastest
 /// macOS key repeat (30 ms) can be drawn at 272 x 80 within the CPU budget.
 pub(super) const KEY_FRAME_MIN_MS: u64 = 50;
@@ -54,11 +60,24 @@ impl KeyFrames {
         self.owed = false;
     }
 
+    /// How long an owed frame must wait for `term`, which may still be taking a write; none
+    /// when nothing is owed or a frame would be taken now.
+    pub(super) fn retry_ms(&self, term: &mut dyn Terminal) -> u64 {
+        if !self.owed || term.ready() {
+            0
+        } else if term.keeping_up() {
+            KEY_RETRY_MS
+        } else {
+            STALL_RETRY_MS
+        }
+    }
+
     /// `wait_ms`, the wait for the next tick, cut short for a frame that is owed sooner, with
-    /// `gap_ms` between frames for keys.
-    pub(super) fn cut(&self, wait_ms: u64, now_ms: u64, gap_ms: u64) -> u64 {
+    /// `gap_ms` between frames for keys, and at least `retry_ms` before one that the terminal
+    /// is not ready for.
+    pub(super) fn cut(&self, wait_ms: u64, now_ms: u64, gap_ms: u64, retry_ms: u64) -> u64 {
         if self.owed {
-            wait_ms.min(self.left(now_ms, gap_ms))
+            wait_ms.min(self.left(now_ms, gap_ms).max(retry_ms))
         } else {
             wait_ms
         }

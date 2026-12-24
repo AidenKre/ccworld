@@ -95,13 +95,15 @@ impl StandIn {
         replies
             .send(Incoming::Bytes(report, Instant::now()))
             .map_err(io::Error::other)?;
-        let term = Kitty::start(Parts {
+        let mut term = Kitty::start(Parts {
             out: Box::new(wire.clone()),
             incoming,
             runner: Box::new(Stty),
             probe_timeout: Duration::from_secs(5),
             signalled: Arc::default(),
         })?;
+        // What it has written is played as soon as `present` returns.
+        term.wait_for_writes();
         // What entering the screen and probing wrote is not part of any frame.
         wire.line().bytes.clear();
         Ok(StandIn {

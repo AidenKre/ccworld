@@ -2,8 +2,8 @@
 //! polled, the fleet advanced, notices decided, held for a focus answer and sent, and a frame
 //! presented. A key is drawn ahead of its tick (`redraw`), and a notice the terminal refuses is
 //! kept (`notices`). While the picture is out of sight no frame is composed or presented, and all
-//! the rest goes on (docs/decisions/0099). Nothing on this path waits on the terminal: switches,
-//! focus checks and visibility checks are queued in the adapter and answered as input.
+//! the rest goes on (docs/decisions/0099). Nothing on this path waits for the terminal to read a frame: the adapter hands it to a thread, and
+//! switches, focus checks and visibility checks are queued there and answered as input.
 //!
 //! Must not know: file formats, escape bytes.
 
@@ -128,8 +128,8 @@ impl App {
 
     /// One tick at `now_ms`: polls `sources`, advances the fleet, holds new notices until a
     /// focus answer or [`HOLD_MS`] and sends those whose window is not focused, then presents a
-    /// frame unless the picture is out of sight. Fails only when the frame cannot be presented,
-    /// which ends the app.
+    /// frame unless the picture is out of sight. Fails only when
+    /// a frame could not be written, which ends the app.
     pub fn tick(
         &mut self,
         sources: &mut Sources,
@@ -352,7 +352,8 @@ fn no_five_hour_hint(view: &FleetView, p: &Prefs) -> Option<String> {
 /// that stepped back, so no wait is ever longer than a tick.
 /// A key or paste is also drawn ahead of its tick, at once or one cap interval (50 ms, more in a
 /// big window) after the last frame drawn that way (docs/decisions/0120); the ticks fall when
-/// they did before. A snow with a layer at 10 frames a second also has a frame 100 ms after each
+/// they did before. A key that finds a write under way is drawn once it has ended, and one
+/// pressed while the terminal does not read as soon as it reads again. A snow with a layer at 10 frames a second also has a frame 100 ms after each
 /// tick that moves the flakes only (docs/decisions/0123); a key's frame keeps the snow at the
 /// moment last shown.
 pub fn run(
@@ -373,7 +374,8 @@ pub fn run(
             next = now;
         }
         let gap = key_frame_ms(term.size());
-        let wait = snow.cut(keys.cut(next.saturating_sub(now), now, gap), now);
+        let retry = keys.retry_ms(term);
+        let wait = snow.cut(keys.cut(next.saturating_sub(now), now, gap, retry), now);
         for input in term.poll_input(Duration::from_millis(wait)) {
             keys.note(&input);
             app.handle_polled(&input, sources, term, clock());
@@ -391,8 +393,12 @@ pub fn run(
             {
                 app.snow_frame(term, at)?;
             }
+            let ready = term.ready();
             app.tick(sources, term, now)?;
-            keys.shown();
+            // Otherwise the tick's frame was left out, and an owed key with it.
+            if ready {
+                keys.shown();
+            }
             snow.after_tick(clock(), app.wants_snow_frames(term));
             next = if now - next > TICK_MS {
                 now + TICK_MS
@@ -403,7 +409,7 @@ pub fn run(
             if max_ticks.is_some_and(|m| ticks >= m) {
                 return Ok(());
             }
-        } else if keys.due(now, gap) {
+        } else if term.ready() && keys.due(now, gap) {
             app.redraw(term)?;
         } else if snow.due(now) {
             app.snow_frame(term, now)?;

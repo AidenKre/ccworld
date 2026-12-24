@@ -141,7 +141,7 @@ pub(super) enum Phase {
     Notify,
     /// Composing the frame.
     Compose,
-    /// Handing the frame to the terminal.
+    /// Diffing the frame and handing it to the thread that writes it; the write is not timed.
     Present,
 }
 

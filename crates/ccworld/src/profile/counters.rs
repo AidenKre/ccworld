@@ -128,8 +128,9 @@ impl Counters {
         }
     }
 
-    /// Records one frame: the microseconds each phase took, what the terminal wrote, and the
-    /// workflow as it stands.
+    /// Records one frame: the microseconds each phase took, what was handed to the terminal,
+    /// and the workflow as it stands. The write itself is on another thread and is in no
+    /// phase (docs/decisions/0190).
     pub fn record(&self, phases_us: [u64; PHASES], present: PresentStats, context: Context) {
         let relaxed = Ordering::Relaxed;
         self.frames.fetch_add(1, relaxed);

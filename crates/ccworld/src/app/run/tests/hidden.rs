@@ -5,6 +5,8 @@ use super::*;
 use crate::profile::Counters;
 use std::sync::Arc;
 
+mod stalled;
+
 const ID: &str = "hdnw4q7x-0000-4000-8000-000000000001";
 
 #[test]

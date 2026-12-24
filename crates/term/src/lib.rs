@@ -138,7 +138,7 @@ pub struct Notification {
 /// What one `Terminal::present` wrote.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PresentStats {
-    /// Bytes sent to the terminal; 0 when the frame matched the one on screen.
+    /// Bytes handed over to be written to the terminal; 0 when the frame matched the one on screen.
     pub bytes: u64,
     /// Cells the diff drew again.
     pub cells: u64,
@@ -157,9 +157,11 @@ pub trait Terminal {
     /// soon as anything arrives; an empty list means the time ran out.
     fn poll_input(&mut self, timeout: Duration) -> Vec<Input>;
 
-    /// Shows `frame`, writing only what differs from the frame shown last. A terminal that
-    /// is not reading does not hold the call up: the frame is left out, and a later call
-    /// brings the screen up to date.
+    /// Shows `frame`, writing only what differs from the frame shown last. The call does not
+    /// wait for the terminal to read what it writes, but for a moment where the whole screen
+    /// is drawn: a failure to write is told by a later
+    /// call, at the latest the next one. While an earlier write is under way the frame is left
+    /// out, and a later call brings the screen up to date.
     fn present(&mut self, frame: &Frame) -> io::Result<()>;
 
     /// [`Terminal::present`] for a `frame` that differs from the one shown last in `cells`
@@ -194,9 +196,16 @@ pub trait Terminal {
     /// `io::ErrorKind::WouldBlock`.
     fn notify(&mut self, n: &Notification) -> io::Result<()>;
 
-    /// Whether the terminal has taken what was written to it, so that a notification can be
-    /// sent now. The default says it always has.
+    /// Whether the terminal is reading: false once a write to it has been under way for
+    /// longer than a terminal that reads ever needs. While false there is no use in composing
+    /// a frame, and a notification is refused. The default says it always is.
     fn keeping_up(&mut self) -> bool {
+        true
+    }
+
+    /// Whether a `present` now would take its frame, no earlier write being under way. The
+    /// default says it would.
+    fn ready(&mut self) -> bool {
         true
     }
 
