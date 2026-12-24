@@ -1,4 +1,4 @@
-//! Frame-by-frame checks of every gallery entry: each tick's picture is pinned by a hash in
+//! Frame-by-frame checks of every gallery entry: every pixel of every tick is pinned in
 //! `tests/data/anim/<name>.txt`, and the frames must move, hold, close and stay free of
 //! flicker the way the entry promises.
 //!
@@ -6,6 +6,7 @@
 
 use std::fmt::Write as _;
 use std::fs;
+use std::ops::Range;
 use std::path::PathBuf;
 
 use super::{
@@ -113,9 +114,9 @@ fn specs() -> [Spec; 60] {
     ]
 }
 
-/// FNV-1a 64 over the red, green and blue of each pixel, row-major.
-fn hash(f: &RgbFrame) -> u64 {
-    f.px.iter()
+/// FNV-1a 64 over the red, green and blue of each pixel, in the order given.
+fn hash<'a>(pixels: impl Iterator<Item = &'a Rgb>) -> u64 {
+    pixels
         .flat_map(|p| [p.r, p.g, p.b])
         .fold(0xcbf2_9ce4_8422_2325, |h, b| {
             (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
@@ -128,12 +129,39 @@ fn pin_path(name: &str) -> PathBuf {
     PathBuf::from(dir).join(format!("tests/data/anim/{name}.txt"))
 }
 
-/// The pin text for `frames`: one hash per tick.
+/// The tiles a picture is cut into, across and down.
+const TILES: (usize, usize) = (8, 5);
+
+/// The most spans a story's ticks are cut into, so the most hashes on a tile's line.
+const SPANS: usize = 8;
+
+/// The pixels, or ticks, of part `i` when `len` is cut into `parts`. The parts cover all of
+/// `len` with no overlap, whatever the remainder.
+fn part(i: usize, parts: usize, len: usize) -> Range<usize> {
+    i * len / parts..(i + 1) * len / parts
+}
+
+/// The pin text for `frames`: their size and count, then one line per tile holding one hash for
+/// each span of ticks. It is by place so that changes to different parts of a picture touch
+/// different lines, and the blank line between tiles lets git merge two neighbouring ones.
 fn pin_text(frames: &[RgbFrame]) -> String {
-    let mut out = String::new();
-    for f in frames {
-        // Writing into a String cannot fail.
-        writeln!(out, "{:016x}", hash(f)).ok();
+    let (w, h) = frames
+        .first()
+        .map_or((0, 0), |f| (usize::from(f.width), usize::from(f.height)));
+    let spans = frames.len().min(SPANS);
+    let mut out = format!("size {w}x{h} ticks {}\n", frames.len());
+    for ty in 0..TILES.1 {
+        for tx in 0..TILES.0 {
+            // Writing into a String cannot fail.
+            write!(out, "\ntile {tx},{ty}").ok();
+            for k in 0..spans {
+                let pixels = frames[part(k, spans, frames.len())].iter().flat_map(|f| {
+                    part(ty, TILES.1, h).flat_map(move |y| &f.px[y * w..][part(tx, TILES.0, w)])
+                });
+                write!(out, " {:016x}", hash(pixels)).ok();
+            }
+            out.push('\n');
+        }
     }
     out
 }
@@ -160,20 +188,62 @@ fn check_pin(name: &str, pinned: &str, frames: &[RgbFrame]) -> Result<(), String
             "pins rewritten for {name}; rebuild without CCWORLD_REPIN to check them"
         ));
     }
-    let (mut w, mut g) = (pinned.lines(), got.lines());
-    for tick in 0.. {
-        let (a, b) = (w.next(), g.next());
-        if a != b {
-            return Err(format!(
-                "{name}: first differing tick {tick} (pinned {a:?}, got {b:?}); \
-                 re-pin deliberately with CCWORLD_REPIN=1 cargo test -p ccworld --lib gallery::pins"
-            ));
-        }
-        if a.is_none() {
-            break;
+    if let Some(f) = frames
+        .iter()
+        .find(|f| (f.width, f.height) != (frames[0].width, frames[0].height))
+    {
+        return Err(format!("{name}: a frame is {}x{}", f.width, f.height));
+    }
+    if pinned == got {
+        return Ok(());
+    }
+    Err(format!(
+        "{name}: {}; re-pin deliberately with CCWORLD_REPIN=1 cargo test -p ccworld --lib \
+         gallery::pins",
+        difference(pinned, &got, frames)
+    ))
+}
+
+/// Says where and when two pin texts differ: every tile and span of ticks, earliest first.
+fn difference(pinned: &str, got: &str, frames: &[RgbFrame]) -> String {
+    let (mut old, mut new) = (pinned.lines(), got.lines());
+    let (was, is) = (old.next().unwrap_or(""), new.next().unwrap_or(""));
+    if was != is {
+        return format!("pinned `{was}`, got `{is}`");
+    }
+    let width = usize::from(frames[0].width);
+    let height = usize::from(frames[0].height);
+    let spans = frames.len().min(SPANS);
+    let mut places = Vec::new();
+    for (ty, tx) in (0..TILES.1).flat_map(|ty| (0..TILES.0).map(move |tx| (ty, tx))) {
+        // Each tile's line follows a blank one.
+        let was: Vec<&str> = old.nth(1).unwrap_or("").split(' ').collect();
+        let is: Vec<&str> = new.nth(1).unwrap_or("").split(' ').collect();
+        for k in 0..spans {
+            if was.get(k + 2) != is.get(k + 2) {
+                places.push((k, ty, tx));
+            }
         }
     }
-    Ok(())
+    if places.is_empty() {
+        return "the pin file is not laid out as a re-pin writes it".to_owned();
+    }
+    places.sort_unstable();
+    let list: Vec<String> = places
+        .iter()
+        .map(|&(k, ty, tx)| {
+            let (t, x, y) = (
+                part(k, spans, frames.len()),
+                part(tx, TILES.0, width),
+                part(ty, TILES.1, height),
+            );
+            format!(
+                "tile {tx},{ty} (x {}..{}, y {}..{}) in ticks {}..{}",
+                x.start, x.end, y.start, y.end, t.start, t.end
+            )
+        })
+        .collect();
+    format!("differs at {}", list.join("; "))
 }
 
 /// The number of pixels that differ between two frames.
@@ -340,6 +410,8 @@ fn the_snow_moves_at_every_tick() {
     }
 }
 
+mod places;
+
 #[test]
 fn a_pin_that_differs_names_the_entry_and_the_first_tick() {
     let entry = registry()
@@ -355,8 +427,9 @@ fn a_pin_that_differs_names_the_entry_and_the_first_tick() {
     assert!(check_pin("ship-gunports", pinned, &frames).is_ok());
     frames[3].px[0].r ^= 1;
     let err = check_pin("ship-gunports", pinned, &frames).unwrap_err();
+    // The first tick of the span that holds tick 3.
     assert!(
-        err.starts_with("ship-gunports: first differing tick 3 "),
+        err.starts_with("ship-gunports: differs at tile 0,0 (x 0..7, y 0..8) in ticks 2..4; "),
         "{err}"
     );
     assert!(err.contains("CCWORLD_REPIN=1"), "{err}");
@@ -365,7 +438,7 @@ fn a_pin_that_differs_names_the_entry_and_the_first_tick() {
     assert!(
         check_pin("ship-gunports", pinned, &frames)
             .unwrap_err()
-            .contains("tick 16")
+            .contains("ticks 16")
     );
 }
 
@@ -385,5 +458,6 @@ fn the_flicker_budget_is_a_twentieth_of_the_picture() {
         px: vec![Rgb::default(); 100],
     };
     assert_eq!(flicker_budget(&f), 5);
-    assert_eq!(pin_text(&[f]).len(), 17);
+    // One tick makes one hash on each tile's line.
+    assert_eq!(pin_text(&[f]).lines().nth(2).map(str::len), Some(25));
 }
