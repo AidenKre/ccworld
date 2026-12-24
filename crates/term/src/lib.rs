@@ -8,9 +8,11 @@
 //!
 //! Must not know: the app's types.
 
+pub mod cells;
 pub mod diff;
 pub mod frame;
 pub mod graphics;
+pub mod host;
 pub mod input;
 pub mod kitty;
 pub mod locate;
@@ -233,6 +235,12 @@ pub trait Terminal {
     /// saying why it does not.
     fn remote_status(&self) -> Option<String>;
 
+    /// Whether this is a terminal in which switching windows can work at all. Fixed for the
+    /// life of the value; the default says it is.
+    fn switches_windows(&self) -> bool {
+        true
+    }
+
     /// The number of the first SIGTERM, SIGHUP or SIGQUIT seen, or `None` while none has
     /// arrived. Once a number has been answered it stays the answer, whatever arrives next;
     /// when two of different kinds arrive before any call, the later may be answered. The app
@@ -275,7 +283,7 @@ pub fn open(args: &OpenArgs) -> io::Result<Box<dyn Terminal>> {
     })?;
     let worker = worker::Worker::spawn(worker::system_parts(args.env, args.own_uid, tx));
     let parts = kitty::Parts::stdout(incoming, Box::new(stty()?))?;
-    let term = kitty::Kitty::start(parts)?;
+    let term = kitty::Kitty::start(parts)?.with_host(host::Host::of(args.env))?;
     term.install_panic_hook(stty()?);
     Ok(Box::new(term.with_worker(worker)))
 }

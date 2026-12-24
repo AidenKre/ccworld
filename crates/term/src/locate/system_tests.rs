@@ -296,3 +296,34 @@ fn ps_of_a_missing_pid_gives_none() {
     let procs = SystemProcesses::new(false, real_ps().as_deref());
     assert_eq!(procs.parent(u32::MAX - 1, later()), None);
 }
+
+#[test]
+fn system_processes_read_the_terminal_from_the_first_descriptor() {
+    let dir = TempDir::new("loc-tty");
+    for (pid, target) in [(77, "/dev/pts/3"), (78, "/dev/null"), (79, "pipe:[9]")] {
+        let fds = dir.path().join(format!("{pid}/fd"));
+        std::fs::create_dir_all(&fds).unwrap();
+        std::os::unix::fs::symlink(target, fds.join("0")).unwrap();
+    }
+    let procs = proc_tree(&dir);
+    assert_eq!(procs.tty(77), Some("pts/3".to_string()));
+    assert_eq!(procs.tty(78), None);
+    assert_eq!(procs.tty(79), None);
+    assert_eq!(procs.tty(80), None);
+}
+
+#[test]
+fn without_proc_ps_names_the_terminal_and_a_process_with_none_has_none() {
+    let ps = |answer: &str| SystemProcesses {
+        proc_root: None,
+        ps: words(&[
+            "/bin/sh",
+            "-c",
+            &format!(r#"[ "$1 $2 $3 $4" = "-o tty= -p 10" ] && echo '{answer}'"#),
+            "sh",
+        ]),
+    };
+    assert_eq!(ps("ttys004  ").tty(10), Some("ttys004".to_string()));
+    assert_eq!(ps("??").tty(10), None);
+    assert_eq!(ps("ttys004").tty(11), None);
+}

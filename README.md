@@ -1,6 +1,6 @@
 # ccworld
 
-Your Claude Code sessions as a harbour, in a kitty terminal window. One ship per session, and the one that needs you is lit.
+Your Claude Code sessions as a harbour, in a terminal window. One ship per session, and the one that needs you is lit. It is made for kitty; [other terminals](#other-terminals) get less.
 
 ![A harbour at night under an aurora with sea ice closing in: ships working, blocked, done, on fire and frozen in, and the lighthouse beam resting on a blocked ship at the pier.](docs/media/hero.gif)
 
@@ -77,7 +77,7 @@ A `remote_control` command mapped in `kitty.conf` needs no `allow_remote_control
 
 ## Use
 
-Run `ccworld` in a kitty window that is large enough (see Requirements).
+Run `ccworld` in a terminal window that is large enough (see Requirements).
 
 While another tab is in front of ccworld's, it draws nothing; sessions, notifications, token totals and the keeper go on, and the picture is back the moment you are, with every ship in its place. It draws nothing either while the terminal is not reading what it writes ([record 0190](docs/decisions/0190-a-frame-is-handed-over-without-waiting-and-none-is-drawn-for-a-terminal-that-does-not-read.md)). A window you can see is drawn whether or not it has focus, and so is one ccworld cannot tell about ([record 0099](docs/decisions/0099-nothing-is-drawn-while-ccworlds-tab-is-hidden.md)). To measure the saving, with a [dev build](#install), run `ccworld --profile` for a few minutes with another tab in front for part of the time: `ccworld profile report --last 1` says how many seconds were hidden and sets the CPU, memory and footprint of the drawn time beside those of the hidden time. Runs written before this was recorded count as drawn throughout.
 
@@ -326,7 +326,8 @@ ccworld keeps a record of the keeper's sends (target, the ref that picks one of 
 | `CCWORLD_STATE_DIR`, `XDG_STATE_HOME` | The state directory above |
 | `CCWORLD_CONFIG_DIR`, `XDG_CONFIG_HOME` | The settings directory above |
 | `CCWORLD_KITTY_SOCKET`, `KITTY_LISTEN_ON`, `KITTY_PID` | Finding kitty's socket, in that order |
-| `KITTY_WINDOW_ID`, `TERM` | With `CCWORLD_KITTY_SOCKET` and `KITTY_PID`, telling whether ccworld runs in kitty before it opens the keeper's tab |
+| `KITTY_WINDOW_ID`, `TERM`, `TERM_PROGRAM` | Telling which terminal ccworld runs in; `KITTY_WINDOW_ID` and `TERM`, with `CCWORLD_KITTY_SOCKET` and `KITTY_PID`, also before it opens the keeper's tab |
+| `CCWORLD_BLOCKS` | `octants` or `quadrants`, the characters the pictures are drawn with ([other terminals](#other-terminals)) |
 | `TMPDIR` | `/tmp` if unset. Where kitty's `kitty-<pid>` socket is looked for (with `KITTY_PID`, else by scanning) whenever neither `CCWORLD_KITTY_SOCKET` nor `KITTY_LISTEN_ON` is set; where `ccworld bench` writes; what `ccworld setup` treats as a place no installed binary should live; and the first place a probe file is made to learn your user id where `/proc` does not exist (macOS). If it cannot be written, ccworld tries `/tmp` and `/var/tmp` next, so the hooks still work |
 | `PATH` | Finding the programs ccworld starts by name: `ps`, `stty` (then `/bin/stty`), `date`, `claude` for the keeper, and `sh`, which runs your own status line |
 
@@ -342,9 +343,29 @@ or run `reset`.
 
 ## Requirements
 
-- kitty, on macOS or Linux. ccworld finds kitty through its remote-control socket, so a session inside tmux or screen cannot be switched to.
+- macOS or Linux, and a terminal with 24-bit colour. kitty for all of ccworld; see [other terminals](#other-terminals). ccworld finds kitty through its remote-control socket, so a session inside tmux or screen cannot be switched to.
 - Claude Code, with the hooks from `ccworld setup`.
 - A window of at least 136 x 40 cells; the harbour fills it at any larger size, so a bigger window or a smaller font shows more sea round the same island and ships. It follows a resize on the next tick, and a resize puts every ship in its place at once instead of sailing it there. In a bigger window the working ships lie farther out in the extra water, while the stopped ones stay beside the island. Past 540 x 160 cells the snow, the alarm beam and the aurora stop growing with the window and the far swell thins, so output stays under 100 KB a frame up to 4000 x 1000 cells, the largest window supported. Below that size ccworld shows a message instead of the harbour.
+
+## Other terminals
+
+Only kitty has been tried. In the other rows the harbour is drawn and the keys work as far as the code goes, but **not tried** means nobody has run ccworld there; what is said comes from reading the terminal's source or documentation.
+
+| Terminal | Characters | Ships and dories as pictures | Enter goes to the session | Tried |
+|---|---|---|---|---|
+| kitty | octants | yes | yes | yes |
+| Ghostty | octants | expected | no, unless the session is in kitty | not tried |
+| iTerm2 | quadrants | may show | no, unless the session is in kitty | not tried |
+| WezTerm | quadrants | no | no, unless the session is in kitty | not tried |
+| Terminal.app (macOS 26 or later for colour) | quadrants | no | no, unless the session is in kitty | not tried |
+| Alacritty | quadrants | no | no, unless the session is in kitty | not tried |
+| Windows Terminal with WSL | quadrants | no | no, unless the session is in kitty | not tried |
+| tmux inside one of these | quadrants | no | no, unless the session is in kitty | not tried |
+
+- **Characters.** The pictures are made of octants, which kitty and Ghostty draw themselves. Elsewhere ccworld sends quadrant blocks, which have half the detail. If your terminal or font has octants, set `CCWORLD_BLOCKS=octants`; `CCWORLD_BLOCKS=quadrants` does the reverse.
+- **Switching.** Outside kitty the top bar says for the first half minute that this terminal cannot switch windows, the panel offers `Enter: where it runs`, and Enter shows the session's folder and terminal, such as `that session is in ~/code/app on ttys004`.
+- **Also kitty only:** desktop notifications (kitty's own protocol) and the keeper's tab.
+- **tmux inside kitty** is treated as kitty, with octants.
 
 ## How it works
 

@@ -427,3 +427,21 @@ fn a_focus_answer_marks_the_pids_of_the_check_in_flight_answered() {
     assert_eq!(app.answered, BTreeSet::from([11, 13]));
     assert_eq!(app.take_focused(), BTreeSet::from([12, 13]));
 }
+
+#[test]
+fn where_a_session_runs_is_said_in_place_of_a_switch() {
+    let dir = TempDir::new("app-elsewhere");
+    let mut app = app(&dir.path().join("names.json"));
+    app.home = "/srv".to_owned();
+    let mut term = term();
+    select(&mut app, "b");
+    press(&mut app, &mut term, &[Key::Enter]);
+    let answer = |pid, tty| Input::Switched {
+        pid,
+        result: Err(ccworld_term::host::runs_on(tty, pid)),
+    };
+    app.handle(&answer(12, Some("ttys004")), &mut term, NOW);
+    assert_eq!(app.flash(NOW), Some("that session is in ~/b on ttys004"));
+    app.handle(&answer(99, None), &mut term, NOW);
+    assert_eq!(app.flash(NOW), Some("that session is as pid 99"));
+}

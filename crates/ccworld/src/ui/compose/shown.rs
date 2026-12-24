@@ -1,5 +1,5 @@
 //! What the caller has the world show from frame to frame: which snow falls, what hangs on
-//! the fish rack and whether pictures are laid over the cells.
+//! the fish rack, whether pictures are laid over the cells and what Enter does.
 //!
 //! Must not know: the fleet, or what either stands for.
 
@@ -43,4 +43,25 @@ pub(super) fn dress(scene: &mut Scene, (snow, catch): (Snow, &Catch), pictures: 
     scene.set_snow(snow);
     scene.set_catch(catch);
     scene.set_pictures(pictures);
+}
+
+/// What the panel says Enter does to a session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Enter {
+    /// Goes to its window.
+    #[default]
+    Switches,
+    /// Says where it runs.
+    SaysWhere,
+}
+
+impl Composer {
+    /// Says, from the next frame on, whether Enter switches to a session or says where it runs.
+    pub fn set_switching(&mut self, switches: bool) {
+        self.enter = if switches {
+            Enter::Switches
+        } else {
+            Enter::SaysWhere
+        };
+    }
 }

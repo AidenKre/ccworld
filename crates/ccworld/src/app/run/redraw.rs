@@ -164,6 +164,7 @@ impl App {
         let (cols, rows) = term.size();
         let pictures = term.cell_pixels().is_some();
         self.composer.set_pictures(pictures);
+        self.composer.set_switching(term.switches_windows());
         self.composer
             .select_lighthouse(self.selection.on_lighthouse());
         // The snow keeps the moment of the last frame when a key draws between ticks.

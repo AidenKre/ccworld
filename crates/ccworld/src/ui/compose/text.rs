@@ -217,6 +217,13 @@ pub(super) fn write_text(grid: &mut TextGrid, plan: &TextPlan) -> Option<(u16, u
     named
 }
 
+impl TextPlan {
+    /// [`HudWords::say_where`] of the plan's words.
+    pub(super) fn say_where(&mut self) {
+        self.hud.say_where();
+    }
+}
+
 /// The text layer of the last frame: its plan, and the keeper label's cells it wrote. A frame
 /// whose plan equals it writes nothing, and one that differs only in the top bar and in the words
 /// of some ship labels writes only those.

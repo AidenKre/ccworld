@@ -22,16 +22,21 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::Input;
+use crate::host::{Host, NO_SWITCHING};
 use crate::kitty::Incoming;
 use crate::locate::{
     KittyEnv, ProcessInfo, SystemProcesses, instance_socket, kitty_env, tab_hidden, window_for,
 };
 use crate::rc::{Remote, find_socket};
 use crate::tty::{find_program, run_with_deadline};
+use elsewhere::elsewhere;
 use listed::Lists;
 
+mod elsewhere;
 mod listed;
 
+#[cfg(test)]
+mod elsewhere_tests;
 #[cfg(test)]
 mod hidden_tests;
 #[cfg(test)]
@@ -336,7 +341,8 @@ impl State {
         // check prunes the cache while no ship is Done.
         let started = self.started(&[pid], end).remove(&pid);
         let env = self.read_env(pid, started);
-        let (remote, env) = self.route(&env)?;
+        let procs = self.parts.procs.as_ref();
+        let (remote, env) = self.route(&env).map_err(|why| elsewhere(why, procs, pid))?;
         let id = if let Some(id) = env.window_id {
             id
         } else {
@@ -470,7 +476,10 @@ pub fn system_parts(
     let ps = ps.as_deref();
     let has = |name: &str| env.contains_key(name);
     let remote = find_socket(env, own_uid, &|pid| kitty_alive(pid, proc_root, ps)).map_err(|e| {
-        if has("KITTY_WINDOW_ID") && !has("KITTY_LISTEN_ON") && !has("CCWORLD_KITTY_SOCKET") {
+        if !Host::of(env).kitty && !has("KITTY_LISTEN_ON") && !has("CCWORLD_KITTY_SOCKET") {
+            NO_SWITCHING.to_string()
+        } else if has("KITTY_WINDOW_ID") && !has("KITTY_LISTEN_ON") && !has("CCWORLD_KITTY_SOCKET")
+        {
             RESTART.to_string()
         } else {
             format!("Enter cannot switch windows: {e}")

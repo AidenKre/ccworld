@@ -482,3 +482,13 @@ fn a_wide_char_on_a_lower_row_covers_only_its_own_row() {
     assert_eq!(f.get(0, 1), Some(glyph('.', RED, RED)));
     assert_eq!(f.get(1, 1), Some(glyph('.', RED, RED)));
 }
+
+#[test]
+fn every_glyph_the_encoder_gives_has_a_quadrant_or_block_stand_in() {
+    let blocks = ' '..='\u{259F}';
+    for pattern in 0..=u8::MAX {
+        let (ch, _) = octant_char(pattern);
+        let stand_in = ccworld_term::cells::without_octants(ch);
+        assert!(blocks.contains(&stand_in), "{pattern:08b} {ch}");
+    }
+}

@@ -37,6 +37,7 @@ use crate::world::things::racks::Catch;
 use bars::Bars;
 use frames::{Snowing, Trace, ring_age};
 use parts::{answer_rows, finish_picture, in_picture, selected_body, with_crews};
+use shown::Enter;
 #[cfg(test)]
 use text::label_grid;
 use text::{TextKept, anchor, plan_text};
@@ -196,6 +197,8 @@ pub struct Composer {
     keeper_answer: Option<String>,
     /// Who is told where each part of a frame ends.
     marks: Marks,
+    /// Whether the panel offers where a session runs instead of a switch to it.
+    enter: Enter,
     /// Which snow falls.
     snow: Snow,
     /// What the fish rack shows.
@@ -443,7 +446,7 @@ impl Composer {
                 .map(|body| Marker::round(body, pic.k, rows))
         };
         self.marker = marker;
-        let plan = plan_text(
+        let mut plan = plan_text(
             input,
             selected,
             (&labelled, &anchors),
@@ -452,6 +455,9 @@ impl Composer {
             (&pic, cell, size),
             &said,
         );
+        if self.enter == Enter::SaysWhere {
+            plan.say_where();
+        }
         let named = self.text_kept.bring(
             &mut self.text_grid,
             plan,

@@ -263,7 +263,7 @@ impl SettingsScreen {
 }
 
 /// `path` with a leading `home` shown as `~`.
-fn shown_path(path: &str, home: &str) -> String {
+pub(crate) fn shown_path(path: &str, home: &str) -> String {
     match path.strip_prefix(home) {
         Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
             format!("~{rest}")

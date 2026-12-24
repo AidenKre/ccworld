@@ -460,3 +460,16 @@ fn effects_that_began_while_nothing_was_drawn_are_old_after_settling() {
 }
 
 mod sailing;
+
+#[test]
+fn the_panel_offers_where_it_runs_in_a_terminal_that_cannot_switch() {
+    let v = two();
+    let i = input(&v, Some("s2"));
+    let mut composer = warmed(&v);
+    let before = composer.compose(&i, 136, 40);
+    composer.set_switching(false);
+    let plain = composer.compose_snowed_into(&i, i.t_ms, 136, 40, Some(before));
+    let row = text(&plain, 38);
+    assert!(row.contains("Enter: where it runs"), "{row}");
+    assert!(!row.contains("switch to it"), "{row}");
+}
