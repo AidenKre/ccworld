@@ -61,7 +61,7 @@ stage. These are the cheap roads to a green build, and none of them is allowed.
 | Dependencies: sources | crates.io only, no wildcard versions | Builds must be repeatable | `make deps` | CI |
 | Dependencies: additions | Every new dependency is reported for the owner to approve | Each one is permanent weight in a program meant to be light, and one more party to trust. The standard library comes first | `make guard` | every stage |
 | Toolchain | Built and checked with the one version in `rust-toolchain.toml` | A new compiler brings new lints; moving the pin is a change of its own, never a side effect | `rustup` reads the file | every stage |
-| Merging | `main` changes only through a pull request whose `check-full` and `test-macos` runs passed | Without this the checks are a notice, not a gate | GitHub branch protection on `main` | merge |
+| Merging | `main` changes only through a pull request whose `check-full` run passed and whose `test-macos` run did not fail. A `test-macos` that ran must pass. One that got no runner (cancelled with zero steps) counts only if the whole suite (`make test`) passed on the owner's Mac at that exact commit, and the pull request names the commit, the command and the result (docs/decisions/0194) | Without this the checks are a notice, not a gate | GitHub branch protection on `main`; whoever merges, for a `test-macos` that got no runner | merge |
 
 ### Lint policy
 
