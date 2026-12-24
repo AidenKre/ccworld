@@ -460,10 +460,16 @@ impl Terminal for Kitty {
     }
 
     fn remote_status(&self) -> Option<String> {
-        match &self.worker {
+        let status = match &self.worker {
             Some(worker) => worker.status(),
             None => Some(REMOTE_OFF.to_string()),
-        }
+        };
+        self.plain.say_once(status, Instant::now())
+    }
+
+    fn switches_windows(&self) -> bool {
+        // Only a terminal that is not kitty follows `SIGWINCH`.
+        self.plain.resized.is_none()
     }
 
     fn signalled(&self) -> Option<i32> {

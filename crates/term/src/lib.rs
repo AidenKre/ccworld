@@ -235,6 +235,12 @@ pub trait Terminal {
     /// saying why it does not.
     fn remote_status(&self) -> Option<String>;
 
+    /// Whether this is a terminal in which switching windows can work at all. Fixed for the
+    /// life of the value; the default says it is.
+    fn switches_windows(&self) -> bool {
+        true
+    }
+
     /// The number of the first SIGTERM, SIGHUP or SIGQUIT seen, or `None` while none has
     /// arrived. Once a number has been answered it stays the answer, whatever arrives next;
     /// when two of different kinds arrive before any call, the later may be answered. The app

@@ -98,6 +98,7 @@ fn a_size_change_is_followed_from_the_signal_outside_kitty() {
     };
     assert_eq!(resizes(&mut kitty), vec![want]);
     assert_eq!(kitty.size(), (150, 50));
+    assert!(!kitty.switches_windows());
     signal_hook::low_level::raise(SIGWINCH).unwrap();
     assert_eq!(
         resizes(&mut kitty),
@@ -115,4 +116,5 @@ fn kitty_is_left_to_its_own_size_reports() {
     signal_hook::low_level::raise(SIGWINCH).unwrap();
     assert_eq!(resizes(&mut kitty), Vec::new());
     assert_eq!(kitty.size(), (80, 24));
+    assert!(kitty.switches_windows());
 }

@@ -21,6 +21,7 @@ mod tests_view;
 mod tests_visit;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::claude::sessions::SessionFile;
@@ -265,6 +266,12 @@ impl Fleet {
     #[must_use]
     pub fn pid_of(&self, id: &str) -> Option<u32> {
         self.files.get(id).map(|f| f.pid)
+    }
+
+    /// The working directory of live session `id`, cleaned for display.
+    #[must_use]
+    pub fn folder_of(&self, id: &str) -> Option<PathBuf> {
+        self.files.get(id).map(display_cwd)
     }
 
     /// The live session running in process `pid`.

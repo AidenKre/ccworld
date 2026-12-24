@@ -19,6 +19,29 @@ const NOT_KITTY: [&str; 5] = [
     "vscode",
 ];
 
+/// Why window switching does not work in a terminal that is not kitty and has no socket of one.
+pub const NO_SWITCHING: &str =
+    "this terminal cannot switch windows: Enter shows where the session runs";
+
+/// What starts the answer to a switch there; [`place`] gives what follows.
+const RUNS: &str = "no window switching here: ";
+
+/// The words for a switch that cannot be made to a session on the terminal `tty`, or with no
+/// `tty` known, of the process `pid`.
+#[must_use]
+pub fn runs_on(tty: Option<&str>, pid: u32) -> String {
+    match tty {
+        Some(tty) => format!("{RUNS}on {tty}"),
+        None => format!("{RUNS}as pid {pid}"),
+    }
+}
+
+/// Where the session runs, such as `on ttys004`, when `why` came from [`runs_on`].
+#[must_use]
+pub fn place(why: &str) -> Option<&str> {
+    why.strip_prefix(RUNS)
+}
+
 /// What the environment says about the terminal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Host {
@@ -51,7 +74,7 @@ impl Host {
 
 #[cfg(test)]
 mod tests {
-    use super::Host;
+    use super::{Host, place, runs_on};
     use std::collections::BTreeMap;
 
     fn host(pairs: &[(&str, &str)]) -> (bool, bool) {
@@ -90,6 +113,13 @@ mod tests {
     fn an_unknown_terminal_gets_quadrants() {
         assert_eq!(host(&[]), (false, false));
         assert_eq!(host(&[("TERM", "xterm-256color")]), (false, false));
+    }
+
+    #[test]
+    fn a_place_is_read_back_from_the_words_that_name_it() {
+        assert_eq!(place(&runs_on(Some("ttys004"), 7)), Some("on ttys004"));
+        assert_eq!(place(&runs_on(None, 7)), Some("as pid 7"));
+        assert_eq!(place("kitty refused: no"), None);
     }
 
     #[test]
