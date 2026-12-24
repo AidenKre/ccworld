@@ -26,6 +26,8 @@ pub(super) enum Mode {
     Porthole,
     /// The porthole, typing: every key is the other session's.
     Typing,
+    /// The legend.
+    Legend,
     /// The window is too small for the picture; only quitting works.
     Small,
 }
@@ -41,25 +43,28 @@ impl Mode {
             Mode::Watch => "watch",
             Mode::Porthole => "porthole",
             Mode::Typing => "typing",
+            Mode::Legend => "legend",
             Mode::Small => "small",
         }
     }
 }
 
 /// The characters that are commands outside the rename editor, each as its own name.
-const COMMANDS: [(char, &str); 13] = [
+const COMMANDS: [(char, &str); 15] = [
     ('q', "q"),
     ('h', "h"),
     ('j', "j"),
     ('k', "k"),
     ('l', "l"),
     ('L', "L"),
+    ('n', "n"),
     ('o', "o"),
     ('i', "i"),
     ('p', "p"),
     ('s', "s"),
     ('r', "r"),
     ('w', "w"),
+    ('?', "?"),
     (' ', "space"),
 ];
 
@@ -105,6 +110,8 @@ impl App {
             Mode::Watch
         } else if self.porthole.is_some() {
             Mode::Porthole
+        } else if self.legend.is_some() {
+            Mode::Legend
         } else {
             Mode::Fleet
         }

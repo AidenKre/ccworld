@@ -8,6 +8,7 @@ mod ended;
 mod local;
 mod notice;
 mod quiet;
+mod turn;
 
 use crate::clock::{same_local_day, time_of_day, weekday};
 use crate::model::types::{Activity, BlockReason, FleetView, Session, UsageWindow};
@@ -380,6 +381,9 @@ fn line_one(s: &Session, view: &FleetView, now_ms: u64, local: LocalTime) -> Vec
         out.extend([seg(words, Tone::Text), seg(SEP, Tone::Dim)]);
     }
     out.push(seg(truncate(&text, MAX), tone));
+    if let Some(words) = turn::words(s, view) {
+        out.extend([seg(SEP, Tone::Dim), seg(words, Tone::Text)]);
+    }
     if let Some(c) = chill(s, now_ms) {
         out.push(seg(SEP, Tone::Dim));
         out.push(seg(cold::panel_text(&c), Tone::Bright));
@@ -491,3 +495,5 @@ mod tests_hours;
 mod tests_keeper;
 #[cfg(test)]
 mod tests_rate;
+#[cfg(test)]
+mod tests_turn;

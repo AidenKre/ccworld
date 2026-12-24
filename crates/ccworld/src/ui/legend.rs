@@ -1,0 +1,105 @@
+//! The legend: a box that says what the picture's signs mean and lists the keys, drawn over an
+//! already composed frame.
+//!
+//! Must not know: sessions, what a key does, terminal bytes.
+
+use ccworld_term::{Frame, Key};
+
+use crate::ui::keys::BINDINGS;
+use crate::ui::settings::{clear_blocks, draw_box, put};
+use crate::ui::text::Tone;
+
+#[cfg(test)]
+mod tests;
+
+/// The box while it is open; it keeps nothing.
+#[derive(Clone, Copy, Debug)]
+pub struct Open;
+
+/// Box width in cells.
+const BOX_W: u16 = 100;
+/// Left edge of the text inside the box, from the box's left edge.
+const INSET: u16 = 2;
+/// Cells the sign or key of a row takes, so the meanings line up.
+const LABEL_W: u16 = 28;
+/// The key line.
+const KEYS: &str = "esc, q or ? close";
+
+/// The signs of the picture and what each means.
+const SIGNS: [(&str, &str); 13] = [
+    ("ship with sails set", "working"),
+    (
+        "at the pier, yellow flag",
+        "needs you: a permission, an answer or a plan",
+    ),
+    ("red flag, flare, flames", "a turn failed"),
+    (
+        "lantern at the masthead",
+        "finished its turn and not yet looked at",
+    ),
+    (
+        "furled sails, no lantern",
+        "idle, or stopped by the plan limit",
+    ),
+    (
+        "ship in a block of ice",
+        "its prompt cache is going or gone cold",
+    ),
+    ("lit gun ports", "how full its context is; red from 90%"),
+    (
+        "three, two or one mast",
+        "Opus or Fable, another model, Haiku",
+    ),
+    (
+        "fish and gulls",
+        "tokens a minute: more of them, more tokens",
+    ),
+    ("dories", "its subagents (at most six drawn in all)"),
+    (
+        "fish rack on the crest",
+        "tokens in each of the last eight hours",
+    ),
+    (
+        "sea ice",
+        "your plan limit is near; it closes in as you reach it",
+    ),
+    ("red lamp on the lighthouse", "the plan limit is hit"),
+];
+
+/// Whether `key` closes the box.
+#[must_use]
+pub fn closes(key: Key) -> bool {
+    matches!(key, Key::Esc | Key::Char('q' | '?'))
+}
+
+/// Draws the box centred over `frame`, or nothing when the frame cannot hold it. Returns the
+/// box drawn, as left column, top row, columns and rows.
+pub fn draw(frame: &mut Frame) -> Option<(u16, u16, u16, u16)> {
+    let signs = u16::try_from(SIGNS.len()).ok()?;
+    let keys = u16::try_from(BINDINGS.len()).ok()?;
+    // Two borders, two titles, a gap between the parts and one before the key line.
+    let h = signs + keys + 8;
+    if frame.cols() < BOX_W || frame.rows() < h {
+        return None;
+    }
+    let (x, y) = ((frame.cols() - BOX_W) / 2, (frame.rows() - h) / 2);
+    clear_blocks(frame, (x, y), (BOX_W, h));
+    draw_box(frame, (x, y), (BOX_W, h));
+    let at = x + INSET;
+    put(frame, at, y + 1, "What you see", Tone::Bright);
+    let mut row = y + 2;
+    for (sign, meaning) in SIGNS {
+        put(frame, at, row, sign, Tone::Alert);
+        put(frame, at + LABEL_W, row, meaning, Tone::Text);
+        row += 1;
+    }
+    put(frame, at, row + 1, "Keys", Tone::Bright);
+    row += 2;
+    for b in &BINDINGS {
+        put(frame, at, row, b.keys, Tone::Alert);
+        put(frame, at + LABEL_W, row, b.does, Tone::Text);
+        row += 1;
+    }
+    put(frame, at, row + 1, KEYS, Tone::Quiet);
+    Some((x, y, BOX_W, h))
+}

@@ -25,6 +25,7 @@ use crate::app::marks::{Job, mark};
 use crate::app::recorder::Tick;
 use crate::app::sources::Sources;
 use crate::app::state::{App, LateSnow};
+use crate::app::title::title;
 use crate::debug::{self, Level};
 use crate::model::notify::Notice;
 use crate::model::types::{Activity, FleetView, Transition};
@@ -172,6 +173,8 @@ impl App {
         drop(marked);
         self.ask_visibility(term, now_ms);
         self.poll_porthole(term, now_ms);
+        // Ahead of every way out of the tick: a hidden tab's title is the one that is read.
+        term.set_title(&title(&view));
         timer.end(trace::Phase::Poll);
 
         self.send_notices(send, &view, term, now_ms);

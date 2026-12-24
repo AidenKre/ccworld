@@ -54,10 +54,14 @@ impl SnowFrames {
 }
 
 impl App {
-    /// Whether a box, the settings screen, the token table, the watch or the porthole, is
-    /// open over the picture.
+    /// Whether a box, the settings screen, the token table, the watch, the porthole or the
+    /// legend, is open over the picture.
     pub(super) fn boxed(&self) -> bool {
-        self.settings.is_some() || self.usage_open() || self.watch_open() || self.porthole_open()
+        self.settings.is_some()
+            || self.usage_open()
+            || self.watch_open()
+            || self.porthole_open()
+            || self.legend.is_some()
     }
 
     /// Whether the frame drawn on a tick is followed by one that moves the snow: the snow has

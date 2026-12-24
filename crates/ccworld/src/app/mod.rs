@@ -11,3 +11,4 @@ mod sight;
 pub mod slow;
 pub mod sources;
 pub mod state;
+mod title;

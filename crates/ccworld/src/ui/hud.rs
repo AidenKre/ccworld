@@ -7,6 +7,7 @@
 
 mod bar;
 
+use super::keys;
 use super::labels::TextGrid;
 use super::rename::RenameState;
 use super::text::{LocalTime, SEP, Seg, Tone, cells, detail_lines, fit, truncate};
@@ -32,8 +33,6 @@ pub struct Hud<'a> {
 
 /// What the hint gains, after `Enter go`, where a porthole can be opened.
 const PORTHOLE_KEY: &str = " · p porthole";
-/// The keys, shown centred on the panel's bottom border.
-pub const KEYS_HINT: &str = "hjkl move · Tab next · Enter go · r rename · L lighthouse · s settings · u usage · w watch · q quit";
 /// Fewest columns a notice needs; with fewer left it is dropped, not squeezed.
 pub const MIN_NOTICE_COLS: u16 = 12;
 /// Blank columns kept between the top bar and the notices.
@@ -386,7 +385,7 @@ fn boxed_row(w: usize, content: &[Seg], hint: &str) -> Vec<Seg> {
 /// The panel's bottom border with the key hint centred.
 fn bottom_row(w: usize, porthole: bool) -> Vec<Seg> {
     let inner = w - 2;
-    let mut keys = KEYS_HINT.to_owned();
+    let mut keys = keys::hint().to_owned();
     if porthole {
         keys = keys.replace("Enter go", &["Enter go", PORTHOLE_KEY].concat());
     }

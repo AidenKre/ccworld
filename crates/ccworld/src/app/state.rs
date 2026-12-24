@@ -5,6 +5,7 @@
 //! Must not know: file formats, escape bytes.
 
 mod keeper;
+mod keys;
 mod logbook;
 mod porthole;
 mod settings;
@@ -36,8 +37,9 @@ use crate::names_file::NamesFile;
 use crate::prefs::{Prefs, PrefsFile};
 use crate::tokens::worker::{Feed, Snapshot};
 use crate::ui::compose::{Composer, Fit, fit};
+use crate::ui::legend;
 use crate::ui::rename::{RenameOutcome, RenameState};
-use crate::ui::select::{Dir, Selection};
+use crate::ui::select::Selection;
 use crate::ui::settings::SettingsScreen;
 
 /// How long a flash message stays on screen, in milliseconds.
@@ -106,6 +108,9 @@ pub struct App {
     pub(crate) quit: bool,
     /// A short message and when it was raised; shown for [`FLASH_MS`].
     pub(crate) flash: Option<(String, u64)>,
+    /// Every session `n` or Enter has gone to, with since when it had then needed the person.
+    /// Waits that have ended are dropped when either key next reads it.
+    pub(crate) gone_to: BTreeMap<String, u64>,
     /// Window switches asked for and not yet answered: pid to session id.
     pub(crate) pending_switch: BTreeMap<u32, String>,
     /// Pids reported focused since the last tick took them.
@@ -172,21 +177,12 @@ pub struct App {
     pub(crate) watch: Option<watch::WatchBox>,
     /// The porthole while it is open; keys go to it, or through it, instead of the map.
     pub(crate) porthole: Option<porthole::Porthole>,
+    /// Whether the legend is open; keys go to it instead of the map.
+    pub(crate) legend: Option<legend::Open>,
     /// Whether the picture is out of sight, and so not drawn.
     pub(crate) sight: Sight,
     /// Where each session's changes of state are logged, if anywhere.
     pub(crate) logbook: Option<Logbook>,
-}
-
-/// The direction a map key moves the selection: vim keys and arrows.
-fn dir_of(key: Key) -> Option<Dir> {
-    match key {
-        Key::Char('h') | Key::Left => Some(Dir::Left),
-        Key::Char('j') | Key::Down => Some(Dir::Down),
-        Key::Char('k') | Key::Up => Some(Dir::Up),
-        Key::Char('l') | Key::Right => Some(Dir::Right),
-        _ => None,
-    }
 }
 
 impl App {
@@ -210,6 +206,7 @@ impl App {
             snow_ms: 0,
             quit: false,
             flash: None,
+            gone_to: BTreeMap::new(),
             pending_switch: BTreeMap::new(),
             focused: BTreeSet::new(),
             held: Vec::new(),
@@ -242,6 +239,7 @@ impl App {
             usage: None,
             watch: None,
             porthole: None,
+            legend: None,
             sight: Sight::default(),
             logbook: None,
         }
@@ -293,6 +291,9 @@ impl App {
                 None if self.settings.is_some() => self.handle_settings(*key, now_ms),
                 None if self.usage.is_some() => self.handle_usage(*key, term, now_ms),
                 None if self.watch.is_some() => self.handle_watch(*key, term, now_ms),
+                None if self.legend.is_some() => {
+                    self.legend = self.legend.filter(|_| !legend::closes(*key));
+                }
                 None => self.handle_key(*key, term, now_ms),
             },
             // Only the rename editor takes pasted text; anywhere else it is dropped so that a
@@ -377,45 +378,6 @@ impl App {
     /// The pids reported focused since the last call, for the next tick's snapshot.
     pub fn take_focused(&mut self) -> BTreeSet<u32> {
         std::mem::take(&mut self.focused)
-    }
-
-    /// A key while no rename is open.
-    fn handle_key(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
-        if let Some(dir) = dir_of(key) {
-            let ships = self.composer.positions();
-            let (ghost, lamp) = (self.composer.unberthed(), self.composer.lighthouse());
-            self.selection.step_dir(dir, ships, ghost, lamp);
-            return;
-        }
-        let selected = self.selection.get().map(str::to_owned);
-        match key {
-            Key::Char('q') | Key::CtrlC => self.quit = true,
-            Key::Tab | Key::BackTab => {
-                let view = self.fleet.view(now_ms);
-                self.selection.step_queue(key == Key::Tab, &view);
-            }
-            Key::Char('L') => self.selection.toggle_lighthouse(),
-            Key::Enter if self.selection.on_lighthouse() => self.open_keeper(now_ms),
-            Key::Enter => {
-                if let Some(id) = selected
-                    && let Some(pid) = self.fleet.pid_of(&id)
-                {
-                    self.switch(id, pid, term);
-                }
-            }
-            Key::Char('s') => self.settings = Some(SettingsScreen::open(&self.prefs)),
-            Key::Char('u') => self.open_usage(now_ms),
-            Key::Char('w') => self.open_watch(now_ms),
-            Key::Char('p') => self.open_porthole(selected, term, now_ms),
-            Key::Char('r') => {
-                if let Some(id) = selected
-                    && let Some(name) = self.fleet.edit_name_of(&id)
-                {
-                    self.rename = Some(RenameState::new(&id, &name));
-                }
-            }
-            _ => {}
-        }
     }
 
     /// What a key did in the open rename editor. The name is saved to disk first and shown only
