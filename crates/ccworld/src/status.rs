@@ -131,11 +131,14 @@ fn entry(session: &Session, file: &SessionFile, now_ms: u64) -> Entry {
 fn state_of(session: &Session, file: &SessionFile) -> State {
     let silent = !session.hooks_seen && matches!(file.status, None | Some(SessionStatus::Other));
     match session.activity {
-        Activity::Working => State::Working,
+        Activity::Working | Activity::Background { agents: 1.., .. } => State::Working,
         Activity::Blocked { .. } => State::Waiting,
         Activity::Error { .. } => State::Unknown,
         Activity::Anchored { .. } if silent => State::Unknown,
-        Activity::Done { .. } | Activity::Anchored { .. } | Activity::Limited { .. } => State::Idle,
+        Activity::Done { .. }
+        | Activity::Anchored { .. }
+        | Activity::Limited { .. }
+        | Activity::Background { .. } => State::Idle,
     }
 }
 

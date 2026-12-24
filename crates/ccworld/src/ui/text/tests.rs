@@ -216,7 +216,7 @@ fn top_bar_limited_ship_does_not_need_you() {
     assert!(bar.contains(&("1 session".to_string(), Tone::Text)));
 }
 
-fn line1(s: &Session) -> Vec<Seg> {
+pub(super) fn line1(s: &Session) -> Vec<Seg> {
     detail_lines(s, &view(), NOW_MS, LocalTime::utc()).0
 }
 

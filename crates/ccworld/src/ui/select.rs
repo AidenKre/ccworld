@@ -214,6 +214,23 @@ mod tests {
     }
 
     #[test]
+    fn an_ended_turn_is_queued_as_done_only_while_it_asks() {
+        let ended = |since_ms, agents, seen| Activity::Background {
+            since_ms,
+            agents,
+            tasks: 1,
+            seen,
+        };
+        let v = view(vec![
+            ship("agents", ended(1, 1, false)),
+            ship("done", Activity::Done { since_ms: 3 }),
+            ship("shell", ended(2, 0, false)),
+            ship("seen", ended(1, 0, true)),
+        ]);
+        assert_eq!(attention_queue(&v), vec![2, 1]);
+    }
+
+    #[test]
     fn a_waiting_block_is_in_the_queue_with_the_other_blocks() {
         let waiting = Activity::Blocked {
             reason: BlockReason::Waiting,
