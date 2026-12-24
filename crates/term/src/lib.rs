@@ -11,6 +11,7 @@
 pub mod diff;
 pub mod frame;
 pub mod graphics;
+pub mod host;
 pub mod input;
 pub mod kitty;
 pub mod locate;
@@ -275,7 +276,7 @@ pub fn open(args: &OpenArgs) -> io::Result<Box<dyn Terminal>> {
     })?;
     let worker = worker::Worker::spawn(worker::system_parts(args.env, args.own_uid, tx));
     let parts = kitty::Parts::stdout(incoming, Box::new(stty()?))?;
-    let term = kitty::Kitty::start(parts)?;
+    let term = kitty::Kitty::start(parts)?.with_host(host::Host::of(args.env))?;
     term.install_panic_hook(stty()?);
     Ok(Box::new(term.with_worker(worker)))
 }

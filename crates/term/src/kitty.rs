@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 
 mod images;
 mod leave;
+mod plain;
 mod room;
 mod shown;
 mod signals;
@@ -150,6 +151,8 @@ pub struct Kitty {
     first_signal: OnceLock<i32>,
     /// The pictures over the cells.
     images: images::Images,
+    /// What differs in a terminal that is not kitty.
+    plain: plain::Plain,
 }
 
 impl Kitty {
@@ -179,6 +182,7 @@ impl Kitty {
             signalled: parts.signalled,
             first_signal: OnceLock::new(),
             images: images::Images::default(),
+            plain: plain::Plain::default(),
         };
         // From here every early return drops `kitty`, which leaves the full screen and
         // restores whatever was saved.
@@ -333,6 +337,7 @@ impl Terminal for Kitty {
 
     fn poll_input(&mut self, timeout: Duration) -> Vec<Input> {
         let begun = Instant::now();
+        self.follow_signalled_size();
         loop {
             let left = timeout.saturating_sub(begun.elapsed());
             // Only a partial sequence needs a wait cut to `IDLE`, to be given up on in time;
