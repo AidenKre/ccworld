@@ -400,3 +400,34 @@ fn no_logbook_and_an_ended_session_are_said_in_their_places() {
         "{lines:#?}"
     );
 }
+
+#[test]
+fn the_first_row_shown_stays_marked_when_another_comes_before_it() {
+    let mut screen = WatchScreen::open();
+    let mut told = many(2);
+    drawn(&mut screen, Some(&told), (136, 40));
+    told.rows.swap(0, 1);
+    assert_eq!(
+        screen.key(Key::Enter, &told.rows),
+        WatchAction::Go("id-00-session".into())
+    );
+}
+
+#[test]
+fn a_new_span_marks_its_top_row_unless_one_was_chosen() {
+    let mut told = many(2);
+    let mut shown = WatchScreen::open();
+    let mut chosen = WatchScreen::open();
+    chosen.key(Key::Char('j'), &told.rows);
+    chosen.key(Key::Char('k'), &told.rows);
+    for screen in [&mut shown, &mut chosen] {
+        drawn(screen, Some(&told), (136, 40));
+        screen.key(Key::Char('['), &told.rows);
+    }
+    told.rows.swap(0, 1);
+    for (screen, id) in [(&mut shown, "id-01"), (&mut chosen, "id-00")] {
+        drawn(screen, Some(&told), (136, 40));
+        let go = WatchAction::Go(format!("{id}-session"));
+        assert_eq!(screen.key(Key::Enter, &told.rows), go);
+    }
+}

@@ -16,6 +16,7 @@ const T0: u64 = 1_780_000_000_000;
 const DAY_MS: u64 = 86_400_000;
 const A: &str = "5e55a0a1-0000-4000-8000-00000000000a";
 const B: &str = "5e55a0a1-0000-4000-8000-00000000000b";
+const C: &str = "5e55a0a1-0000-4000-8000-00000000000c";
 
 fn world(name: &str) -> (TempDir, Paths) {
     let tmp = TempDir::new(name);

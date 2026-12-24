@@ -268,10 +268,18 @@ impl App {
         {
             return;
         }
-        self.offsets.current(secs, &*self.date);
+        let now_offset_s = self.offsets.current(secs, &*self.date);
         let offsets = RefCell::new(std::mem::take(&mut self.offsets));
         let date = &*self.date;
-        let offset_at = |s: u64| offsets.borrow_mut().at(s, secs, date);
+        // Each second is a new instant to `at`, which would start `date` on the frame thread at
+        // every refresh.
+        let offset_at = |s: u64| {
+            if s == secs {
+                now_offset_s
+            } else {
+                offsets.borrow_mut().at(s, secs, date)
+            }
+        };
         let empty = History::default();
         let history = source.history.as_deref().unwrap_or(&empty);
         let ids: BTreeSet<String> = source.live.keys().cloned().collect();

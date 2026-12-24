@@ -30,3 +30,26 @@ fn the_logbook_gives_its_entries_as_written_with_each_plan_limits_reset() {
     );
     assert_eq!(reading.resets, [(950, 77)]);
 }
+
+#[test]
+fn a_plan_limit_is_logged_at_the_time_the_first_session_under_it_hit_it() {
+    let (_tmp, paths) = world("limit-since");
+    let limited = |resets_at_s, since_ms| Activity::Limited {
+        resets_at_s,
+        since_ms,
+    };
+    let mut seen = view(&[
+        (A, limited(50, T0 - 3_000)),
+        (B, limited(50, T0 - 5_000)),
+        // Under another limit, whose time says nothing of this one.
+        (C, limited(40, T0 - 9_000)),
+    ]);
+    seen.plan_limit = Some(PlanLimit {
+        window: "seven_day".to_owned(),
+        resets_at_s: 50,
+    });
+    let mut log = Logbook::open(&paths, T0);
+    log.note(&seen, false, T0 + 1_000);
+    let reading = log.written(T0 - 10_000, T0 + 1_000).unwrap();
+    assert_eq!(reading.resets, [(T0 - 5_000, 50)]);
+}

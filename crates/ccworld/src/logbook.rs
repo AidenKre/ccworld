@@ -219,7 +219,16 @@ impl Logbook {
             && self.limit_until_s != Some(limit.resets_at_s)
         {
             self.limit_until_s = Some(limit.resets_at_s);
-            file::push(new, now_ms, Kind::PlanLimit, None, self.limit_until_s);
+            // It may have been hit while no ccworld was open: the sessions under it say when.
+            let hit_ms = view.sessions().filter_map(|s| match s.activity {
+                Activity::Limited {
+                    resets_at_s,
+                    since_ms,
+                } if resets_at_s == limit.resets_at_s => Some(since_ms),
+                _ => None,
+            });
+            let at_ms = hit_ms.min().unwrap_or(now_ms);
+            file::push(new, at_ms, Kind::PlanLimit, None, self.limit_until_s);
         }
         self.opening = false;
     }

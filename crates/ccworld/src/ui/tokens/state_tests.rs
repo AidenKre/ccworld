@@ -1,7 +1,7 @@
 //! Tests for the states of the token table with few or no rows, its title, and how a session's
 //! name is cut to its column.
 
-use ccworld_term::Cell;
+use ccworld_term::{Cell, Key};
 
 use super::tests::{blank, cells, drawn, fg, row, table, three, view};
 use super::*;
@@ -148,4 +148,71 @@ fn a_wide_name_in_a_row_leaves_the_columns_where_they_are() {
         26,
         "26 wide characters of the name and an ellipsis"
     );
+}
+
+/// Draws `screen`, then says where Enter goes, both sessions of `table` being live.
+fn marked(screen: &mut TokensScreen, table: &Table) -> TokensAction {
+    screen.draw(&mut blank(136, 40), &view(table, Progress::Ready));
+    screen.key(Key::Enter, table)
+}
+
+/// [`three`] with "b" live too; "b" has the most input, "a" the most output.
+fn both_live() -> Table {
+    let mut t = three();
+    for row in &mut t.rows {
+        row.live = true;
+    }
+    t
+}
+
+fn go(id: &str) -> TokensAction {
+    TokensAction::Go(id.to_owned())
+}
+
+#[test]
+fn rows_shown_while_the_history_is_read_are_not_held() {
+    let mut t = both_live();
+    let mut screen = TokensScreen::open();
+    let reading = Progress::Reading { done: 1, found: 2 };
+    screen.draw(&mut blank(136, 40), &view(&t, reading));
+    t.rows
+        .push(row("z", "late", "web", true, [1, 1, 1, 9_000_000]));
+    assert_eq!(marked(&mut screen, &t), go("z"));
+}
+
+#[test]
+fn a_new_sort_or_range_marks_its_top_row_unless_one_was_chosen() {
+    let t = both_live();
+    let to_input = [Key::Char('l'), Key::Char('l')];
+    let mut screen = TokensScreen::open();
+    assert_eq!(marked(&mut screen, &t), go("a"));
+    for k in to_input {
+        screen.key(k, &t);
+    }
+    assert_eq!(marked(&mut screen, &t), go("b"));
+    screen.key(Key::Char(']'), &t);
+    let mut longer = both_live();
+    longer
+        .rows
+        .push(row("z", "late", "web", true, [90_000, 1, 1, 1]));
+    assert_eq!(marked(&mut screen, &longer), go("z"));
+    let mut chosen = TokensScreen::open();
+    chosen.key(Key::Char('j'), &t);
+    chosen.key(Key::Char('k'), &t);
+    for k in to_input {
+        chosen.key(k, &t);
+    }
+    assert_eq!(marked(&mut chosen, &t), go("a"));
+}
+
+#[test]
+fn the_row_marked_once_the_shown_one_has_left_is_held_in_its_turn() {
+    let mut t = both_live();
+    let mut screen = TokensScreen::open();
+    assert_eq!(marked(&mut screen, &t), go("a"));
+    t.rows.retain(|row| row.session != "a");
+    assert_eq!(marked(&mut screen, &t), go("b"));
+    t.rows
+        .push(row("z", "late", "web", true, [1, 1, 1, 9_000_000]));
+    assert_eq!(marked(&mut screen, &t), go("b"));
 }

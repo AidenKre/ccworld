@@ -134,6 +134,11 @@ impl WatchScreen {
             visible -= 1;
             pen.y += 1;
         }
+        // A row shown as marked is held: a change of order must not move the mark off it.
+        let held = |pick: &String| rows.iter().any(|row| row.id == *pick);
+        if !self.by_hand && !self.pick.as_ref().is_some_and(held) {
+            self.pick = rows.first().map(|row| row.id.clone());
+        }
         let chosen = self.at(rows);
         if chosen < self.top {
             self.top = chosen;

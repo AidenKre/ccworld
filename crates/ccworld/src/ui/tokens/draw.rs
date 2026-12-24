@@ -101,6 +101,16 @@ impl TokensScreen {
             return Some(area);
         }
         let order = self.order(view.table);
+        // A row shown as marked is held: a change of order must not move the mark off it. Not
+        // while the history is being read, whose first rows are whichever were read first.
+        let rows = &view.table.rows;
+        let held = |pick: &String| rows.iter().any(|row| row.session == *pick);
+        if view.progress == Progress::Ready
+            && !self.by_hand
+            && !self.pick.as_ref().is_some_and(held)
+        {
+            self.pick = order.first().map(|&i| rows[i].session.clone());
+        }
         let chosen = self.at(view.table, &order);
         let (visible, n) = (g.visible(), order.len());
         if chosen < self.top {

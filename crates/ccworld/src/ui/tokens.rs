@@ -95,6 +95,8 @@ pub struct TokensScreen {
     sort: Sort,
     /// The chosen session, by id so that it stays chosen as the order changes.
     pick: Option<String>,
+    /// The person chose `pick` with `j` or `k`; else it is the row that was shown as marked.
+    by_hand: bool,
     /// The first row shown, as a position in the order.
     top: usize,
     /// A reason to show in place of the keys until the next key.
@@ -111,6 +113,7 @@ impl TokensScreen {
             range: Range::DEFAULT,
             sort: Sort::Output,
             pick: None,
+            by_hand: false,
             top: 0,
             note: None,
             detail: None,
@@ -172,6 +175,17 @@ impl TokensScreen {
 
     /// Applies one key to `table`, the rows as last shown.
     pub fn key(&mut self, k: Key, table: &Table) -> TokensAction {
+        let before = (self.range, self.sort);
+        let action = self.table_key(k, table);
+        // A new range or sort starts at its top row, unless the person chose one.
+        if (self.range, self.sort) != before && !self.by_hand {
+            self.pick = None;
+        }
+        action
+    }
+
+    /// What `k` does, to the table or to the detail in its place.
+    fn table_key(&mut self, k: Key, table: &Table) -> TokensAction {
         self.note = None;
         if self.detail.is_some() {
             return self.detail_key(k);
@@ -234,6 +248,7 @@ impl TokensScreen {
         };
         let to = self.at(table, &order).saturating_add_signed(by).min(last);
         self.pick = Some(table.rows[order[to]].session.clone());
+        self.by_hand = true;
     }
 
     /// Enter: go to the chosen session's window if it has one, else say why not.
