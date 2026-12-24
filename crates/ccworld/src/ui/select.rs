@@ -8,7 +8,7 @@ mod grid;
 mod lighthouse;
 
 pub use grid::nearest;
-use lighthouse::stops;
+pub(crate) use lighthouse::stops;
 
 /// A direction of travel on the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
