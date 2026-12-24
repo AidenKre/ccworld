@@ -1,6 +1,7 @@
 //! What the adapter does differently in a terminal that is not kitty: it learns of a size
-//! change from `SIGWINCH`, since few terminals send in-band reports (docs/decisions/0210). In
-//! kitty, and until a host says otherwise, it does nothing.
+//! change from `SIGWINCH`, since few terminals send in-band reports (docs/decisions/0210), and
+//! sends quadrants where octants are not expected (0211). In kitty, and until a host says
+//! otherwise, it does nothing.
 //!
 //! Must not know: the app's types.
 
@@ -20,12 +21,24 @@ use crate::tty::size;
 pub(super) struct Plain {
     /// Set by `SIGWINCH`; `None` in kitty, whose reports say the new size themselves.
     pub(super) resized: Option<Arc<AtomicBool>>,
+    /// Octants are replaced by quadrants in what is written.
+    quadrants: bool,
+}
+
+impl Plain {
+    /// Makes `frame`, the bytes of a frame, fit the host's characters.
+    pub(super) fn fit(&self, frame: &mut Vec<u8>) {
+        if self.quadrants {
+            crate::cells::rewrite(frame);
+        }
+    }
 }
 
 impl Kitty {
     /// This terminal behaving as `host` needs. Fails when the handler for `SIGWINCH` cannot be
     /// installed, which only a host that is not kitty asks for.
     pub fn with_host(mut self, host: Host) -> io::Result<Kitty> {
+        self.plain.quadrants = !host.octants;
         if !host.kitty {
             let resized = Arc::default();
             signal_hook::flag::register(SIGWINCH, Arc::clone(&resized))?;

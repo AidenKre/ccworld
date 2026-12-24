@@ -392,6 +392,7 @@ impl Terminal for Kitty {
             .as_ref()
             .is_none_or(|p| (p.cols(), p.rows()) != size);
         let (cells, by_damage) = shown::bytes(self.prev.as_ref(), frame, self.caps, &mut self.buf);
+        self.plain.fit(&mut self.buf);
         self.images
             .append(erased, self.cell_pixels(), &mut self.buf);
         self.last = PresentStats {

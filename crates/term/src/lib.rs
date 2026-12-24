@@ -8,6 +8,7 @@
 //!
 //! Must not know: the app's types.
 
+pub mod cells;
 pub mod diff;
 pub mod frame;
 pub mod graphics;
