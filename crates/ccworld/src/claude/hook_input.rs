@@ -49,10 +49,10 @@ pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
         .as_deref()
         .zip(root.get("tool_input"))
         .and_then(|(tool, input)| summarize_tool(tool, input));
-    let bg = root
+    let tasks = root
         .get("background_tasks")
         .and_then(Value::as_array)
-        .map_or(0, |tasks| u32::try_from(tasks.len()).unwrap_or(u32::MAX));
+        .unwrap_or_default();
     let mut line = EventLine {
         ts_ms: now_ms,
         seq: 0,
@@ -67,7 +67,8 @@ pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
         note: s("notification_type"),
         error: s("error"),
         source: s("source").or_else(|| s("reason")).or_else(|| s("trigger")),
-        background_tasks: bg,
+        background_tasks: count(tasks.len()),
+        background_jobs: count(tasks.iter().filter(|task| is_job(task)).count()),
         transcript_path: root
             .get("transcript_path")
             .and_then(Value::as_str)
@@ -91,6 +92,22 @@ pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
         line.note = sender.mode;
     }
     Some(line)
+}
+
+/// The `type`s of a background task that is an agent (code.claude.com/docs/en/hooks, Stop
+/// input).
+const AGENT_TASKS: [&str; 4] = ["subagent", "teammate", "workflow", "cloud session"];
+
+/// Whether a background task is known not to be an agent. One with no `type` is taken for an
+/// agent, which asks nothing of the person.
+fn is_job(task: &Value) -> bool {
+    let kind = task.get("type").and_then(Value::as_str);
+    kind.is_some_and(|kind| !AGENT_TASKS.contains(&kind))
+}
+
+/// A count as a `u32`, saturating.
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// The hashes of the file an edit tool changed, as ([`EventLine::file`], [`EventLine::place`]);

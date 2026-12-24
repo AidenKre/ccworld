@@ -57,6 +57,17 @@ pub enum Activity {
         /// When the limit was hit, in milliseconds since the epoch.
         since_ms: u64,
     },
+    /// The turn ended and background work it started still runs (decision 0198).
+    Background {
+        /// When the turn ended, in milliseconds since the epoch.
+        since_ms: u64,
+        /// Background agents running: the session goes on by itself when they finish.
+        agents: u32,
+        /// Other background tasks running: shells, monitors, servers.
+        tasks: u32,
+        /// The person has looked at the session since; only said once no agent runs.
+        seen: bool,
+    },
     /// The last request failed.
     Error {
         /// Short cleaned text of the failure.
@@ -82,7 +93,7 @@ impl Activity {
     #[must_use]
     pub fn zone(&self) -> Option<Zone> {
         match self {
-            Activity::Working => Some(Zone::Fishing),
+            Activity::Working | Activity::Background { .. } => Some(Zone::Fishing),
             Activity::Blocked { .. } => Some(Zone::Pier),
             Activity::Done { .. } | Activity::Anchored { .. } | Activity::Limited { .. } => {
                 Some(Zone::Anchorage)
@@ -91,12 +102,20 @@ impl Activity {
         }
     }
 
-    /// True for the states that ask the person to act: `Blocked`, `Error` and `Done`.
+    /// True for the states that ask the person to act: `Blocked`, `Error`, `Done`, and a
+    /// `Background` with no agent left that has not been looked at.
     #[must_use]
     pub fn needs_attention(&self) -> bool {
         matches!(
             self,
-            Activity::Blocked { .. } | Activity::Error { .. } | Activity::Done { .. }
+            Activity::Blocked { .. }
+                | Activity::Error { .. }
+                | Activity::Done { .. }
+                | Activity::Background {
+                    agents: 0,
+                    seen: false,
+                    ..
+                }
         )
     }
 
@@ -108,6 +127,7 @@ impl Activity {
             Activity::Blocked { since_ms, .. }
             | Activity::Done { since_ms }
             | Activity::Anchored { since_ms }
+            | Activity::Background { since_ms, .. }
             | Activity::Limited { since_ms, .. }
             | Activity::Error { since_ms, .. } => Some(*since_ms),
         }

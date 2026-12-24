@@ -27,6 +27,7 @@ fn full() -> EventLine {
         error: Some("boom".to_string()),
         source: Some("startup".to_string()),
         background_tasks: 2,
+        background_jobs: 1,
         transcript_path: Some("/srv/a/t.jsonl".to_string()),
         file: Some(0x0123_4567_89ab_cdef),
         place: Some(u64::MAX),
@@ -41,7 +42,7 @@ fn a_full_line_has_every_key_in_order_and_no_seq() {
         concat!(
             r#"{"v":1,"ts":1700000000123,"event":"PreToolUse","session":"abc-123","agent":"ag1","#,
             r#""tool":"Bash","tuid":"toolu_01","detail":"ls \"a b\"\\","note":"permission_prompt","#,
-            r#""error":"boom","source":"startup","bg":2,"file":"0123456789abcdef","#,
+            r#""error":"boom","source":"startup","bg":2,"bgj":1,"file":"0123456789abcdef","#,
             r#""place":"ffffffffffffffff","transcript":"/srv/a/t.jsonl"}"#,
             "\n"
         )
@@ -265,6 +266,7 @@ fn worst() -> EventLine {
         error: Some(ctl(128)),
         source: Some(ctl(128)),
         background_tasks: u32::MAX,
+        background_jobs: u32::MAX,
         transcript_path: Some(ctl(4096)),
         file: Some(u64::MAX),
         place: Some(u64::MAX),
@@ -272,9 +274,9 @@ fn worst() -> EventLine {
 }
 
 #[test]
-fn the_worst_line_drops_detail_and_transcript_and_is_3775_bytes() {
+fn the_worst_line_drops_detail_and_transcript_and_is_3792_bytes() {
     let line = encode(&worst());
-    assert_eq!(line.len(), 3775);
+    assert_eq!(line.len(), 3792);
     assert!(line.len() < MAX_LINE);
     assert_eq!(
         decode(&line),

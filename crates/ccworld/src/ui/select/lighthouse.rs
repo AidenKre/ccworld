@@ -21,7 +21,13 @@ pub(super) fn stops(view: &FleetView) -> Vec<Option<usize>> {
         .filter_map(|(at, s)| match s.activity {
             Activity::Blocked { since_ms, .. } => Some((0, since_ms, at)),
             Activity::Error { since_ms, .. } => Some((1, since_ms, at)),
-            Activity::Done { since_ms } => Some((2, since_ms, at)),
+            Activity::Done { since_ms }
+            | Activity::Background {
+                since_ms,
+                agents: 0,
+                seen: false,
+                ..
+            } => Some((2, since_ms, at)),
             _ => None,
         })
         .collect();

@@ -322,7 +322,7 @@ impl App {
         let quiet = since.is_none_or(|s| s >= FOCUS_POLL_MS);
         let done: BTreeSet<u32> = view
             .sessions()
-            .filter(|s| matches!(s.activity, Activity::Done { .. }))
+            .filter(|s| is_over(&s.activity))
             .map(|s| s.pid)
             .collect();
         let held: BTreeSet<u32> = self.held.iter().filter_map(|(n, _)| n.pid).collect();
@@ -334,6 +334,19 @@ impl App {
         self.asked.push_back((pids, now_ms));
         self.last_focus_ask_ms = Some(now_ms);
     }
+}
+
+/// A finished turn not yet looked at, which looking at its window clears.
+fn is_over(activity: &Activity) -> bool {
+    matches!(
+        activity,
+        Activity::Done { .. }
+            | Activity::Background {
+                agents: 0,
+                seen: false,
+                ..
+            }
+    )
 }
 
 /// The settings screen's note on the sea-ice row when `p` asks for a window the plan lacks;

@@ -111,15 +111,12 @@ fn a_notice_blocks_only_a_session_with_no_prompt_and_any_result_ends_it() {
 }
 
 #[test]
-fn a_stop_with_background_tasks_keeps_the_session_working() {
-    assert_eq!(
-        state(&[ev(Ev::Prompt), ev(Ev::StopBg)]),
-        Some(State::Working)
-    );
+fn a_stop_with_agents_out_ends_the_turn_until_the_next() {
+    assert_eq!(state(&[ev(Ev::Prompt), ev(Ev::StopBg)]), Some(State::Ended));
     let steps = [ev(Ev::Prompt), ev(Ev::StopBg), ev(Ev::Stop)];
     assert_eq!(state(&steps), Some(State::Done));
     let steps = [ev(Ev::Permission), ev(Ev::StopBg)];
-    assert_eq!(state(&steps), Some(State::Working));
+    assert_eq!(state(&steps), Some(State::Ended));
     let steps = [ev(Ev::PermissionSub), ev(Ev::StopBg)];
     assert_eq!(state(&steps), Some(State::Blocked));
 }
@@ -409,7 +406,7 @@ fn a_late_answer_after_a_stop_with_background_tasks_still_clears_a_subagents_pro
     m.apply(ev(300, Agent::Main, Kind::Stop(true)));
     assert_eq!(m.state, State::Blocked);
     m.apply(ev(250, Agent::Sub, Kind::Post(call)));
-    assert_eq!(m.state, State::Working);
+    assert_eq!(m.state, State::Ended);
 }
 
 #[test]

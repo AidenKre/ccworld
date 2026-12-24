@@ -133,10 +133,10 @@ fn a_table_with_every_row_reached_says_none() {
 }
 
 #[test]
-fn the_table_has_thirty_moves_between_six_states() {
+fn the_table_has_forty_two_moves_between_seven_states() {
     let table = universe();
     let moves = table.iter().find(|(k, _)| *k == "transition");
-    assert_eq!(moves.map(|(_, n)| n.len()), Some(30));
+    assert_eq!(moves.map(|(_, n)| n.len()), Some(42));
     let motifs = table.iter().find(|(k, _)| *k == "motif");
     assert_eq!(motifs.map(|(_, n)| n.len()), Some(MOTIFS.len()));
 }

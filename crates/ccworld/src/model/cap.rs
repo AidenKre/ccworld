@@ -21,9 +21,16 @@ pub const MAX_SHIPS: usize = 12;
 fn keep_rank(a: &Activity) -> u8 {
     match a {
         Activity::Blocked { .. } | Activity::Error { .. } => 0,
-        Activity::Working => 1,
-        Activity::Done { .. } => 2,
-        Activity::Anchored { .. } | Activity::Limited { .. } => 3,
+        Activity::Background {
+            agents: 0,
+            seen: false,
+            ..
+        }
+        | Activity::Done { .. } => 2,
+        Activity::Background { agents: 0, .. }
+        | Activity::Anchored { .. }
+        | Activity::Limited { .. } => 3,
+        Activity::Working | Activity::Background { .. } => 1,
     }
 }
 

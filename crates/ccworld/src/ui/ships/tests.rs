@@ -456,3 +456,20 @@ fn a_resize_puts_working_ships_in_their_spread_slots_at_once_without_sailing() {
     assert_eq!(harbour.motion.underway(), 0);
     assert_eq!(back, small);
 }
+
+#[test]
+fn an_ended_turn_lies_at_sea_with_furled_sails_and_a_lantern_only_if_it_asks() {
+    let ended = |agents, seen| Activity::Background {
+        since_ms: 1,
+        agents,
+        tasks: 1,
+        seen,
+    };
+    let lantern = Some(LANTERN_DONE);
+    for (agents, seen, masthead) in [(1, false, None), (0, false, lantern), (0, true, None)] {
+        let p = one(ended(agents, seen));
+        assert_eq!(summary(&p), (Sails::Furled, None, masthead, false, false));
+        let working = one(Activity::Working);
+        assert_eq!((p.draw.x, p.draw.y), (working.draw.x, working.draw.y));
+    }
+}

@@ -5,7 +5,7 @@
 //! Must not know: the app or the screen.
 
 use super::slot::{Ghost, Life};
-use super::{DAMAGE_TICKS, Oracle};
+use super::{DAMAGE_TICKS, Oracle, TRANSCRIPT_TICKS};
 use crate::rules::State;
 use crate::steps::FileKind;
 
@@ -23,6 +23,11 @@ impl Oracle {
                 self.lose("a busy status came before the app had read a finished turn's file");
             }
             (FileKind::Busy | FileKind::Idle, Some(m)) => {
+                // The app reads the file a scan later, and may show the ended turn till then.
+                if kind == FileKind::Busy && m.is_ended() {
+                    s.want = TRANSCRIPT_TICKS;
+                    s.seen.push(State::Ended);
+                }
                 m.file(kind == FileKind::Idle, now);
             }
             (FileKind::Busy | FileKind::Idle, None) if s.life != Life::Dead => {

@@ -22,8 +22,14 @@ impl Machine {
         }
         match self.state {
             // The newest error line replaces the limit line, which was the last one read.
-            State::Idle | State::Working | State::Done | State::Error | State::Limit => {
+            State::Idle
+            | State::Working
+            | State::Ended
+            | State::Done
+            | State::Error
+            | State::Limit => {
                 self.release();
+                self.ended = None;
                 self.state = State::Error;
                 self.error_line_at = Some(ts);
                 Ok(())
@@ -54,7 +60,13 @@ impl Machine {
             return Err("the plan limit may have lifted");
         }
         match self.state {
-            State::Idle | State::Working | State::Done | State::Error | State::Limit => {
+            State::Idle
+            | State::Working
+            | State::Ended
+            | State::Done
+            | State::Error
+            | State::Limit => {
+                self.ended = None;
                 self.state = State::Limit;
                 self.limit_until = Some(resets);
                 self.limit_at = ts;
@@ -93,7 +105,15 @@ impl Machine {
 
     /// An assistant reply in the transcript, stamped `ts`: a rate limit's retry went on.
     pub(crate) fn reply_line(&mut self, ts: u64) -> Result<(), &'static str> {
+        self.replied(ts);
         self.ends_rate_wait(ts)
+    }
+
+    /// A reply after a turn's end is the session going on (decision 0198).
+    pub(crate) fn replied(&mut self, ts: u64) {
+        if self.state == State::Ended && self.ended.is_some_and(|end| ts > end) {
+            self.woke();
+        }
     }
 
     /// A line stamped `ts` that ends a rate limit's wait once the app has read it (R14).

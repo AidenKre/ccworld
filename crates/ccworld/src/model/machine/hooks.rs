@@ -12,6 +12,7 @@
 //!
 //! Must not know: files, pixels, the terminal, the UI.
 
+use super::ended::Ended;
 use super::{Answers, Tracker};
 use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::events::EventLine;
@@ -135,7 +136,10 @@ fn post_tool_use(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     {
         t.blocks.remove(i);
     }
-    if t.settle(Activity::Working, out) {
+    if ev.agent_id.is_none() {
+        t.ended = None;
+    }
+    if t.settle(Activity::Working, out) && t.activity == Activity::Working {
         t.doing = ev.tool.as_ref().map(|tool| match &ev.detail {
             Some(d) => format!("{tool} {d}"),
             None => tool.clone(),
@@ -149,7 +153,10 @@ fn predates_end(t: &Tracker, ev: &EventLine) -> bool {
     t.held_stop_ms.is_some_and(|stop| ev.ts_ms < stop)
         || matches!(
             t.activity,
-            Activity::Done { since_ms } | Activity::Error { since_ms, .. } if ev.ts_ms < since_ms
+            Activity::Done { since_ms }
+                | Activity::Background { since_ms, .. }
+                | Activity::Error { since_ms, .. }
+                if ev.ts_ms < since_ms
         )
 }
 
@@ -171,6 +178,7 @@ fn user_prompt(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     if t.has_block(&None) {
         return;
     }
+    t.ended = None;
     t.turn_start = Some(ev.ts_ms);
     t.pending_rate_limit = None;
     if t.settle(Activity::Working, out) {
@@ -215,6 +223,9 @@ fn session(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     }
     if ev.event == HookEvent::PreCompact || ev.source.as_deref() == Some("compact") {
         if !predates_interrupt(t, ev.ts_ms) {
+            if ev.agent_id.is_none() {
+                t.ended = None;
+            }
             t.settle(Activity::Working, out);
         }
         return;
@@ -230,6 +241,7 @@ fn stop(t: &mut Tracker, file: &SessionFile, ev: &EventLine, out: &mut Vec<Trans
     if ev.event == HookEvent::StopFailure && ev.error.as_deref() == Some("rate_limit") {
         if !predates_end(t, ev) {
             t.held_stop_ms = None;
+            t.wake(out);
         }
         t.pending_rate_limit = Some(ev.ts_ms);
         t.rate_limit_hooked = true;
@@ -262,6 +274,17 @@ fn stop(t: &mut Tracker, file: &SessionFile, ev: &EventLine, out: &mut Vec<Trans
     } else if ev.background_tasks > 0 {
         // Background subagents outlive the turn, so their prompts can outlive it too.
         t.close_blocks(ev.ts_ms, Option::is_none);
+        let tasks = ev.background_jobs.min(ev.background_tasks);
+        let agents = ev.background_tasks - tasks;
+        if agents == 0 {
+            t.agents.clear();
+        }
+        t.ended = Some(Ended {
+            since_ms: ev.ts_ms,
+            agents,
+            tasks,
+            seen: false,
+        });
         t.settle(Activity::Working, out);
     } else {
         t.close_blocks(ev.ts_ms, |_| true);

@@ -4,6 +4,7 @@
 //! Must not know: files, terminal bytes, colours, where anything is placed.
 
 mod clash;
+mod ended;
 mod local;
 mod notice;
 mod quiet;
@@ -160,16 +161,22 @@ pub fn ship_label(s: &Session, now_ms: u64) -> Vec<Seg> {
             Tone::Alert,
         )),
         Activity::Done { since_ms } => Some((format!(" done {}", age(*since_ms)), Tone::Good)),
+        Activity::Background {
+            since_ms,
+            agents,
+            seen,
+            ..
+        } => ended::figure(*since_ms, *agents, *seen, now_ms),
         Activity::Error { .. } => Some((" error".to_string(), Tone::Danger)),
         Activity::Limited { .. } => Some((" limit".to_string(), Tone::Quiet)),
     });
     out.extend(figure);
     // In every state: a background agent outlives the turn that started it.
     if s.subagents > 0 {
-        let noun = if s.subagents == 1 { "agent" } else { "agents" };
         out.push(seg(SEP, Tone::Dim));
-        out.push(seg(format!("{} {noun}", s.subagents), Tone::Text));
+        out.push(seg(ended::counted(s.subagents, "agent"), Tone::Text));
     }
+    out.extend(ended::tasks_tag(s).into_iter().flatten());
     out
 }
 
@@ -331,6 +338,12 @@ fn line_one(s: &Session, view: &FleetView, now_ms: u64, local: LocalTime) -> Vec
             BlockReason::Waiting => ("waiting for you".to_string(), Tone::Alert),
         },
         Activity::Done { since_ms } => (format!("finished {} ago", age(*since_ms)), Tone::Good),
+        Activity::Background {
+            since_ms,
+            agents,
+            tasks,
+            seen,
+        } => ended::line(&age(*since_ms), *agents, *tasks, *seen),
         Activity::Anchored { since_ms } => (format!("idle {}", age(*since_ms)), Tone::Quiet),
         Activity::Error { message, .. } => (
             error_text(message).map_or_else(|| "error".to_string(), |m| format!("error: {m}")),
@@ -461,6 +474,8 @@ mod tests_cold;
 mod tests_countdown;
 #[cfg(test)]
 mod tests_dst;
+#[cfg(test)]
+mod tests_ended;
 #[cfg(test)]
 mod tests_hours;
 #[cfg(test)]

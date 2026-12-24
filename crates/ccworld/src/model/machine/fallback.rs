@@ -17,6 +17,7 @@
 #[cfg(test)]
 mod tests;
 
+use super::ended::Ended;
 use super::{Step, Tracker};
 use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::claude::transcript::{ApiError, QuotaHit, TranscriptFacts};
@@ -44,6 +45,7 @@ pub(super) fn apply(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
         apply_transcript(t, s, facts, out);
     }
     apply_held_stop(t, s, out);
+    apply_ended(t, s, out);
     apply_pending_rate_limit(t, s, out);
     if !t.saw_hooks {
         apply_no_hooks(t, s, out);
@@ -116,6 +118,7 @@ fn is_current(t: &Tracker, file: &SessionFile, facts: &TranscriptFacts, err: &Ap
         && (t.held_stop_ms.is_some_and(after)
             || match t.activity {
                 Activity::Done { since_ms } => t.saw_hooks && after(since_ms),
+                Activity::Background { since_ms, .. } => after(since_ms),
                 Activity::Anchored { since_ms } => {
                     (t.saw_hooks || err.kind == RATE_LIMIT) && after(since_ms)
                 }
@@ -169,9 +172,20 @@ fn apply_held_stop(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
     let Some(stop_ms) = t.held_stop_ms else {
         return;
     };
-    let after = |ms: u64| ms > stop_ms;
-    // Only a reply: Claude Code writes bookkeeping lines after the hooks have run, and a new
-    // prompt is told by its hook and the busy status.
+    if went_on(s, stop_ms) {
+        t.held_stop_ms = None;
+    } else if s.file.status != Some(SessionStatus::Busy)
+        || s.now_ms >= stop_ms.saturating_add(STOP_HOLD_MS)
+    {
+        t.settle(Activity::Done { since_ms: stop_ms }, out);
+    }
+}
+
+/// Whether the transcript or the file shows the turn that ended at `end_ms` go on, or a new
+/// one. Only a reply counts in the transcript: Claude Code writes bookkeeping lines after a
+/// turn's end, and a new prompt is told by its hook and the busy status.
+fn went_on(s: &Step, end_ms: u64) -> bool {
+    let after = |ms: u64| ms > end_ms;
     let spoke = s
         .transcript
         .is_some_and(|f| f.output.last().is_some_and(|(ts, _)| after(*ts)));
@@ -179,12 +193,35 @@ fn apply_held_stop(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
         s.file.status,
         Some(SessionStatus::Busy | SessionStatus::Waiting)
     ) && s.file.status_updated_at_ms.is_some_and(after);
-    if spoke || began {
-        t.held_stop_ms = None;
-    } else if s.file.status != Some(SessionStatus::Busy)
-        || s.now_ms >= stop_ms.saturating_add(STOP_HOLD_MS)
-    {
-        t.settle(Activity::Done { since_ms: stop_ms }, out);
+    spoke || began
+}
+
+/// Decision 0198: a turn that ended with background work is over once the session goes on. The
+/// file stays busy while agents run, so one that turns idle after the end and stays so says
+/// they are gone without having woken the session. It says nothing about a shell.
+fn apply_ended(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
+    let Some(ended) = t.shown_ended() else {
+        return;
+    };
+    if went_on(s, ended.since_ms) {
+        t.wake(out);
+        return;
+    }
+    let idle_ms = s.file.status_updated_at_ms.filter(|updated| {
+        s.file.status == Some(SessionStatus::Idle)
+            && *updated > ended.since_ms
+            && t.last_event_ms.is_none_or(|e| e <= *updated)
+            && s.now_ms >= updated.saturating_add(IDLE_FALLBACK_MS)
+    });
+    let Some(idle_ms) = idle_ms.filter(|_| ended.agents > 0) else {
+        return;
+    };
+    t.agents.clear();
+    if ended.tasks > 0 {
+        t.ended = Some(Ended { agents: 0, ..ended });
+        t.settle(Activity::Working, out);
+    } else {
+        t.settle(Activity::Done { since_ms: idle_ms }, out);
     }
 }
 

@@ -330,3 +330,14 @@ fn a_timer_for_nobody_with_the_log_off_reads_no_clock() {
     t.end(Phase::Poll);
     assert_eq!(t.phases(), [0; 4]);
 }
+
+#[test]
+fn an_ended_turn_is_named_for_its_background_work() {
+    let ended = Activity::Background {
+        since_ms: 1,
+        agents: 1,
+        tasks: 0,
+        seen: false,
+    };
+    assert_eq!(activity_name(&ended), "background");
+}

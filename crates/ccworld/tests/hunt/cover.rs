@@ -41,8 +41,9 @@ const STEP_KINDS: [&str; 24] = [
 ];
 
 /// Every state a session can be in.
-const STATES: [State; 6] = [
+const STATES: [State; 7] = [
     State::Working,
+    State::Ended,
     State::Idle,
     State::Blocked,
     State::Done,

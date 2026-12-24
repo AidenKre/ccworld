@@ -65,8 +65,9 @@ const BURST_KB: u32 = 1_000;
 /// reset with its own clock a few ticks after the line is written, and lifts the limit then.
 const RESET_SLACK_MS: u64 = 2_000;
 /// The states a session that just left may show, whatever events the app still gave it.
-const ANY: [State; 6] = [
+const ANY: [State; 7] = [
     State::Working,
+    State::Ended,
     State::Idle,
     State::Blocked,
     State::Done,
@@ -247,6 +248,10 @@ impl Oracle {
             Line::Limit => m.limit_line(now, now, resets_ms()),
             Line::User => m.user_line(now),
             Line::Tool | Line::Huge(_) if !glued => m.reply_line(now),
+            Line::Model(_) if !glued => {
+                m.replied(now);
+                Ok(())
+            }
             _ => Ok(()),
         };
         if matches!(line, Line::Error | Line::Limit) {

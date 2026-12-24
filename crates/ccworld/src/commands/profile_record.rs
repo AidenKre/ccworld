@@ -38,8 +38,24 @@ fn context(view: &FleetView, (cols, rows): (u16, u16)) -> Context {
         cols: u64::from(cols),
         rows: u64::from(rows),
         zoom,
-        working: count(|a| matches!(a, Activity::Working)),
-        waiting: count(|a| matches!(a, Activity::Blocked { .. } | Activity::Done { .. })),
+        working: count(|a| {
+            matches!(
+                a,
+                Activity::Working | Activity::Background { agents: 1.., .. }
+            )
+        }),
+        waiting: count(|a| {
+            matches!(
+                a,
+                Activity::Blocked { .. }
+                    | Activity::Done { .. }
+                    | Activity::Background {
+                        agents: 0,
+                        seen: false,
+                        ..
+                    }
+            )
+        }),
     }
 }
 
@@ -125,5 +141,25 @@ mod tests {
         assert_eq!(zoom(136, 39), 0);
         let got = context(&view(), (136, 40));
         assert_eq!((got.cols, got.rows), (136, 40));
+    }
+
+    #[test]
+    fn an_ended_turn_counts_as_working_while_agents_run_and_as_waiting_after() {
+        let mut v = view();
+        let base = v.ships[0].clone();
+        let ended = |agents, seen| Activity::Background {
+            since_ms: 1,
+            agents,
+            tasks: 1,
+            seen,
+        };
+        v.ships = vec![
+            ship(&base, "a", ended(1, false)),
+            ship(&base, "b", ended(0, false)),
+            ship(&base, "c", ended(0, false)),
+            ship(&base, "d", ended(0, true)),
+        ];
+        let got = context(&v, (136, 40));
+        assert_eq!((got.working, got.waiting), (1, 2));
     }
 }

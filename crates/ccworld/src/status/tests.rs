@@ -484,3 +484,15 @@ fn a_session_file_that_names_nothing_alive_changes_nothing_in_the_object() {
     assert_eq!(column(&line, "id"), ["other"]);
     assert!(!line.contains("keeper"), "{line}");
 }
+
+#[test]
+fn an_ended_turn_works_while_agents_do_and_is_idle_after() {
+    let ended = |agents| Activity::Background {
+        since_ms: 1,
+        agents,
+        tasks: 1,
+        seen: false,
+    };
+    assert_eq!(state(ended(1)), State::Working);
+    assert_eq!(state(ended(0)), State::Idle);
+}
