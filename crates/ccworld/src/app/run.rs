@@ -8,6 +8,7 @@
 //!
 //! Must not know: file formats, escape bytes.
 
+pub mod demo;
 mod notices;
 mod redraw;
 mod snowing;

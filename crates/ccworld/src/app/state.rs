@@ -174,7 +174,7 @@ pub struct App {
 }
 
 /// The direction a map key moves the selection: vim keys and arrows.
-fn dir_of(key: Key) -> Option<Dir> {
+pub(crate) fn dir_of(key: Key) -> Option<Dir> {
     match key {
         Key::Char('h') | Key::Left => Some(Dir::Left),
         Key::Char('j') | Key::Down => Some(Dir::Down),
