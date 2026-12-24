@@ -1,5 +1,5 @@
 //! The `App` a fleet run drives, wired from the paths and the environment: preferences, names,
-//! the keeper's launcher and the token worker. `run_fleet` calls it once, after the terminal is
+//! the keeper's launcher, the token worker and the logbook. `run_fleet` calls it once, after the terminal is
 //! open.
 //!
 //! Must not know: the terminal, the debug log, or how a run ends.
@@ -12,6 +12,7 @@ use crate::app::state::{App, AppParts};
 use crate::clock::system_date;
 use crate::keeper_launch::Launcher;
 use crate::keeper_profile::{builtin_profile, install};
+use crate::logbook::Logbook;
 use crate::model::fleet::Fleet;
 use crate::model::notify::Notifier;
 use crate::names_file::NamesFile;
@@ -67,7 +68,9 @@ pub(super) fn build(ctx: &Ctx, paths: &Paths, started: u64) -> Built {
     });
     let app = app.with_keeper(Box::new(move |profile, now| launcher.start(profile, now)));
     Built {
-        app: app.with_tokens(tokens),
+        app: app
+            .with_tokens(tokens)
+            .with_logbook(Logbook::open(paths, started)),
         saved_in,
     }
 }

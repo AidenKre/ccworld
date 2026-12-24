@@ -36,6 +36,7 @@ mod labels;
 mod layout;
 mod lighthouse;
 mod motion_sheets;
+mod pictures;
 #[cfg(test)]
 mod pins;
 mod raster;
@@ -62,6 +63,7 @@ mod tests;
 mod things;
 mod tokens;
 mod voyage;
+mod watch;
 
 use std::fmt::Write as _;
 use std::fs;

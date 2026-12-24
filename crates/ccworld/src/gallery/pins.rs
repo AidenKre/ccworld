@@ -40,7 +40,7 @@ macro_rules! spec {
 
 /// One row per registry entry, in page order. A function, not a constant: some flags follow
 /// from what an entry's frames are computed from.
-fn specs() -> [Spec; 58] {
+fn specs() -> [Spec; 60] {
     [
         spec!("test-pattern", false, false),
         spec!("text-raster", false, false),
@@ -62,6 +62,7 @@ fn specs() -> [Spec; 58] {
         spec!("tokens-empty", false, true),
         spec!("tokens-reading", false, true),
         spec!("tokens-hours", false, true),
+        spec!("watch", false, true),
         spec!("clock-12-24", false, true),
         spec!("tokens-hours-12", false, true),
         spec!("reset-countdown", false, false),
@@ -103,6 +104,7 @@ fn specs() -> [Spec; 58] {
         spec!("dories", false, false),
         spec!("catch-levels", false, false),
         spec!("dock-berths", false, false),
+        spec!("ship-pictures", false, false),
         spec!("harbour-everything", false, false),
         spec!("window-137x43", false, false),
         spec!("window-272x80", false, false),
@@ -277,6 +279,7 @@ entry_tests! {
     tokens_empty: "tokens-empty",
     tokens_reading: "tokens-reading",
     tokens_hours: "tokens-hours",
+    watch: "watch",
     clock_12_24: "clock-12-24",
     tokens_hours_12: "tokens-hours-12",
     reset_countdown: "reset-countdown",
@@ -310,6 +313,7 @@ entry_tests! {
     dories: "dories",
     catch_levels: "catch-levels",
     dock_berths: "dock-berths",
+    ship_pictures: "ship-pictures",
     harbour_everything: "harbour-everything",
     window_137x43: "window-137x43",
     window_272x80: "window-272x80",

@@ -1,6 +1,7 @@
 //! Tests for the words the screen shows.
 
 use super::*;
+use crate::model::notify::{Notice, NoticeKind};
 use crate::model::types::{Context, PlanLimit, Usage};
 use std::path::PathBuf;
 
@@ -27,6 +28,7 @@ pub(super) fn session(activity: Activity) -> Session {
         hooks_seen: true,
         compaction: None,
         cache: None,
+        sign_ms: None,
     }
 }
 

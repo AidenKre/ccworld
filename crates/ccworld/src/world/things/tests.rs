@@ -66,8 +66,8 @@ fn nothing_is_drawn_above_the_horizon() {
 #[test]
 fn painting_is_pure_and_pinned() {
     let sums = [
-        (1, 11_686_401_814_634_215_047_u64),
-        (2, 2_154_514_405_553_952_659_u64),
+        (1, 7_341_855_325_578_466_774_u64),
+        (2, 12_529_745_390_396_060_951_u64),
     ];
     for (k, want) in sums {
         let (a, ..) = painted(k);
@@ -146,7 +146,7 @@ fn the_calm_lamp_is_warm() {
 fn the_calm_lamp_checksum_is_pinned() {
     let (mut c, view, lamp) = painted(2);
     paint_lamp(&mut c, &view, lamp, false, 0);
-    assert_eq!(c.checksum(), 8_235_643_814_507_762_202);
+    assert_eq!(c.checksum(), 16_624_236_181_274_780_102);
 }
 
 /// The canvas with the lamp lit (alarm or not) at `t`, and the same without the alarm.

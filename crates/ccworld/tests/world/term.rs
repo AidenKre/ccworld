@@ -18,6 +18,9 @@ pub(crate) struct Term {
     pub(crate) screen: Screen,
     /// The pictures wanted over the screen, as the last frame left them.
     pub(crate) sprites: Vec<Sprite>,
+    /// Whether the terminal lays pictures over its cells, as kitty does. Off, the ships are
+    /// in the cells, where the stories look for them; a story about the pictures turns it on.
+    pub(crate) pictures: bool,
     /// The window size the app is told, and whether the terminal can scale text.
     window: (u16, u16),
     caps: Caps,
@@ -42,6 +45,7 @@ impl Term {
         let mut t = Term {
             screen: Screen::new(cols, rows),
             sprites: Vec::new(),
+            pictures: false,
             window: (cols, rows),
             caps: Caps { text_scale },
             focused: Vec::new(),
@@ -88,7 +92,7 @@ impl Terminal for Term {
     }
 
     fn cell_pixels(&self) -> Option<(u16, u16)> {
-        Some((8, 16))
+        self.pictures.then_some((8, 16))
     }
 
     fn set_sprites(&mut self, sprites: Vec<Sprite>) {

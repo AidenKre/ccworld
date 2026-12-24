@@ -8,6 +8,7 @@ mod bars;
 mod frames;
 mod island;
 mod parts;
+mod shown;
 mod text;
 mod walk;
 mod window;
@@ -32,9 +33,10 @@ use crate::world::mark::{Mark, Marks, Part};
 use crate::world::pulse::{lighthouse_body, paint_pulse};
 use crate::world::scene::{Scene, SceneInput};
 use crate::world::snowfall::Snow;
+use crate::world::things::racks::Catch;
 use bars::Bars;
 use frames::{Snowing, Trace, ring_age};
-use parts::{answer_rows, in_picture, selected_body, shade_text, with_crews};
+use parts::{answer_rows, finish_picture, in_picture, selected_body, with_crews};
 #[cfg(test)]
 use text::label_grid;
 use text::{TextKept, anchor, plan_text};
@@ -196,6 +198,8 @@ pub struct Composer {
     marks: Marks,
     /// Which snow falls.
     snow: Snow,
+    /// What the fish rack shows.
+    catch: Catch,
     /// What a snow frame works from, left by the last whole compose.
     snowing: Snowing,
     /// How the first ice of a start grows in.
@@ -284,20 +288,6 @@ impl Composer {
         frame
     }
 
-    /// Lets `snow` fall from the next frame on.
-    pub fn set_snow(&mut self, snow: Snow) {
-        if snow != self.snow {
-            self.snow = snow;
-            self.snowing.stop();
-        }
-    }
-
-    /// Which snow falls.
-    #[must_use]
-    pub fn snow(&self) -> Snow {
-        self.snow
-    }
-
     /// Leaves `marks` at the parts of every frame from the next on; the cells stay the same.
     pub fn set_marks(&mut self, marks: Marks) {
         self.marks = marks;
@@ -383,10 +373,9 @@ impl Composer {
     /// Paints the picture and the text over it into `frame`, which the picture fills; with
     /// `reused` it holds the last frame.
     fn draw(&mut self, input: &ComposeInput, snow_ms: u64, frame: &mut Frame, reused: bool) {
-        let view = input.view;
-        let size = (frame.cols(), frame.rows());
+        let (view, size) = (input.view, (frame.cols(), frame.rows()));
         let scene = scene_for(&mut self.scene, size);
-        scene.set_snow(self.snow);
+        shown::dress(scene, (self.snow, &self.catch), self.afloat.on);
         // Before the ships move: a new size snaps them to their slots instead of sailing them.
         self.harbour.resize(scene.view());
         let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
@@ -428,7 +417,8 @@ impl Composer {
         self.lamp = Some((lamp.0, row));
         self.snowing
             .begin(self.snow.is_fast(), scene.frame(), (snow_ms, size));
-        self.afloat.take(scene.dories());
+        self.afloat
+            .take(scene.dories(), scene.rack(), scene.pieces());
         let canvas = scene.frame_mut();
         let pulse = ring_age(self.pressed_ms, input.t_ms)
             .inspect(|&age| paint_pulse(canvas, &pic, lamp, age));
@@ -474,13 +464,10 @@ impl Composer {
         if !deferred {
             bars.paint(canvas, &mut trace);
         }
-        if let Some(m) = marker {
-            m.paint_with(marker::phase(input.t_ms), |from, to, colour| {
-                trace.rect(canvas, (from, to), colour, 256);
-            });
-        }
-        shade_text(canvas, &self.text_spare, cell, (named, iced), &mut trace);
-        self.afloat.keep(&self.text_spare, rows);
+        let blink = marker.map(|m| (m, marker::phase(input.t_ms)));
+        let written = (cell, (named, iced));
+        finish_picture(canvas, &self.text_spare, written, blink, &mut trace);
+        self.afloat.keep(&self.text_spare, rows, size.0);
         self.marks.mark(Mark::Ran(Part::Labels));
         let old_text = reused.then(|| Over::new(self.snowing.text(), self.text_kept.same()));
         self.encoder.encode_sampled(canvas, frame, old_text, shades);

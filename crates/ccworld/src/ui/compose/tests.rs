@@ -27,6 +27,7 @@ mod island;
 mod lighthouse;
 mod overlap;
 mod picture;
+mod racks;
 mod resize;
 mod same_screen;
 mod sea_ahead;
@@ -61,6 +62,7 @@ fn session(id: &str, name: &str, activity: Activity) -> Session {
         hooks_seen: true,
         compaction: None,
         cache: None,
+        sign_ms: None,
     }
 }
 

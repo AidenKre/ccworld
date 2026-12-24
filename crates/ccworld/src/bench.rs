@@ -154,6 +154,7 @@ pub fn synthetic_fleet(now_ms: u64) -> FleetView {
                 hooks_seen: true,
                 compaction: None,
                 cache: None,
+                sign_ms: None,
             }
         })
         .collect();
@@ -237,6 +238,8 @@ fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
     // As the app's composer is: the ice of the start-up frames grows in.
     let mut composer = Composer::new().creeping();
     composer.set_snow(scenario.snow);
+    // As on a terminal that shows pictures: the ships are pictures, not cells.
+    composer.set_pictures(true);
     let mut prev: Option<Frame> = None;
     let mut out = Vec::new();
     let mut samples = Vec::new();
@@ -260,7 +263,7 @@ fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
             let frame = composer.compose(input, scenario.cols, scenario.rows);
             let cells = diff(prev.as_ref(), &frame, CAPS, &mut out);
             // As the app does with each frame it composes whole.
-            pictures.set(composer.sprites(CELL));
+            pictures.set(composer.sprites());
             (frame, cells)
         };
         pictures.append(prev.is_none(), Some(CELL), &mut out);

@@ -2,6 +2,7 @@
 //! bar's figures although it is no ship (docs/decisions/0043).
 
 use super::*;
+use crate::model::notify::{Notice, NoticeKind};
 use std::path::PathBuf;
 
 const NOW_MS: u64 = 1_700_000_000_000;
@@ -24,6 +25,7 @@ fn keeper(activity: Activity) -> Session {
         hooks_seen: true,
         compaction: None,
         cache: None,
+        sign_ms: None,
     }
 }
 

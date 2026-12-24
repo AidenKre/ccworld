@@ -1,6 +1,7 @@
 //! Tests of the selection marker's blink, shape, place and reserved cells.
 
 use super::*;
+use crate::render::octant::two_colours;
 
 const SEA: Rgb = Rgb::new(10, 22, 40);
 
@@ -311,5 +312,55 @@ fn the_rectangles_handed_out_paint_the_same_picture_as_paint() {
         });
         assert_eq!(count, 8, "{phase:?}");
         assert_eq!(by_rects, painted(&m, phase), "{phase:?}");
+    }
+}
+
+#[test]
+fn every_cell_a_bar_touches_shows_the_markers_own_colour_over_any_background() {
+    // Snow, rock and night in no order, so that no two colours cover a cell by themselves.
+    let noise = |x: i32, y: i32| {
+        let light = [228, 30, 160, 66, 193, 8][usize::try_from((x * 7 + y * 13) % 6).unwrap()];
+        Rgb::new(light, light, light.saturating_add(20))
+    };
+    // Boxes at every offset within a cell.
+    for (dx, dy) in (0..2).flat_map(|dx| (0..4).map(move |dy| (dx, dy))) {
+        let body = Rect {
+            x0: BODY.x0 + dx,
+            y0: BODY.y0 + dy,
+            x1: BODY.x1 + dx,
+            y1: BODY.y1 + dy,
+        };
+        let m = Marker::round(body, 1, (4, 150));
+        for phase in [Phase::Flare, Phase::Lit, Phase::Dim] {
+            let mut canvas = Canvas::new(272, 160);
+            for (x, y) in (0..160).flat_map(|y| (0..272).map(move |x| (x, y))) {
+                canvas.set(x, y, noise(x, y));
+            }
+            m.paint(&mut canvas, phase);
+            let painted = canvas.clone();
+            m.settle(&mut canvas, phase, (2, 4));
+            let mut touched = 0;
+            for (col, row) in (0..40).flat_map(|row| (0..136).map(move |col| (col, row))) {
+                let at: [(i32, i32); 8] = std::array::from_fn(|i| i32::try_from(i).unwrap())
+                    .map(|i| (col * 2 + i % 2, row * 4 + i / 2));
+                let cell = at.map(|(x, y)| px(&canvas, x, y));
+                if at
+                    .iter()
+                    .all(|&(x, y)| px(&painted, x, y) != phase.colour())
+                {
+                    let before = at.map(|(x, y)| px(&painted, x, y));
+                    assert_eq!(cell, before, "{col},{row} holds no bar");
+                    continue;
+                }
+                touched += 1;
+                let (_, fg, bg) = two_colours(&cell);
+                assert!(
+                    fg == phase.colour() || bg == phase.colour(),
+                    "{col},{row} shows {fg:?} and {bg:?} at {dx},{dy} {phase:?}"
+                );
+            }
+            // Four corners, each over at least three cells.
+            assert!(touched >= 12, "{touched}");
+        }
     }
 }

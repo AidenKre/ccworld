@@ -1,7 +1,8 @@
 //! `Scene`: caches the static layer per size and repaints each moving layer at its own rate.
 //! Land, snow, skerries, harbour and things are painted once; the sea and aurora once every
 //! `SEA_STEP_S` seconds; ships, spotlight, lamp and snowfall on every frame. The sea ice is
-//! rebuilt only when the share it shows changes, which a thaw does in ten steps.
+//! rebuilt only when the share it shows changes, which a thaw does in ten steps, and the fish
+//! rack changes only when a bar's length does.
 //!
 //! Must not know: sessions, files, cells.
 
@@ -23,7 +24,7 @@ use super::backdrop::{paint_floes, paint_rocks, paint_sky_and_sea};
 use super::canvas::{Backing, Canvas, Packed};
 use super::dory::{Afloat, Water};
 use super::fixed::{floor, fx, secs};
-use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
+use super::fleet_draw::{DrawnShip, Piece, ShipDraw, SpriteCache, paint_fleet_cached};
 use super::geo::{LandMask, View};
 use super::ice::{ICE_FULL, THAW_MS, THAW_STEP_MS, thaw_layer};
 use super::layer::Layer;
@@ -31,6 +32,7 @@ use super::mark::{Mark, Marks, Part};
 use super::shore::{paint_harbour, paint_snow};
 use super::snowfall::{Snow, Snowfall};
 use super::spotlight::{Glide, paint_spotlight};
+use super::things::racks::{Catch, Rack};
 use super::things::{paint_lamp, paint_things};
 
 pub use super::backdrop::SEA_STEP_S;
@@ -120,6 +122,8 @@ pub struct Scene {
     /// The thaw under way, if any: the share shown when it began, the share it thaws to, and
     /// when it began.
     thaw: Option<(u16, u16, u64)>,
+    /// The fish rack, which `statics` does not hold.
+    rack: Rack,
     /// How many times `ice` was built.
     ice_builds: u64,
     /// Sky, sea and aurora of `sea_second`, packed: it is read only at a sea step, and takes
@@ -206,6 +210,7 @@ impl Scene {
             ice: Layer::default(),
             ice_key: (0, 0, 0),
             thaw: None,
+            rack: Rack::new(&view),
             ice_builds: 0,
             base,
             frame,
@@ -232,6 +237,16 @@ impl Scene {
             self.snow = snow;
             self.drifting = None;
         }
+    }
+
+    /// Has the fish rack show `catch` from the next `paint` on.
+    pub fn set_catch(&mut self, catch: &Catch) {
+        self.rack.show(catch);
+    }
+
+    /// The picture of the fish rack in the last `paint`; `None` while it is in the frame.
+    pub fn rack(&self) -> Option<&Piece> {
+        self.rack.piece()
     }
 
     /// From now on a paint within `lead_ms` of the next sea step repaints that step's sea
@@ -262,7 +277,7 @@ impl Scene {
         true
     }
 
-    /// Builds the base from the sea, the ice and the statics; `holds_sea` as for [`Base::build`].
+    /// Builds the base from the sea, the ice, the statics and the rack; `holds_sea` as for [`Base::build`].
     fn build_base(&mut self, holds_sea: bool) {
         #[cfg(test)]
         let holds_sea = {
@@ -271,7 +286,7 @@ impl Scene {
             self.unpacks_skipped += u64::from(holds_sea);
             holds_sea
         };
-        let over = [&self.ice, &self.statics];
+        let over = ([&self.ice, &self.statics], &self.rack);
         self.base.build(&self.sea, over, &mut self.frame, holds_sea);
     }
 
@@ -289,6 +304,22 @@ impl Scene {
     /// whoever shows the frame draws them over it (docs/decisions/0180).
     pub fn dories(&self) -> &[Afloat] {
         &self.sprites.afloat
+    }
+
+    /// Leaves the ships and the fish rack out of the picture from the next `paint` on and
+    /// hands them out as [`Scene::pieces`] and [`Scene::rack`], for a terminal that lays pictures over its cells; or paints them
+    /// again (docs/decisions/0183). What lies on the water, a wake or a fire's glow, is
+    /// painted either way.
+    pub fn set_pictures(&mut self, on: bool) {
+        self.sprites.picture(on);
+        self.rack.set_pictures(on);
+    }
+
+    /// The pictures of the ships in the last `paint`, the farthest ship's first; none while
+    /// the ships are painted. The beam's pool lights the picture of the ship it rests on;
+    /// its shaft, the alarm's shafts and the snow pass behind the pictures.
+    pub fn pieces(&self) -> &[Piece] {
+        self.sprites.pieces()
     }
 
     /// The lighthouse lamp, in screen pixels: where the spotlight starts.
@@ -413,15 +444,16 @@ impl Scene {
         };
         marks.mark(Mark::of(painted, Part::Sea));
         let iced = self.step_ice(input.ice, input.t_ms);
-        if turned || iced {
-            // New ice on a frame that painted ahead: this step's sea has to come back. A
+        let hung = self.rack.take_changed();
+        if turned || iced || hung {
+            // New ice or rack on a frame that painted ahead: this step's sea has to come back. A
             // sea just painted was packed from the frame, which nothing has written on
             // since, so the frame holds it exactly.
             let holds_sea = (turned && painted) || self.hold_sea(second);
             self.build_base(holds_sea);
             self.base_second = Some(second);
         }
-        marks.mark(Mark::of(turned || iced, Part::Base));
+        marks.mark(Mark::of(turned || iced || hung, Part::Base));
         let frame = &mut self.frame;
         self.base.put_into(frame);
         marks.mark(Mark::Ran(Part::Copy));
@@ -440,6 +472,10 @@ impl Scene {
         self.beam = Glide::step(&mut self.glide, target, input.t_ms);
         if let Some(end) = self.beam {
             paint_spotlight(frame, &self.view, self.lamp, end);
+            // A pool still gliding would need the ship's picture made anew at every step.
+            if let Some((key, _)) = target.filter(|(_, spot)| *spot == end) {
+                self.sprites.light(&self.view, end, key);
+            }
         }
         paint_lamp(frame, &self.view, self.lamp, input.alarm, t);
         marks.mark(Mark::Ran(Part::Light));

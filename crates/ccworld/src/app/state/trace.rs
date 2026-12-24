@@ -20,6 +20,8 @@ pub(super) enum Mode {
     Settings,
     /// The token table.
     Usage,
+    /// The watch.
+    Watch,
     /// The window is too small for the picture; only quitting works.
     Small,
 }
@@ -32,13 +34,14 @@ impl Mode {
             Mode::Rename => "rename",
             Mode::Settings => "settings",
             Mode::Usage => "usage",
+            Mode::Watch => "watch",
             Mode::Small => "small",
         }
     }
 }
 
 /// The characters that are commands outside the rename editor, each as its own name.
-const COMMANDS: [(char, &str); 10] = [
+const COMMANDS: [(char, &str); 11] = [
     ('q', "q"),
     ('h', "h"),
     ('j', "j"),
@@ -48,6 +51,7 @@ const COMMANDS: [(char, &str); 10] = [
     ('o', "o"),
     ('s', "s"),
     ('r', "r"),
+    ('w', "w"),
     (' ', "space"),
 ];
 
@@ -85,6 +89,8 @@ impl App {
             Mode::Settings
         } else if self.usage.is_some() {
             Mode::Usage
+        } else if self.watch.is_some() {
+            Mode::Watch
         } else {
             Mode::Fleet
         }

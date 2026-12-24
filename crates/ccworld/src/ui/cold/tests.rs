@@ -95,6 +95,7 @@ fn session(cache: Option<CacheClock>) -> Session {
         hooks_seen: true,
         compaction: None,
         cache,
+        sign_ms: None,
     }
 }
 

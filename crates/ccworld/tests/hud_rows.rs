@@ -67,6 +67,7 @@ fn session(name: &str, activity: Activity) -> Session {
         hooks_seen: true,
         compaction: None,
         cache: None,
+        sign_ms: None,
     }
 }
 

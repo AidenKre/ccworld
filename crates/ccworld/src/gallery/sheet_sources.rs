@@ -73,6 +73,7 @@ pub(super) fn sources(name: &str) -> &'static [&'static str] {
         "tokens-empty" => &["gallery/tokens.rs:empty_frames", RASTER, "ui/tokens.rs"],
         "tokens-reading" => &["gallery/tokens.rs:reading_frames", RASTER, "ui/tokens.rs"],
         "tokens-hours" => &["gallery/tokens.rs:hours_frames", RASTER, "ui/tokens.rs"],
+        "watch" => &["gallery/watch.rs:frames", RASTER, "ui/watch.rs"],
         "clock-12-24" => &["gallery/clock.rs:bar_frames", RASTER, "ui/hud.rs:draw_hud"],
         "tokens-hours-12" => &["gallery/tokens.rs:hours_story", RASTER, "ui/tokens.rs"],
         "reset-countdown" => &[
@@ -195,6 +196,12 @@ fn dories_and_after(name: &str) -> &'static [&'static str] {
             "world/layout/docks.rs:PIER",
             "world/layout/queue.rs:Layout::place",
             "ui/labels.rs:place_labels",
+        ],
+        "ship-pictures" => &[
+            "gallery/pictures.rs:frames",
+            "world/fleet_draw/pieces.rs:ride",
+            "ui/compose/afloat.rs:Composer::sprites",
+            "gallery/raster/over.rs:composed",
         ],
         "harbour-everything" => &[
             "gallery/everything.rs:frames",

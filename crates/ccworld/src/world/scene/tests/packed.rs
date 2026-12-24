@@ -17,6 +17,7 @@ fn plain(scene: &Scene, t_ms: u64) -> (Canvas, Canvas) {
     let mut base = sea.clone();
     base.lay(&scene.ice, (0, 0));
     base.lay(&scene.statics, (0, 0));
+    scene.rack.lay(&mut base);
     (sea, base)
 }
 

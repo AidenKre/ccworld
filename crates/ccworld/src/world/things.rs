@@ -1,11 +1,13 @@
-//! Everything that stands on the land: pines, cottages, the church, the lighthouse, fish
-//! racks, boats hauled out, the islet beacon and the islands' pines, plus the lighthouse lamp,
-//! which is drawn on its own every frame so it can turn into a red alarm light with a spinning
-//! beam.
+//! Everything that stands on the land: pines, cottages, the church, the lighthouse, boats
+//! hauled out, the islet beacon and the islands' pines, plus the lighthouse lamp, which is
+//! drawn on its own every frame so it can turn into a red alarm light with a spinning beam.
+//! The fish rack, which changes while a scene keeps its size, is in [`racks`] and is not
+//! painted with the rest.
 //!
 //! Must not know: sessions, files, cells, the land's shape beyond the mask it is given.
 
 mod islets;
+pub mod racks;
 #[cfg(test)]
 mod tests;
 
@@ -57,8 +59,6 @@ impl Ctx<'_> {
 enum Thing {
     /// The lighthouse.
     Light,
-    /// The fish racks.
-    Racks,
     /// The boats hauled out.
     Hauled,
     /// The church.
@@ -76,7 +76,6 @@ pub fn paint_things(c: &mut Canvas, view: &View, mask: &LandMask) -> (i32, i32) 
     let at = |p: (Fx, Fx)| view.to_screen(p.0, p.1);
     let mut things = vec![
         (at(LIGHT).1, Thing::Light),
-        (view.to_screen(fx(187), fx(85)).1, Thing::Racks),
         (view.to_screen(fx(130), fx(97)).1, Thing::Hauled),
         (at(CHURCH).1, Thing::Church),
     ];
@@ -96,7 +95,6 @@ pub fn paint_things(c: &mut Canvas, view: &View, mask: &LandMask) -> (i32, i32) 
     for (_, thing) in things {
         match thing {
             Thing::Light => lighthouse(c, &ctx),
-            Thing::Racks => racks(c, &ctx),
             Thing::Hauled => hauled_out(c, &ctx),
             Thing::Church => {
                 let (x, y) = at(CHURCH);
@@ -359,38 +357,6 @@ fn top(c: &mut Canvas, ctx: &Ctx, (x, mut g): (i32, i32), w3: i32) {
     }
     let (near, far) = if ctx.fine() { (3, 5) } else { (2, 3) };
     c.line((x, roof - near), (x, roof - far), INK, 256);
-}
-
-/// Two drying racks (one on the coarse view) with a bar of fish for every hour of catch.
-fn racks(c: &mut Canvas, ctx: &Ctx) {
-    let at = |wx, wy| ctx.view.to_screen(fx(wx), fx(wy));
-    let rows: Vec<((i32, i32), i32, i32)> = if ctx.fine() {
-        vec![(at(188, 81), 2, 9), (at(187, 85), 2, 9)]
-    } else {
-        vec![(at(187, 85), 1, 4)]
-    };
-    for (row, ((x0, yy), step, span)) in (0..).zip(rows) {
-        if !ctx.mask.is_land(x0 + span, yy) {
-            continue;
-        }
-        let hgt = ctx.z(7, 3);
-        let right = x0 + 2 * span;
-        c.hline(x0 + 2, right + 2, yy + 1, SHADOW, 115);
-        for xx in [x0, x0 + span, right] {
-            c.line((xx, yy - hgt), (xx, yy), Rgb::new(86, 66, 48), 256);
-        }
-        c.hline(x0 - 1, right + 1, yy - hgt, Rgb::new(112, 88, 62), 256);
-        c.hline(x0 - 1, right + 1, yy - hgt - 1, SNOW, 218);
-        for (i, h0) in (0..).zip([2, 4, 3, 6, 5, 3, 2, 1]) {
-            let bx = x0 + 1 + i * step;
-            let fish = if (i + row) % 2 == 1 {
-                Rgb::new(208, 180, 136)
-            } else {
-                Rgb::new(170, 142, 104)
-            };
-            c.line((bx, yy - hgt + 1), (bx, yy - hgt + ctx.z(h0, 1)), fish, 256);
-        }
-    }
 }
 
 /// Three boats hauled onto the beach, hulls with snow in them.

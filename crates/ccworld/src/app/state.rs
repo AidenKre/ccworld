@@ -5,10 +5,12 @@
 //! Must not know: file formats, escape bytes.
 
 mod keeper;
+mod logbook;
 #[cfg(test)]
 mod tests;
 mod tokens;
 mod trace;
+mod watch;
 
 pub use keeper::{StartKeeper, keeper_line};
 
@@ -23,6 +25,7 @@ use crate::app::recorder::Recorder;
 use crate::app::sight::Sight;
 use crate::clock::{DateFn, Offsets};
 use crate::keeper_launch::Answer;
+use crate::logbook::Logbook;
 use crate::model::fleet::Fleet;
 use crate::model::notify::{Notice, Notifier};
 use crate::model::types::Transition;
@@ -154,14 +157,20 @@ pub struct App {
     pub(crate) tokens: Option<Snapshot>,
     /// Whether the worker has said since this start that every transcript is up to date.
     pub(crate) tokens_caught_up: bool,
+    /// The hour of the clock the fish rack was last given its figures in.
+    pub(crate) catch_hour: u64,
     /// The live sessions' labels as last given to the worker.
     pub(crate) token_labels: crate::tokens::Labels,
     /// The live sessions and their transcripts as last given to the worker.
     pub(crate) token_live: Option<crate::tokens::ingest::LiveSessions>,
     /// The usage table while it is open; keys go to it instead of the map.
     pub(crate) usage: Option<tokens::UsageBox>,
+    /// The watch while it is open; keys go to it instead of the map.
+    pub(crate) watch: Option<watch::WatchBox>,
     /// Whether the picture is out of sight, and so not drawn.
     pub(crate) sight: Sight,
+    /// Where each session's changes of state are logged, if anywhere.
+    pub(crate) logbook: Option<Logbook>,
 }
 
 /// The direction a map key moves the selection: vim keys and arrows.
@@ -222,10 +231,13 @@ impl App {
             token_feed: None,
             tokens: None,
             tokens_caught_up: false,
+            catch_hour: 0,
             token_labels: crate::tokens::Labels::new(),
             token_live: None,
             usage: None,
+            watch: None,
             sight: Sight::default(),
+            logbook: None,
         }
     }
 
@@ -270,6 +282,7 @@ impl App {
                 None if *key == Key::CtrlC => self.quit = true,
                 None if self.settings.is_some() => self.handle_settings(*key, now_ms),
                 None if self.usage.is_some() => self.handle_usage(*key, term, now_ms),
+                None if self.watch.is_some() => self.handle_watch(*key, term, now_ms),
                 None => self.handle_key(*key, term, now_ms),
             },
             // Only the rename editor takes pasted text; anywhere else it is dropped so that a
@@ -382,6 +395,7 @@ impl App {
             }
             Key::Char('s') => self.settings = Some(SettingsScreen::open(&self.prefs)),
             Key::Char('u') => self.open_usage(now_ms),
+            Key::Char('w') => self.open_watch(now_ms),
             Key::Char('r') => {
                 if let Some(id) = selected
                     && let Some(name) = self.fleet.edit_name_of(&id)

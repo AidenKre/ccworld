@@ -3,12 +3,13 @@
 //!
 //! Must not know: terminal bytes, how the picture itself is painted.
 
-use super::frames::Trace;
+use super::frames::{CELL_H, CELL_W, Trace};
 use super::{ICE_TEXT_ALPHA, ISLAND_TEXT_ALPHA, SHADE, tone_rgb};
 use crate::model::types::FleetView;
 use crate::render::octant::TextCell;
 use crate::ui::hud::answer_lines;
 use crate::ui::labels::{RESERVED, TextGrid};
+use crate::ui::marker::{Marker, Phase};
 use crate::ui::ships::Placed;
 use crate::world::canvas::Canvas;
 use crate::world::dory::Crews;
@@ -67,7 +68,7 @@ pub(super) fn selected_body(
 /// Darkens the picture under the text `cells` of `cell` pixels: a band under the keeper's label
 /// where `named.0` puts it, and while `named.1` says there is sea ice, each other glyph's cell.
 /// The marker's reserved cells draw nothing and are left alone.
-pub(super) fn shade_text(
+fn shade_text(
     canvas: &mut Canvas,
     cells: &[TextCell],
     cell: (i32, i32),
@@ -94,6 +95,27 @@ pub(super) fn shade_text(
             trace.rect(canvas, ((left, top), corner), SHADE, ICE_TEXT_ALPHA);
         }
     }
+}
+
+/// Paints the brackets of `marker` in its phase, shades what is under the text of `cells`, and
+/// leaves the cells the brackets touch their own colour: the last that is drawn on the picture.
+pub(super) fn finish_picture(
+    canvas: &mut Canvas,
+    cells: &[TextCell],
+    (cell, named): ((i32, i32), Named),
+    marker: Option<(Marker, Phase)>,
+    trace: &mut Trace,
+) {
+    if let Some((m, phase)) = marker {
+        m.paint_with(phase, |from, to, colour| {
+            trace.rect(canvas, (from, to), colour, 256);
+        });
+    }
+    shade_text(canvas, cells, cell, named, trace);
+    if let Some((m, phase)) = marker {
+        m.settle(canvas, phase, (CELL_W, CELL_H));
+    }
+    trace.marked(marker);
 }
 
 /// The keeper label's first cell and width while it runs, and whether there is sea ice.

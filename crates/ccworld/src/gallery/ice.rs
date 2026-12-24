@@ -154,6 +154,7 @@ fn session(id: &str, limited: bool) -> Session {
         hooks_seen: true,
         compaction: None,
         cache: None,
+        sign_ms: None,
     }
 }
 

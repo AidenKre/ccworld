@@ -1,4 +1,6 @@
-use super::{GLIDE_MS, Glide, glide};
+use super::{GLIDE_MS, Glide, glide, paint_pool, paint_spotlight};
+use crate::world::canvas::Canvas;
+use crate::world::geo::View;
 
 #[test]
 fn a_glide_starts_at_from_ends_at_to_and_holds() {
@@ -72,4 +74,30 @@ fn the_same_key_follows_a_moving_spot() {
         Glide::step(&mut s, Some((1, (41, 7))), 6_200),
         Some((41, 7))
     );
+}
+
+#[test]
+fn the_pool_alone_is_the_spotlight_without_its_shaft() {
+    let view = View::new(1);
+    let (lamp, target) = ((20, 30), (150, 90));
+    let mut pool = Canvas::new(240, 160);
+    paint_pool(&mut pool, &view, target);
+    // A lamp in the pool's middle has no shaft to throw.
+    let mut short = Canvas::new(240, 160);
+    paint_spotlight(&mut short, &view, target, target);
+    assert_eq!(pool.pixels(), short.pixels());
+    let mut whole = Canvas::new(240, 160);
+    paint_spotlight(&mut whole, &view, lamp, target);
+    let lit = |c: &Canvas, x: i32, y: i32| c.get(x, y).is_some_and(|p| p.r > 0);
+    // The pool is an ellipse round its middle, wider than it is high.
+    assert!(lit(&pool, 150, 90) && !lit(&pool, 85, 60) && !lit(&pool, 150, 130));
+    let across = (0..240).filter(|&x| lit(&pool, x, 90)).count();
+    let down = (0..160).filter(|&y| lit(&pool, 150, y)).count();
+    assert!(across > down && down > 4, "{across} {down}");
+    assert!(lit(&pool, 150 - 5, 90) && lit(&pool, 150 + 5, 90) && lit(&pool, 150, 92));
+    // The shaft lies between the lamp and the pool, where the pool alone is dark.
+    assert!(lit(&whole, 85, 60));
+    let more = whole.pixels().iter().zip(pool.pixels());
+    assert!(more.clone().all(|(w, p)| w.r >= p.r));
+    assert!(more.filter(|(w, p)| w.r > p.r).count() > 100);
 }

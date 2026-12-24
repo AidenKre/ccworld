@@ -19,9 +19,9 @@ const OK: &[u8] = b"\x1b_Gi=31;OK\x1b\\";
 /// The exit's command for the images.
 const DROP: &str = "\x1b_Ga=d,d=R,x=1667462912,y=1667463167,q=2\x1b\\";
 
+/// A clear picture of one picture pixel, 4 x 5 device pixels, `x` picture pixels in.
 fn dot(x: i32) -> Sprite {
     let picture = Arc::new(Picture {
-        key: 0,
         width: 1,
         height: 1,
         rgba: vec![0; 4],
@@ -31,6 +31,8 @@ fn dot(x: i32) -> Sprite {
         picture,
         x,
         y: 0,
+        z: 1,
+        clip: None,
     }
 }
 
@@ -50,7 +52,7 @@ fn ready() -> (Kitty, Out, Sender<Incoming>) {
 
 fn upload_and_place(col: u32) -> String {
     format!(
-        "\x1b_Ga=t,f=32,s=1,v=1,i={ID},q=2,m=0;AAAAAA==\x1b\\\x1b[1;{col}H\
+        "\x1b_Ga=t,f=32,o=z,s=4,v=5,i={ID},q=2,m=0;eAFjYGBgQMbofHQ+Oh+dDwAAUAAB\x1b\\\x1b[1;{col}H\
          \x1b_Ga=p,i={ID},p=1,X=0,Y=0,z=1,C=1,q=2\x1b\\"
     )
 }
@@ -105,13 +107,13 @@ fn a_refusal_of_the_query_is_not_an_answer() {
 fn a_frame_carries_the_sprites_inside_its_update_and_a_repaint_sends_them_again() {
     let (mut kitty, out, tx) = ready();
     let mut frame = Frame::new(80, 40, glyph('~'));
-    kitty.set_sprites(vec![dot(16)]);
+    kitty.set_sprites(vec![dot(4)]);
     let whole = repaint(&frame, &upload_and_place(3));
     assert_eq!(shown(&mut kitty, &out, &frame), whole);
     // Nothing moved: nothing is written.
     assert_eq!(shown(&mut kitty, &out, &frame), b"");
     // A sprite alone moved: an update of its own.
-    kitty.set_sprites(vec![dot(24)]);
+    kitty.set_sprites(vec![dot(6)]);
     let put = |col| format!("\x1b[1;{col}H\x1b_Ga=p,i={ID},p=1,X=0,Y=0,z=1,C=1,q=2\x1b\\");
     let want = format!("\x1b[?2026h{}\x1b[?2026l", put(4));
     assert_eq!(shown(&mut kitty, &out, &frame), want.as_bytes());
@@ -119,7 +121,7 @@ fn a_frame_carries_the_sprites_inside_its_update_and_a_repaint_sends_them_again(
     // A cell changed too: the commands go inside the frame's update.
     let before = frame.clone();
     frame.set(0, 0, glyph('x'));
-    kitty.set_sprites(vec![dot(16)]);
+    kitty.set_sprites(vec![dot(4)]);
     let mut cells = Vec::new();
     diff(Some(&before), &frame, kitty.caps(), &mut cells);
     let cells = String::from_utf8(cells).unwrap();

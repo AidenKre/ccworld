@@ -446,6 +446,7 @@ impl Fleet {
                 .and_then(|f| f.last_compact)
                 .map(|(at_ms, pre_tokens)| Compaction { at_ms, pre_tokens }),
             cache: facts.and_then(cache_clock),
+            sign_ms: tracker.sign_ms(),
         })
     }
 }

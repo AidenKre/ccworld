@@ -200,3 +200,120 @@ fn the_reach_is_the_box_of_every_pixel_a_full_crystal_paints() {
         Shape::around(&s, (7, -3), 1).unwrap().reach((0, 0))
     );
 }
+
+/// The brig's crystal, made round the sprite at its own corner.
+fn brig_shape() -> Shape {
+    Shape::around(&ship(Rig::Brig), (0, 0), 1).unwrap()
+}
+
+/// The block alone, `amount` of the way up, on a ground of `fill`, with the outline `pale`
+/// asks for.
+fn block(amount: u16, fill: Rgb, pale: Option<bool>) -> Canvas {
+    let mut c = Canvas::new(80, 60);
+    c.rect((0, 0), (79, 59), fill, 256);
+    paint_block(&mut c, &View::new(1), &brig_shape(), (20, 10), amount, pale);
+    c
+}
+
+#[test]
+fn a_crystal_is_its_block_with_the_glint_on_it() {
+    let (view, shape) = (View::new(1), brig_shape());
+    let sea = Rgb::new(10, 20, 40);
+    for (time, glints) in [(0, false), (150, true), (300, false)] {
+        let mut whole = Canvas::new(80, 60);
+        whole.rect((0, 0), (79, 59), sea, 256);
+        paint_crystal(&mut whole, &view, &shape, (20, 10), FULL, (5, time));
+        let mut parts = block(FULL, sea, None);
+        let tip = glint_at(&shape, (20, 10), FULL, (5, time));
+        assert_eq!(tip.is_some(), glints, "{time}");
+        if let Some(tip) = tip {
+            assert_ne!(changed(&whole, &parts), 0);
+            paint_glint(&mut parts, tip);
+        }
+        assert_eq!(changed(&whole, &parts), 0, "{time}");
+    }
+    assert_eq!(changed(&block(0, sea, None), &block(0, sea, Some(true))), 0);
+    assert_eq!(block(0, sea, None).get(30, 30), Some(sea));
+}
+
+#[test]
+fn the_outline_is_dark_on_a_pale_ground_and_bright_on_a_dark_one_or_as_it_is_told() {
+    let (sea, ice) = (Rgb::new(10, 20, 40), Rgb::new(200, 215, 230));
+    assert_eq!(
+        changed(&block(FULL, sea, None), &block(FULL, sea, Some(false))),
+        0
+    );
+    assert_eq!(
+        changed(&block(FULL, ice, None), &block(FULL, ice, Some(true))),
+        0
+    );
+    // Told otherwise, only the outline differs: a ring one pixel wide, darker when pale.
+    let (bright, dark) = (block(FULL, sea, Some(false)), block(FULL, sea, Some(true)));
+    let ring = changed(&bright, &dark);
+    assert!((40..200).contains(&ring), "{ring}");
+    let lum = |c: &Canvas| -> u32 {
+        let lit = c
+            .pixels()
+            .iter()
+            .zip(bright.pixels().iter().zip(dark.pixels()));
+        lit.filter(|(_, (a, b))| a != b)
+            .map(|(p, _)| u32::from(p.g))
+            .sum()
+    };
+    assert!(lum(&dark) < lum(&bright));
+}
+
+#[test]
+fn a_ground_is_pale_from_a_luminance_over_140() {
+    assert!(!is_pale(Rgb::new(140, 140, 140)));
+    assert!(is_pale(Rgb::new(141, 140, 140)));
+    assert!(is_pale(Rgb::new(140, 141, 140)));
+    assert!(is_pale(Rgb::new(140, 140, 141)));
+    // Green counts six parts in ten, red three and blue one.
+    assert!(is_pale(Rgb::new(0, 234, 0)));
+    assert!(!is_pale(Rgb::new(0, 233, 0)));
+    assert!(!is_pale(Rgb::new(255, 0, 255)));
+    assert!(is_pale(Rgb::new(255, 107, 0)));
+    assert!(!is_pale(Rgb::new(255, 105, 0)));
+    assert!(!is_pale(Rgb::new(10, 20, 40)));
+}
+
+#[test]
+fn a_glint_shows_on_a_tip_of_grown_ice_for_half_a_second_of_each_round() {
+    let shape = brig_shape();
+    // Key 0 starts its round at time 0: 128 is half a second in.
+    let first = glint_at(&shape, (0, 0), FULL, (0, 0)).unwrap();
+    let x = shape.tips[0];
+    assert_eq!(first, (x, shape.top(x).unwrap() + 1));
+    assert_eq!(
+        glint_at(&shape, (20, 10), FULL, (0, 0)),
+        Some((x + 20, first.1 + 10))
+    );
+    assert!(glint_at(&shape, (0, 0), FULL, (0, 127)).is_some());
+    assert_eq!(glint_at(&shape, (0, 0), FULL, (0, 128)), None);
+    assert_eq!(glint_at(&shape, (0, 0), FULL, (0, 460)), None);
+    // The next round, 1.8 s on, is on the next tip; another key starts on another.
+    let second = glint_at(&shape, (0, 0), FULL, (0, 461)).unwrap();
+    assert_eq!(second.0, shape.tips[1 % shape.tips.len()]);
+    let other = glint_at(&shape, (0, 0), FULL, (7, 0)).unwrap();
+    assert_eq!(other.0, shape.tips[7 % shape.tips.len()]);
+    assert_eq!(glint_at(&shape, (0, 0), 191, (0, 0)), None);
+    assert_eq!(glint_at(&shape, (0, 0), 192, (0, 0)), Some(first));
+}
+
+#[test]
+fn a_glint_is_a_bright_pixel_with_a_fainter_one_on_each_side() {
+    let mut c = Canvas::new(5, 5);
+    paint_glint(&mut c, (2, 2));
+    let black = Rgb::new(0, 0, 0);
+    assert_eq!(c.get(2, 2), Some(GLINT));
+    for at in [(1, 2), (3, 2), (2, 1), (2, 3)] {
+        let p = c.get(at.0, at.1).unwrap();
+        assert!(
+            p != black && p.g < GLINT.g && p.g > GLINT.g / 2,
+            "{at:?} {p:?}"
+        );
+    }
+    let lit = c.pixels().iter().filter(|&&p| p != black).count();
+    assert_eq!(lit, 5);
+}

@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use ccworld_term::Cell;
 
+mod racks;
+
 use super::*;
 use crate::tokens::SmallMap;
 use crate::tokens::ingest::Progress;

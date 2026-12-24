@@ -435,9 +435,9 @@ fn the_full_fleet_carries_its_times_and_numbers() {
 fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
     let frames = STARTUP_FRAMES + 3;
     let got = measure_profile(frames, Profile::Full);
-    let view = |arrived| full_fleet(NOW_MS, arrived);
-    let (before, after) = (view(false), view(true));
+    let (before, after) = (full_fleet(NOW_MS, false), full_fleet(NOW_MS, true));
     let mut composer = Composer::new().creeping();
+    composer.set_pictures(true);
     let mut prev: Option<Frame> = None;
     let mut pictures = ccworld_term::graphics::Layer::default();
     for i in 0..frames {
@@ -456,7 +456,7 @@ fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
         let frame = composer.compose(&input, COLS, ROWS);
         let mut out = Vec::new();
         let cells = diff(prev.as_ref(), &frame, CAPS, &mut out) as u64;
-        pictures.set(composer.sprites(CELL));
+        pictures.set(composer.sprites());
         pictures.append(prev.is_none(), Some(CELL), &mut out);
         assert_eq!(
             (got[i as usize].1, got[i as usize].2),

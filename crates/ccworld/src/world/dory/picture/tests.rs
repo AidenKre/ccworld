@@ -26,39 +26,51 @@ fn the_box_holds_the_boat_and_its_glow_and_nothing_more() {
 }
 
 #[test]
-fn each_look_has_its_own_key() {
-    let looks = [(7, false), (7, true), (13, false), (13, true)];
-    let keys = looks.map(|(size, right)| Look { size, right }.picture((2, 4)).key);
-    assert_eq!(keys, [0, 1, 2, 3]);
+fn each_look_has_its_own_number_and_its_own_picture() {
+    let looks =
+        [(7, false), (7, true), (13, false), (13, true)].map(|(size, right)| Look { size, right });
+    assert_eq!(looks.map(Look::index), [0, 1, 2, 3]);
+    let pictures = looks.map(Look::picture);
+    for (i, a) in pictures.iter().enumerate() {
+        for b in &pictures[i + 1..] {
+            assert_ne!(a, b);
+        }
+    }
 }
 
 #[test]
-fn a_picture_is_the_box_at_the_size_of_the_cells() {
-    let p = SMALL.picture((8, 16));
-    assert_eq!((p.width, p.height), (40, 28));
-    assert_eq!(p.rgba.len(), 40 * 28 * 4);
-    // Column 4 of row 0 is the mast, one picture pixel being 4 by 4 device pixels.
-    for (x, y) in [(16, 0), (19, 3)] {
-        assert_eq!(at(&p, x, y), [84, 58, 38, 255], "{x} {y}");
-    }
-    assert_eq!(at(&p, 15, 0)[3], 0, "nothing beside the mast");
+fn a_picture_is_the_box_in_picture_pixels_and_is_sent_at_the_size_of_the_cells() {
+    let p = SMALL.picture();
+    assert_eq!((p.width, p.height), (10, 7));
+    assert_eq!(p.rgba.len(), 10 * 7 * 4);
+    // Column 4 of row 0 is the mast.
+    assert_eq!(at(&p, 4, 0), [84, 58, 38, 255]);
+    assert_eq!(at(&p, 3, 0)[3], 0, "nothing beside the mast");
+    // One picture pixel is 4 by 4 device pixels in cells of 8 by 16.
+    assert_eq!(p.device((8, 16)), (40, 28));
 }
 
 #[test]
 fn a_cell_that_does_not_divide_gives_some_pixels_one_more() {
     // 11 across is 5.5 for a picture pixel and 21 down 5.25.
-    let p = SMALL.picture((11, 21));
-    assert_eq!((p.width, p.height), (55, 37));
+    let p = SMALL.picture();
+    assert_eq!(p.device((11, 21)), (55, 37));
     // The mast, picture column 4, starts at device pixel 22 and ends before 28.
-    let mast: Vec<u16> = (0..p.width)
-        .filter(|&x| at(&p, x, 0) == [84, 58, 38, 255])
+    let mut top = Vec::new();
+    p.rows((11, 21), &mut |row, _| {
+        if top.is_empty() {
+            top = row.to_vec();
+        }
+    });
+    let mast: Vec<usize> = (0..55)
+        .filter(|&x| top[x * 4..x * 4 + 4] == [84, 58, 38, 255])
         .collect();
     assert_eq!(mast, [22, 23, 24, 25, 26, 27]);
 }
 
 #[test]
 fn a_blended_pixel_and_the_glow_are_let_through_in_their_share() {
-    let p = SMALL.picture((2, 4));
+    let p = SMALL.picture();
     // The shadow is 77/256 of a near black.
     let shadow = at(&p, 1, 6);
     assert!((75..=78).contains(&shadow[3]), "{shadow:?}");

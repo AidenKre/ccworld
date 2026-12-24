@@ -303,6 +303,7 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
     // An attempt to open the keeper records this run too, so it ends before the record goes.
     app.finish_keeper();
     app.finish_tokens();
+    app.finish_logbook((ctx.now_ms)());
     // A command may have been named since the approval was cleared; its directory is not opened.
     let keeper = app.prefs().keeper;
     let spare: Vec<PathBuf> = keeper

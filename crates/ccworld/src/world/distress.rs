@@ -92,72 +92,136 @@ pub fn paint_fire(
     error_ms: u64,
     t: Fx,
 ) {
-    if error_ms < FIRE_FROM_MS {
-        return;
+    if let Some(blaze) = Blaze::of(view, drawn, bob, key, (error_ms, t)) {
+        blaze.on_water(c, view);
+        blaze.light(c, view);
+        blaze.flames(c, view);
     }
-    let ms = clock_ms(t);
-    // To the nearest step: a tick's time is rounded down to 1/256 s on its way here, and
-    // must not fall back into the step before.
-    let step = i32::try_from((ms + STEP_MS / 2) / STEP_MS % STEPS).unwrap_or(0);
-    let caught = (error_ms - FIRE_FROM_MS).min(CATCH_MS);
-    let grown = 96 + i32::try_from(caught * 160 / CATCH_MS).unwrap_or(160);
-    let k = view.k.max(1);
-    // The deck: 6 to 8 rows above the waterline at k = 2, 4 to 6 at k = 1.
-    let base = drawn.waterline + bob - view.len(fx(7), 3);
-    // From the deck to the top of the sprite: the flames are a share of it, so they climb the
-    // sails of a sloop and of a ship alike.
-    let rise = (base - (drawn.top + bob)).max(4 * k);
-    let fires: Vec<Fire> = (1..=3)
-        .map(|point| {
-            let roll = hash2(key, point, i32::midpoint(step, point % 2));
-            // Per cent of the rise: 40 to 56 at the ends of the box, 48 to 64 in the middle.
-            let high = 40 + 8 * i32::from(point == 2) + 4 * i32::try_from(roll % 5).unwrap_or(0);
-            Fire {
-                x: drawn.x0 + (drawn.x1 - drawn.x0) * point / 4,
-                base,
-                tall: (rise * high * grown / 25_600).max(2),
-                full: rise * (52 + 8 * i32::from(point == 2)) * grown / 25_600,
-                roll,
-                point,
-            }
+}
+
+/// How far into its error a fire is, as far as its size goes: `None` before it catches, and
+/// the same from the moment it has grown to its full height.
+pub fn fire_age(error_ms: u64) -> Option<u64> {
+    (error_ms >= FIRE_FROM_MS).then(|| error_ms.min(FIRE_FROM_MS + CATCH_MS))
+}
+
+/// Which of its `STEPS` shapes a fire has at scene time `t`. To the nearest step: a tick's
+/// time is rounded down to 1/256 s on its way here, and must not fall back into the step
+/// before.
+pub fn fire_step(t: Fx) -> usize {
+    usize::try_from((clock_ms(t) + STEP_MS / 2) / STEP_MS % STEPS).unwrap_or(0)
+}
+
+/// One ship's fire on one tick, in the three parts [`paint_fire`] draws in turn: the glow on
+/// the water, which lies on the sea; the light on the ship; and the flames, sparks and smoke.
+/// The two last ride with the hull. The parts only add light or cover what is behind them,
+/// so each can be drawn on a picture of its own.
+pub struct Blaze {
+    /// The three clusters of flame.
+    fires: Vec<Fire>,
+    /// The strength of the firelight.
+    light: i32,
+    /// Which step of the fire's loop this is.
+    step: i32,
+    /// The scene clock in milliseconds.
+    ms: u64,
+    /// The ship's key, which fixes its noise.
+    key: u64,
+    /// The waterline at rest, where the glow on the water lies.
+    waterline: i32,
+}
+
+impl Blaze {
+    /// The fire of `drawn`, `bob` rows off its rest line, for the ship `key`, `at.0`
+    /// milliseconds into its error at scene time `at.1`; `None` before `FIRE_FROM_MS`.
+    pub fn of(view: &View, drawn: &DrawnShip, bob: i32, key: u64, at: (u64, Fx)) -> Option<Blaze> {
+        let (error_ms, t) = at;
+        let caught = fire_age(error_ms)? - FIRE_FROM_MS;
+        let ms = clock_ms(t);
+        let step = i32::try_from(fire_step(t)).unwrap_or(0);
+        let grown = 96 + i32::try_from(caught * 160 / CATCH_MS).unwrap_or(160);
+        let k = view.k.max(1);
+        // The deck: 6 to 8 rows above the waterline at k = 2, 4 to 6 at k = 1.
+        let base = drawn.waterline + bob - view.len(fx(7), 3);
+        // From the deck to the top of the sprite: the flames are a share of it, so they climb
+        // the sails of a sloop and of a ship alike.
+        let rise = (base - (drawn.top + bob)).max(4 * k);
+        let fires = (1..=3)
+            .map(|point| {
+                let roll = hash2(key, point, i32::midpoint(step, point % 2));
+                // Per cent of the rise: 40 to 56 at the ends of the box, 48 to 64 in the middle.
+                let high =
+                    40 + 8 * i32::from(point == 2) + 4 * i32::try_from(roll % 5).unwrap_or(0);
+                Fire {
+                    x: drawn.x0 + (drawn.x1 - drawn.x0) * point / 4,
+                    base,
+                    tall: (rise * high * grown / 25_600).max(2),
+                    full: rise * (52 + 8 * i32::from(point == 2)) * grown / 25_600,
+                    roll,
+                    point,
+                }
+            })
+            .collect();
+        Some(Blaze {
+            fires,
+            light: LIGHT * grown / 256,
+            step,
+            ms,
+            key,
+            waterline: drawn.waterline,
         })
-        .collect();
-    let light = LIGHT * grown / 256;
-    for f in &fires {
-        // The streak on the water shifts on every fourth tick: water glints slower than flame.
-        let glint = hash2(key, f.point, -1 - step / 4);
-        water_glow(c, view, (f.x, drawn.waterline), light, glint);
-        // Two discs, a third and two thirds of the way up, so the sails above the deck catch
-        // the glow as well as the hull.
-        for third in [1, 2] {
-            let at = (f.x, f.base - f.full * third / 3);
-            firelight(c, at, view.len(fx(7), 3), light * 3 / 4);
+    }
+
+    /// The glow on the water under each cluster, on the sea at rest.
+    pub fn on_water(&self, c: &mut Canvas, view: &View) {
+        for f in &self.fires {
+            // The streak on the water shifts on every fourth tick: water glints slower than
+            // flame.
+            let glint = hash2(self.key, f.point, -1 - self.step / 4);
+            water_glow(c, view, (f.x, self.waterline), self.light, glint);
         }
     }
-    for f in &fires {
-        // A puff moves on every second tick, each fire's on its own tick, a second apart.
-        let lag = u64::from(f.point.unsigned_abs());
-        let beat = (ms + STEP_MS / 2 + lag * STEP_MS) / (2 * STEP_MS) * 2 * STEP_MS;
-        smoke(c, view, (f.x, f.base - f.full), beat + lag * 1_000);
-    }
-    for f in &fires {
-        // Two lower tongues stand beside the main one, three fifths and two fifths as high, so
-        // a cluster is a ragged crown and not a column: the inner one leans towards the middle
-        // of the ship's box and the other away from it.
-        let side = if f.point == 2 { -1 } else { 1 };
-        let (reach, wide) = (k + 1, k);
-        let (inner, outer) = ((f.tall * 3 / 5).max(1), (f.tall * 2 / 5).max(1));
-        let bend = k + f.tall / 12;
-        let tongues = [
-            (-side * reach, outer, f.roll >> 16, wide / 2),
-            (side * reach, inner, f.roll >> 12, wide / 2),
-            (0, f.tall, f.roll >> 8, wide),
-        ];
-        for (dx, tall, roll, wide) in tongues {
-            flame(c, (f.x + dx, f.base), (wide, tall), lean(roll, bend));
+
+    /// The firelight on the hull and the sails.
+    pub fn light(&self, c: &mut Canvas, view: &View) {
+        for f in &self.fires {
+            // Two discs, a third and two thirds of the way up, so the sails above the deck
+            // catch the glow as well as the hull.
+            for third in [1, 2] {
+                let at = (f.x, f.base - f.full * third / 3);
+                firelight(c, at, view.len(fx(7), 3), self.light * 3 / 4);
+            }
         }
-        let seed = hash2(key, f.point, i32::MAX);
-        spark(c, k, (f.x, f.base - f.full), seed, step);
+    }
+
+    /// The smoke, the flames and the sparks.
+    pub fn flames(&self, c: &mut Canvas, view: &View) {
+        let k = view.k.max(1);
+        for f in &self.fires {
+            // A puff moves on every second tick, each fire's on its own tick, a second apart.
+            let lag = u64::from(f.point.unsigned_abs());
+            let beat = (self.ms + STEP_MS / 2 + lag * STEP_MS) / (2 * STEP_MS) * 2 * STEP_MS;
+            smoke(c, view, (f.x, f.base - f.full), beat + lag * 1_000);
+        }
+        for f in &self.fires {
+            // Two lower tongues stand beside the main one, three fifths and two fifths as
+            // high, so a cluster is a ragged crown and not a column: the inner one leans
+            // towards the middle of the ship's box and the other away from it.
+            let side = if f.point == 2 { -1 } else { 1 };
+            let (reach, wide) = (k + 1, k);
+            let (inner, outer) = ((f.tall * 3 / 5).max(1), (f.tall * 2 / 5).max(1));
+            let bend = k + f.tall / 12;
+            let tongues = [
+                (-side * reach, outer, f.roll >> 16, wide / 2),
+                (side * reach, inner, f.roll >> 12, wide / 2),
+                (0, f.tall, f.roll >> 8, wide),
+            ];
+            for (dx, tall, roll, wide) in tongues {
+                flame(c, (f.x + dx, f.base), (wide, tall), lean(roll, bend));
+            }
+            let seed = hash2(self.key, f.point, i32::MAX);
+            spark(c, k, (f.x, f.base - f.full), seed, self.step);
+        }
     }
 }
 

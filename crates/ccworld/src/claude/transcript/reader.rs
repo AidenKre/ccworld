@@ -74,10 +74,15 @@ impl TranscriptReader {
             }
         });
         read_result("transcript", self.tail.path(), &mut self.failing, &read);
-        changed |= self
-            .subagents
-            .poll(now_ms, followed, &mut self.facts.rate_samples);
-        changed
+        let line_ms = self.facts.last_line_ms;
+        let facts = &mut self.facts;
+        changed |= self.subagents.poll(
+            now_ms,
+            followed,
+            &mut facts.rate_samples,
+            &mut facts.last_line_ms,
+        );
+        changed || facts.last_line_ms != line_ms
     }
 
     /// The transcript followed.
