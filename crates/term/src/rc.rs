@@ -40,6 +40,10 @@ const NOT_FOUND: &str = "kitty remote control socket not found";
 /// Said when the deadline passes before the reply is complete.
 const TOO_SLOW: &str = "no reply from kitty in time";
 
+/// An environment entry under which no socket is found and none is looked for, for a caller
+/// that must not reach the terminal by remote control.
+pub const NO_REMOTE: (&str, &str) = ("CCWORLD_KITTY_SOCKET", "");
+
 /// Finds kitty's remote-control socket. In order: `CCWORLD_KITTY_SOCKET`; `KITTY_LISTEN_ON`
 /// when it is `unix:<path>` (any other form is an error); `<TMPDIR>/kitty-<KITTY_PID>`; then
 /// the one `kitty-<pid>` entry of `TMPDIR` for which `kitty_alive` is true (several such
