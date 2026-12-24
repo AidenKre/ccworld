@@ -11,6 +11,7 @@ mod images;
 mod leave;
 mod notify;
 mod panic_hook;
+mod plain;
 mod resize;
 mod signals;
 mod stalled;

@@ -40,6 +40,8 @@ pub const MIN_NOTICE_COLS: u16 = 12;
 const NOTICE_GAP: u16 = 3;
 /// Shown on the panel's second row at the right when a session is selected.
 const SWITCH_HINT: &str = "Enter: switch to it";
+/// Shown there instead where the terminal cannot switch windows.
+const WHERE_HINT: &str = "Enter: where it runs";
 /// Shown at the right of the second row while renaming.
 const RENAME_HINT: &str = "Enter save · Esc cancel";
 /// Shown on the panel when no session exists.
@@ -89,6 +91,8 @@ struct HudParts {
     rename: Option<(String, String)>,
     /// Whether the key hint names the porthole.
     porthole: bool,
+    /// Whether Enter says where a session runs rather than switching to it.
+    says_where: bool,
 }
 
 impl HudWords {
@@ -142,6 +146,7 @@ pub fn hud_words(hud: &Hud, cols: u16, rows: u16) -> HudWords {
             lines,
             rename,
             porthole: false,
+            says_where: false,
         }),
     }
 }
@@ -159,6 +164,13 @@ pub fn put_hud(grid: &mut TextGrid, words: &HudWords) {
 }
 
 impl HudWords {
+    /// Has the panel offer where a session runs, for a terminal that cannot switch to it.
+    pub fn say_where(&mut self) {
+        if let Some(parts) = &mut self.parts {
+            parts.says_where = true;
+        }
+    }
+
     /// Whether `other` writes the same cells as `self` on every row but the top one, which
     /// [`put_bar`] writes.
     #[must_use]
@@ -175,6 +187,7 @@ impl HudWords {
                     lines,
                     rename,
                     porthole,
+                    says_where,
                 } = a;
                 *cols == b.cols
                     && *rows == b.rows
@@ -182,6 +195,7 @@ impl HudWords {
                     && *lines == b.lines
                     && *rename == b.rename
                     && *porthole == b.porthole
+                    && *says_where == b.says_where
             }
             _ => false,
         }
@@ -210,7 +224,13 @@ fn put_panel(grid: &mut TextGrid, words: &HudWords) {
     let top = p.rows - 3;
     let one = p.lines.as_ref().map(|l| l.0.as_slice());
     grid.put(0, top, &title_row(w, &p.name, one));
-    let body = body_row(w, p.rename.as_ref(), p.lines.as_ref().map(|l| &l.1));
+    let second = p.lines.as_ref().map(|l| &l.1);
+    let enter = if p.says_where {
+        WHERE_HINT
+    } else {
+        SWITCH_HINT
+    };
+    let body = body_row(w, p.rename.as_ref(), second, enter);
     grid.put(0, top + 1, &body);
     grid.put(0, top + 2, &bottom_row(w, p.porthole));
 }
@@ -314,10 +334,15 @@ fn tail_of(s: &str, max: usize) -> String {
 
 /// The panel's inner row: line two, or the rename prompt of the session named `.0` with the
 /// text `.1` typed so far, or the empty-fleet words.
-fn body_row(w: usize, rename: Option<&(String, String)>, two: Option<&Vec<Seg>>) -> Vec<Seg> {
+fn body_row(
+    w: usize,
+    rename: Option<&(String, String)>,
+    two: Option<&Vec<Seg>>,
+    enter: &str,
+) -> Vec<Seg> {
     let hint = match (rename, two) {
         (Some(_), _) => RENAME_HINT,
-        (None, Some(_)) => SWITCH_HINT,
+        (None, Some(_)) => enter,
         (None, None) => "",
     };
     let room = room_beside(w, hint);

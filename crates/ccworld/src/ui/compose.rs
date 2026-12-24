@@ -37,6 +37,7 @@ use crate::world::things::racks::Catch;
 use bars::Bars;
 use frames::{Snowing, Trace, ring_age};
 use parts::{answer_rows, finish_picture, in_picture, selected_body, with_crews};
+use shown::Enter;
 #[cfg(test)]
 use text::label_grid;
 use text::{PortholeHint, TextKept, anchor, plan_text};
@@ -196,6 +197,8 @@ pub struct Composer {
     keeper_answer: Option<String>,
     /// Who is told where each part of a frame ends.
     marks: Marks,
+    /// Whether the panel offers where a session runs instead of a switch to it.
+    enter: Enter,
     /// Which snow falls.
     snow: Snow,
     /// Whether the key hint names the porthole.
@@ -341,15 +344,6 @@ impl Composer {
         self.keeper_answer = answer;
     }
 
-    /// Names the porthole's key in the hint, or not, from the next frame on.
-    pub fn offer_porthole(&mut self, offered: bool) {
-        self.porthole_hint = if offered {
-            PortholeHint::Named
-        } else {
-            PortholeHint::Unnamed
-        };
-    }
-
     /// Sends a ring of light out from the lamp, starting at `t_ms` on the animation clock.
     pub fn press_lighthouse(&mut self, t_ms: u64) {
         self.pressed_ms = Some(t_ms);
@@ -463,7 +457,7 @@ impl Composer {
             (&pic, cell, size),
             &said,
         );
-        plan.offer_porthole(self.porthole_hint);
+        plan.word_keys(self.porthole_hint, self.enter == Enter::SaysWhere);
         let named = self.text_kept.bring(
             &mut self.text_grid,
             plan,

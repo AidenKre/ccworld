@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 mod images;
 mod incoming;
 mod leave;
+mod plain;
 mod porthole;
 mod room;
 mod shown;
@@ -155,6 +156,8 @@ pub struct Kitty {
     first_signal: OnceLock<i32>,
     /// The pictures over the cells.
     images: images::Images,
+    /// What differs in a terminal that is not kitty.
+    plain: plain::Plain,
 }
 
 impl Kitty {
@@ -185,6 +188,7 @@ impl Kitty {
             signalled: parts.signalled,
             first_signal: OnceLock::new(),
             images: images::Images::default(),
+            plain: plain::Plain::default(),
         };
         // From here every early return drops `kitty`, which leaves the full screen and
         // restores whatever was saved.
@@ -298,6 +302,7 @@ impl Terminal for Kitty {
 
     fn poll_input(&mut self, timeout: Duration) -> Vec<Input> {
         let begun = Instant::now();
+        self.follow_signalled_size();
         loop {
             let left = timeout.saturating_sub(begun.elapsed());
             // Only a partial sequence needs a wait cut to `IDLE`, to be given up on in time;
@@ -352,6 +357,7 @@ impl Terminal for Kitty {
             .as_ref()
             .is_none_or(|p| (p.cols(), p.rows()) != size);
         let (cells, by_damage) = shown::bytes(self.prev.as_ref(), frame, self.caps, &mut self.buf);
+        self.plain.fit(&mut self.buf);
         self.images
             .append(erased, self.cell_pixels(), &mut self.buf);
         self.last = PresentStats {
@@ -423,7 +429,8 @@ impl Terminal for Kitty {
     }
 
     fn reaches_screens(&self) -> bool {
-        self.porthole.open()
+        // Another terminal is not offered the porthole, whatever socket was named to it.
+        self.porthole.open() && self.switches_windows()
     }
 
     fn request_screen(&mut self, pid: u32) {
@@ -443,10 +450,16 @@ impl Terminal for Kitty {
     }
 
     fn remote_status(&self) -> Option<String> {
-        match &self.worker {
+        let status = match &self.worker {
             Some(worker) => worker.status(),
             None => Some(REMOTE_OFF.to_string()),
-        }
+        };
+        self.plain.say_once(status, Instant::now())
+    }
+
+    fn switches_windows(&self) -> bool {
+        // Only a terminal that is not kitty follows `SIGWINCH`.
+        self.plain.resized.is_none()
     }
 
     fn signalled(&self) -> Option<i32> {

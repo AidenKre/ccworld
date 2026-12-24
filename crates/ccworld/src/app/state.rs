@@ -8,6 +8,7 @@ mod keeper;
 mod logbook;
 mod porthole;
 mod settings;
+mod switched;
 #[cfg(test)]
 mod tests;
 mod tokens;
@@ -301,14 +302,7 @@ impl App {
                     rename.paste(text);
                 }
             }
-            Input::Switched { pid, result } => {
-                let id = self.pending_switch.remove(pid);
-                match (result, id) {
-                    (Ok(()), Some(id)) => self.fleet.visit(&id, now_ms),
-                    (Ok(()), None) => {}
-                    (Err(why), _) => self.raise(format!("could not switch: {why}"), now_ms),
-                }
-            }
+            Input::Switched { pid, result } => self.switched(*pid, result, now_ms),
             Input::NotificationClicked { id } => {
                 if let Some((session, pid)) = self.notifier.target(id) {
                     // A pid outlives its session and may be reused by another program.

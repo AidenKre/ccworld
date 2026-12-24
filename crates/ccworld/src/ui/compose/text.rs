@@ -199,9 +199,13 @@ pub(super) fn plan_text(
 }
 
 impl TextPlan {
-    /// [`HudWords::offer_porthole`] for the plan's panel.
-    pub(super) fn offer_porthole(&mut self, hint: PortholeHint) {
-        self.hud.offer_porthole(hint == PortholeHint::Named);
+    /// Words the panel's key hints for what the terminal can do: [`HudWords::offer_porthole`]
+    /// and, where `says_where`, [`HudWords::say_where`].
+    pub(super) fn word_keys(&mut self, porthole: PortholeHint, says_where: bool) {
+        self.hud.offer_porthole(porthole == PortholeHint::Named);
+        if says_where {
+            self.hud.say_where();
+        }
     }
 }
 
