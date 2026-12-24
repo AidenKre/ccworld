@@ -234,10 +234,10 @@ fn too_small_is_black_with_one_centred_message() {
     let v = two();
     let mut c = Composer::new();
     let f = c.compose(&input(&v, None), 100, 21);
-    let msg = "window too small: need 136 x 40, have 100 x 21";
+    let msg = "window too small: need 136 x 40, have 100 x 21; use a smaller font; q quits";
     assert_eq!(
         text(&f, 10),
-        format!("{}{msg}{}", " ".repeat(27), " ".repeat(27))
+        format!("{}{msg}{}", " ".repeat(12), " ".repeat(13))
     );
     for row in (0..21).filter(|&r| r != 10) {
         assert_eq!(text(&f, row), " ".repeat(100), "row {row}");
@@ -247,6 +247,24 @@ fn too_small_is_black_with_one_centred_message() {
     assert_eq!(c.positions(), []);
     let narrow = draw(&v, None, (20, 3));
     assert!(text(&narrow, 1).starts_with("window too small"));
+}
+
+#[test]
+fn a_narrower_window_drops_words_but_keeps_how_to_quit() {
+    let v = two();
+    for (cols, want) in [
+        (
+            75,
+            "window too small: need 136 x 40, have 75 x 9; use a smaller font; q quits",
+        ),
+        (72, "window too small: need 136 x 40; q quits"),
+        (40, "window too small: need 136 x 40; q quits"),
+        (39, "window too small; q quits"),
+        (25, "window too small; q quits"),
+    ] {
+        let f = draw(&v, None, (cols, 9));
+        assert_eq!(text(&f, 4).trim(), want, "{cols} columns");
+    }
 }
 
 #[test]
