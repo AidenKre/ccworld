@@ -118,6 +118,7 @@ impl App {
         self.composer.say_keeper(said.into_iter().next());
         let words: Vec<String> = flashed
             .into_iter()
+            .chain(self.settings_notice().map(str::to_owned))
             .chain(term.remote_status())
             .chain((!view.hooks_installed).then(|| NO_HOOKS.to_owned()))
             .collect();
