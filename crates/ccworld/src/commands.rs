@@ -461,6 +461,7 @@ fn setup(ctx: &mut Ctx, args: SetupArgs) -> u8 {
         exe: &ctx.exe,
         temp_dir: &temp,
         claude_version: &|| claude_version(claude.as_deref()),
+        terminal_step: ccworld_term::switching_step(&ctx.env, ctx.uid),
     };
     let mut input = BufReader::new(&mut *ctx.stdin);
     match run_setup(args, &env, &mut input, ctx.stdout) {

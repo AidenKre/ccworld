@@ -9,6 +9,7 @@ use crate::testutil::TempDir;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
 
+mod newcomer;
 mod notes;
 mod version;
 
@@ -17,6 +18,8 @@ struct Fixture {
     paths: Paths,
     /// What `claude --version` prints for this run.
     version: Option<&'static str>,
+    /// What the terminal still needs, as `commands` would have asked it.
+    terminal_step: Option<&'static str>,
 }
 
 impl Fixture {
@@ -37,6 +40,7 @@ impl Fixture {
             dir,
             paths,
             version: Some("2.1.335 (Claude Code)"),
+            terminal_step: None,
         }
     }
 
@@ -62,6 +66,7 @@ impl Fixture {
             exe: Path::new(exe),
             temp_dir: Path::new("/scratch-temp"),
             claude_version: &|| self.version.map(str::to_string),
+            terminal_step: self.terminal_step,
         };
         let mut out = Vec::new();
         let code = run_setup(args, &env, &mut answers.as_bytes(), &mut out).unwrap();
@@ -73,7 +78,8 @@ impl Fixture {
     }
 
     fn install(&self) -> String {
-        let (code, out) = self.run(SetupArgs::default(), "y\n");
+        // Yes to a status line, if one is offered, and yes to the changes.
+        let (code, out) = self.run(SetupArgs::default(), "y\ny\n");
         assert_eq!(code, 0, "{out}");
         out
     }
@@ -157,7 +163,8 @@ fn another_key_edited_after_install_survives_a_structural_remove_and_is_reported
 #[test]
 fn a_before_image_that_holds_ccworld_hooks_is_not_restored() {
     let f = Fixture::new();
-    f.install();
+    // Without a status line: the edit below needs `hooks` to be the only object to close.
+    f.run(SetupArgs::default(), "n\ny\n");
     // A fresh state directory, as after the first backup was lost.
     let body = f
         .text()
@@ -186,9 +193,9 @@ fn declining_changes_nothing_and_saves_no_images() {
 #[test]
 fn only_yes_or_y_in_any_case_counts_as_an_answer_to_apply() {
     for (answer, applied) in [
-        ("YES\n", true),
-        (" y \n", true),
-        ("yep\n", false),
+        ("n\nYES\n", true),
+        ("n\n y \n", true),
+        ("n\nyep\n", false),
         ("", false),
     ] {
         let f = Fixture::with_settings("{}");
@@ -215,10 +222,10 @@ fn yes_does_not_create_a_status_line() {
 }
 
 #[test]
-fn the_status_line_question_comes_only_when_one_exists_and_is_cleaned() {
+fn the_wrap_question_comes_only_when_a_status_line_exists_and_is_cleaned() {
     let f = Fixture::with_settings("{}");
     let (_, out) = f.run(SetupArgs::default(), "y\ny\n");
-    assert!(!out.contains("status line"));
+    assert!(!out.contains("Also wrap your status line"));
     let f = Fixture::with_settings(
         "{\"statusLine\":{\"type\":\"command\",\"command\":\"echo \\u001b[31mhi\"}}",
     );
@@ -478,6 +485,7 @@ fn two_config_dirs_sharing_a_state_dir_each_restore_their_own_file_byte_for_byte
             ..a.paths.clone()
         },
         version: a.version,
+        terminal_step: None,
     };
     a.install();
     b.install();

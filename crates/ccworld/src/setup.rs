@@ -29,7 +29,7 @@ const VERSION_DEADLINE: Duration = Duration::from_secs(10);
 pub struct SetupArgs {
     /// Take ccworld's changes out instead of adding them.
     pub remove: bool,
-    /// Apply without asking; a status line is wrapped only if one exists.
+    /// Apply without asking; a status line is wrapped only if one exists, and none is added.
     pub yes: bool,
 }
 
@@ -45,6 +45,8 @@ pub struct SetupEnv<'a> {
     pub temp_dir: &'a Path,
     /// What `claude --version` prints, `None` if that cannot be learned; asked only by install.
     pub claude_version: &'a dyn Fn() -> Option<String>,
+    /// What the terminal still needs before ccworld can switch windows, `None` if nothing.
+    pub terminal_step: Option<&'static str>,
 }
 
 /// What `program --version` prints; `None` if there is no program, it cannot be run, it fails
@@ -163,6 +165,14 @@ fn warn_exe(out: &mut dyn Write, env: &SetupEnv) -> io::Result<()> {
     Ok(())
 }
 
+/// Says what only the person can do before ccworld switches windows, if anything.
+fn print_terminal_step(out: &mut dyn Write, env: &SetupEnv) -> io::Result<()> {
+    if let Some(step) = env.terminal_step {
+        writeln!(out, "Still to do: {step}")?;
+    }
+    Ok(())
+}
+
 /// Says why the hook only a newer Claude Code knows is not among the changes.
 fn note_left_out(out: &mut dyn Write, version: Option<&str>) -> io::Result<()> {
     let found = version.map_or_else(
@@ -177,8 +187,16 @@ fn note_left_out(out: &mut dyn Write, version: Option<&str>) -> io::Result<()> {
     )
 }
 
-/// Whether to wrap the status line: a status line that is already ccworld's is refreshed
-/// without asking, and none at all is never wrapped.
+/// Said before the question to add a status line where there is none.
+const NO_STATUS_LINE: &str =
+    "You have no status line, and only a status line is told your plan usage (claude.ai plans).";
+
+/// Said instead of that question under `--yes`, which adds nothing unasked.
+const NOT_ADDED: &str = "No status line added, so ccworld cannot show your plan usage: run \
+     `ccworld setup` without --yes to be asked.";
+
+/// Whether to give `install` its status-line flag: a status line that is already ccworld's is
+/// refreshed without asking, the user's own is wrapped and a missing one added on a yes.
 fn wrap_choice(
     args: SetupArgs,
     (value, exe): (&Value, &str),
@@ -186,7 +204,7 @@ fn wrap_choice(
     out: &mut dyn Write,
 ) -> io::Result<bool> {
     let Some(line) = value.get("statusLine") else {
-        return Ok(false);
+        return offer_statusline(args, (value, exe), input, out);
     };
     let command = line.get("command").and_then(Value::as_str);
     let kind = line.get("type").and_then(Value::as_str);
@@ -201,6 +219,31 @@ fn wrap_choice(
         input,
         out,
         "Also wrap your status line so ccworld can show plan usage?",
+    )
+}
+
+/// Asks whether to add a status line that only reads the plan usage. Nothing is said where it
+/// could not work: with hooks disabled Claude Code runs no status line either, and settings
+/// whose hooks cannot be edited have to be mended first.
+fn offer_statusline(
+    args: SetupArgs,
+    (value, exe): (&Value, &str),
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+) -> io::Result<bool> {
+    let notes = settings::install(value, exe, false).notes;
+    if settings::hooks_disabled(value) || notes.iter().any(|n| n.starts_with("leave hook")) {
+        return Ok(false);
+    }
+    if args.yes {
+        writeln!(out, "{NOT_ADDED}")?;
+        return Ok(false);
+    }
+    writeln!(out, "{NO_STATUS_LINE}")?;
+    ask(
+        input,
+        out,
+        "Add a status line that prints nothing? Claude Code keeps an empty row for it.",
     )
 }
 
@@ -255,6 +298,7 @@ fn install_flow(
         } else if !disabled {
             writeln!(out, "Nothing was changed in {}.", path.display())?;
         }
+        print_terminal_step(out, env)?;
         return Ok(0);
     }
     let question = format!("Apply these changes to {}?", path.display());
@@ -292,9 +336,10 @@ fn install_flow(
     }
     writeln!(
         out,
-        "Done. New Claude Code sessions use the hooks; restart running ones. Run \
-         `ccworld setup --remove` before uninstalling."
+        "Done. New Claude Code sessions use the hooks; restart running ones."
     )?;
+    print_terminal_step(out, env)?;
+    writeln!(out, "Run `ccworld setup --remove` before uninstalling.")?;
     Ok(0)
 }
 
