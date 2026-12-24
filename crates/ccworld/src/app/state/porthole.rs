@@ -1,22 +1,29 @@
-//! The porthole as the app holds it: which session it looks at, what that window showed last
-//! and when to ask again. A closed porthole costs nothing: nothing is asked and nothing is
-//! held.
+//! The porthole as the app holds it: which session it looks at, what that window showed last,
+//! when to ask again, and whether keys go there.
+//!
+//! Keys go to the session only between `i` and whatever ends typing. Anything that ends it
+//! without the person asking leaves it [`Typing::Stopped`], where every key but Esc is
+//! swallowed: the rest of a sentence must not act as ccworld's commands. A closed porthole
+//! costs nothing: nothing is asked and nothing is held.
 //!
 //! What was on the screen is never logged, saved or put in a message.
 //!
-//! Must not know: how a window is read, how the box is drawn.
+//! Must not know: how a window is read or typed into, how the box is drawn.
 
-use ccworld_term::{Frame, Key, ScreenText, Terminal};
+use ccworld_term::{Frame, Input, Key, ScreenText, Terminal, Typed};
 
 use super::{App, hidden};
 use crate::model::types::FleetView;
-use crate::ui::porthole::{self, PortholeView};
+use crate::ui::compose::{Fit, fit};
+use crate::ui::porthole::{self, Keys, PortholeView};
 use crate::ui::text::ship_label;
 
 /// Milliseconds between reads of a screen that is changing: 5 a second.
 const BUSY_MS: u64 = 200;
 /// The longest wait between reads of a screen that does not change.
 const QUIET_MS: u64 = 1_000;
+/// The same while typing, where what is shown is being answered.
+const TYPING_QUIET_MS: u64 = 400;
 /// How long a read may go unanswered before another is asked.
 const GIVE_UP_MS: u64 = 3_000;
 /// How much sooner than due a read is asked, so that a tick a few milliseconds early does
@@ -27,6 +34,22 @@ const EARLY_MS: u64 = 50;
 pub(super) const CANNOT: &str = "this terminal cannot show a session's screen";
 /// Said when the session is no longer running.
 const ENDED: &str = "this session has ended";
+/// Said when typing ends because the box no longer fits.
+const TOO_SMALL: &str = "the window got too small";
+/// Said when typing ends because nobody can see the box.
+const UNSEEN: &str = "ccworld went out of sight";
+/// Said when a paste cannot be sent whole.
+const BAD_PASTE: &str = "that paste is too long to send";
+
+/// Whether keys go to the session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Typing {
+    Off,
+    /// To the window of this number, the one whose screen was shown when typing began.
+    On(u64),
+    Stopped(&'static str),
+}
+
 /// The open porthole.
 pub(crate) struct Porthole {
     /// The session looked at.
@@ -41,12 +64,22 @@ pub(crate) struct Porthole {
     answered_ms: u64,
     /// How long to leave the screen before reading it again.
     every_ms: u64,
+    typing: Typing,
+    /// What was typed has shown and is owed a frame.
+    echo: bool,
 }
 
 impl App {
     /// Whether the porthole is open.
     pub fn porthole_open(&self) -> bool {
         self.porthole.is_some()
+    }
+
+    /// Whether keys go to a session.
+    pub fn porthole_typing(&self) -> bool {
+        self.porthole
+            .as_ref()
+            .is_some_and(|p| matches!(p.typing, Typing::On(_)))
     }
 
     /// Opens the porthole on the selected session, if there is one with a process.
@@ -72,28 +105,107 @@ impl App {
             asked_ms: can.then_some(now_ms),
             answered_ms: now_ms,
             every_ms: BUSY_MS,
+            typing: Typing::Off,
+            echo: false,
         });
     }
 
     fn close_porthole(&mut self, term: &mut dyn Terminal) {
+        term.set_typing(false);
         term.close_screen();
         self.porthole = None;
     }
 
-    /// A key while the porthole is open.
+    /// Ends typing, if it is on, for a reason the person did not choose.
+    pub(super) fn halt_typing(&mut self, why: &'static str, term: &mut dyn Terminal) {
+        if !self.porthole_typing() {
+            return;
+        }
+        term.set_typing(false);
+        if let Some(open) = self.porthole.as_mut() {
+            open.typing = Typing::Stopped(why);
+        }
+    }
+
+    /// A key while the porthole is open and keys are not going to the session.
     pub(super) fn handle_porthole(&mut self, key: Key, term: &mut dyn Terminal) {
-        match key {
-            Key::Esc | Key::Char('p' | 'q') => self.close_porthole(term),
-            Key::CtrlC => self.quit = true,
+        let unseen = self.sight.paused();
+        let Some(open) = self.porthole.as_mut() else {
+            return;
+        };
+        match (open.typing, key) {
+            (Typing::Stopped(_), Key::Esc) => open.typing = Typing::Off,
+            (Typing::Stopped(_), _) => {}
+            (_, Key::Esc | Key::Char('p' | 'q')) => self.close_porthole(term),
+            (_, Key::CtrlC) => self.quit = true,
+            (_, Key::Char('i')) => {
+                if let Some(screen) = open.screen.as_ref().filter(|_| !unseen) {
+                    open.typing = Typing::On(screen.window);
+                    term.set_typing(true);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A key while typing: Ctrl-] ends it, every other key is the session's.
+    pub(super) fn type_key(&mut self, key: Key, term: &mut dyn Terminal) {
+        if hidden(term) {
+            return self.halt_typing(TOO_SMALL, term);
+        }
+        let Some(open) = self.porthole.as_mut() else {
+            return;
+        };
+        let Typing::On(window) = open.typing else {
+            return;
+        };
+        if key == Key::Ctrl(']') {
+            open.typing = Typing::Off;
+            term.set_typing(false);
+        } else {
+            open.every_ms = BUSY_MS;
+            term.send_typed(open.pid, window, Typed::Key(key));
+        }
+    }
+
+    /// A paste that began while typing. One that arrives after typing ended goes nowhere.
+    fn type_paste(&mut self, paste: Option<&Typed>, term: &mut dyn Terminal) {
+        if !self.porthole_typing() {
+            return;
+        }
+        let Some(paste) = paste else {
+            return self.halt_typing(BAD_PASTE, term);
+        };
+        if hidden(term) {
+            return self.halt_typing(TOO_SMALL, term);
+        }
+        if let Some(open) = self.porthole.as_mut()
+            && let Typing::On(window) = open.typing
+        {
+            open.every_ms = BUSY_MS;
+            term.send_typed(open.pid, window, paste.clone());
+        }
+    }
+
+    /// An input that is the porthole's alone, or a resize, which may end its typing.
+    pub(super) fn porthole_input(&mut self, input: &Input, term: &mut dyn Terminal, now_ms: u64) {
+        match input {
+            Input::WholePaste(paste) => self.type_paste(paste.as_ref(), term),
+            Input::Screen { pid, result } => self.porthole_screen(*pid, result, term, now_ms),
+            Input::SendFailed { pid, why } => self.porthole_not_sent(*pid, why, term),
+            Input::Resize { cols, rows } if fit(*cols, *rows) == Fit::TooSmall => {
+                self.halt_typing(TOO_SMALL, term);
+            }
             _ => {}
         }
     }
 
     /// What the window of `pid` showed.
-    pub(super) fn porthole_screen(
+    fn porthole_screen(
         &mut self,
         pid: u32,
         result: &Result<ScreenText, &'static str>,
+        term: &mut dyn Terminal,
         now_ms: u64,
     ) {
         let open = self.porthole.as_mut();
@@ -103,27 +215,69 @@ impl App {
         };
         open.asked_ms = None;
         open.answered_ms = now_ms;
-        match result {
+        let stop = match result {
             Ok(screen) => {
-                if open.screen.as_ref() == Some(screen) {
-                    open.every_ms = (open.every_ms * 2).min(QUIET_MS);
+                let quiet = if matches!(open.typing, Typing::On(_)) {
+                    TYPING_QUIET_MS
                 } else {
+                    QUIET_MS
+                };
+                let changed = open.screen.as_ref() != Some(screen);
+                if changed {
                     open.every_ms = BUSY_MS;
                     open.screen = Some(screen.clone());
+                    open.echo = matches!(open.typing, Typing::On(_));
+                } else {
+                    open.every_ms = (open.every_ms * 2).min(quiet);
                 }
                 open.problem = None;
+                // Another window than the one typing began in.
+                let moved = matches!(open.typing, Typing::On(w) if w != screen.window);
+                moved.then_some(ccworld_term::porthole::MOVED)
             }
             Err(why) => {
                 open.screen = None;
                 open.problem = Some(why);
                 open.every_ms = QUIET_MS;
+                Some(*why)
             }
+        };
+        if let Some(why) = stop {
+            self.halt_typing(why, term);
+        }
+    }
+
+    /// A key or paste for `pid` was not sent.
+    fn porthole_not_sent(&mut self, pid: u32, why: &'static str, term: &mut dyn Terminal) {
+        if self.porthole.as_ref().is_none_or(|p| p.pid != pid) {
+            return;
+        }
+        self.halt_typing(why, term);
+        // The window is no longer bound, so what was shown cannot be typed at again.
+        if let Some(open) = self.porthole.as_mut() {
+            open.screen = None;
+            open.every_ms = BUSY_MS;
+        }
+    }
+
+    /// Ends typing when the picture has just gone out of sight.
+    pub(super) fn porthole_check_sight(&mut self, term: &mut dyn Terminal) {
+        if self.sight.paused() {
+            self.halt_typing(UNSEEN, term);
         }
     }
 
     /// The porthole's part of a tick: notes an ended session, and asks for the screen when it
     /// is due and somebody can see it.
     pub(crate) fn poll_porthole(&mut self, term: &mut dyn Terminal, now_ms: u64) {
+        self.porthole_check_sight(term);
+        // What is shown by now is too old to answer.
+        if self.sight.stale(now_ms) {
+            self.halt_typing(UNSEEN, term);
+        }
+        if hidden(term) {
+            self.halt_typing(TOO_SMALL, term);
+        }
         let unseen = self.sight.paused() || hidden(term) || !term.keeping_up();
         let Some(open) = self.porthole.as_mut() else {
             return;
@@ -135,7 +289,7 @@ impl App {
             open.screen = None;
             open.problem = Some(ENDED);
             term.close_screen();
-            return;
+            return self.halt_typing(ENDED, term);
         }
         let waiting = open
             .asked_ms
@@ -152,6 +306,13 @@ impl App {
         if let Some(open) = self.porthole.as_mut().filter(|p| p.id == from) {
             to.clone_into(&mut open.id);
         }
+    }
+
+    /// Whether what was typed has shown since the last call.
+    pub(crate) fn take_echo(&mut self) -> bool {
+        self.porthole
+            .as_mut()
+            .is_some_and(|p| std::mem::take(&mut p.echo))
     }
 
     /// Draws the porthole over `frame` if it is open.
@@ -180,6 +341,11 @@ impl App {
             state: &state,
             screen: open.screen.as_ref(),
             problem: open.problem,
+            keys: match open.typing {
+                Typing::Off => Keys::Look,
+                Typing::On(_) => Keys::Type,
+                Typing::Stopped(why) => Keys::Stopped(why),
+            },
         };
         porthole::draw(frame, &shown)
     }

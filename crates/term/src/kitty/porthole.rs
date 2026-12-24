@@ -3,7 +3,7 @@
 //! Must not know: the app's types, how a window is read.
 
 use super::Kitty;
-use crate::porthole::Porthole;
+use crate::porthole::{Porthole, Typed};
 
 /// The porthole, or none where remote calls are not set up: then every call does nothing.
 #[derive(Default)]
@@ -22,6 +22,13 @@ impl Slot {
         }
     }
 
+    /// [`Porthole::send`], or nothing without one.
+    pub(super) fn send(&mut self, pid: u32, window: u64, what: Typed) {
+        if let Some(porthole) = self.0.as_mut() {
+            porthole.send(pid, window, what);
+        }
+    }
+
     /// [`Porthole::close`].
     pub(super) fn close(&mut self) {
         if let Some(porthole) = self.0.as_mut() {
@@ -31,7 +38,7 @@ impl Slot {
 }
 
 impl Kitty {
-    /// This terminal able to show another window, through `porthole`, whose
+    /// This terminal able to show and type into another window, through `porthole`, whose
     /// answers must arrive on `Parts::incoming`.
     #[must_use]
     pub fn with_porthole(mut self, porthole: Porthole) -> Kitty {

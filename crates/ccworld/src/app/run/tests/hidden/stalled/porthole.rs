@@ -32,3 +32,27 @@ fn no_screen_is_read_while_the_terminal_does_not_read() {
     tick(&mut app, &mut src, &mut term, 3_000);
     assert_eq!(term.term.fake.screen_asks, [63, 63]);
 }
+
+/// A [`looking`] rig typing into the session, ticked through a terminal unread until `until`.
+fn typed_through(name: &str, until: u64) -> (App, Stall) {
+    let (_r, mut app, mut src, mut term) = looking(name);
+    app.handle(&Input::Key(Key::Char('i')), &mut term, START);
+    assert!(app.porthole_typing());
+    term.unread = 100..until;
+    for k in 1..=until / 200 + 1 {
+        tick(&mut app, &mut src, &mut term, k * 200);
+    }
+    (app, term)
+}
+
+#[test]
+fn a_terminal_unread_for_long_ends_typing() {
+    let (app, term) = typed_through("run-stall-typing", 3_000);
+    assert!(!app.porthole_typing() && !term.term.fake.typing);
+}
+
+#[test]
+fn a_hitch_of_under_a_second_leaves_typing_on() {
+    let (app, term) = typed_through("run-hitch-typing", 700);
+    assert!(app.porthole_typing() && term.term.fake.typing);
+}

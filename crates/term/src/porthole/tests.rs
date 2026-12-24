@@ -72,6 +72,28 @@ impl Kitty {
     fn names(&self) -> Vec<String> {
         self.calls().into_iter().map(|c| c.0).collect()
     }
+
+    /// The commands that put something into a window, as `cmd match what`.
+    fn sent(&self) -> Vec<String> {
+        let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap().to_string();
+        self.calls()
+            .into_iter()
+            .filter_map(|(cmd, p)| match cmd.as_str() {
+                "send-text" => Some(format!(
+                    "text {} {} {}",
+                    text(&p, "match"),
+                    text(&p, "bracketed_paste"),
+                    text(&p, "data")
+                )),
+                "send-key" => {
+                    let keys = p.get("keys").and_then(Value::as_array).unwrap();
+                    let key = keys[0].as_str().unwrap();
+                    Some(format!("key {} {key}", text(&p, "match")))
+                }
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 fn answer(mut stream: UnixStream, has: &Arc<Mutex<Has>>) {
@@ -173,6 +195,7 @@ fn rig(main_socket: bool) -> Rig {
         own_uid: uid,
         reply: tx,
         deadline: Duration::from_millis(300),
+        settle: Duration::from_millis(30),
     });
     kitty.window(3, &[100]);
     kitty.window(4, &[200]);
@@ -209,10 +232,29 @@ impl Rig {
             other => panic!("{other:?}"),
         }
     }
+
+    fn not_sent(&self) -> &'static str {
+        match self.next() {
+            Input::SendFailed { why, .. } => why,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The screen read after a send settled.
+    fn echo(&self) -> ScreenText {
+        match self.next() {
+            Input::Screen { result, .. } => result.unwrap(),
+            other => panic!("{other:?}"),
+        }
+    }
 }
 
 fn words(screen: &ScreenText) -> String {
     screen.rows[0].iter().filter_map(|c| c.ch).collect()
+}
+
+fn key(k: Key) -> Typed {
+    Typed::Key(k)
 }
 
 #[test]
@@ -292,9 +334,140 @@ fn a_kitty_that_does_not_answer_is_said_so_without_its_words() {
 }
 
 #[test]
+fn keys_and_pastes_reach_that_window_in_order_and_once() {
+    let mut rig = rig(true);
+    let window = rig.look(100).window;
+    for what in [
+        key(Key::Char('h')),
+        key(Key::Char('é')),
+        key(Key::Enter),
+        key(Key::Tab),
+        key(Key::BackTab),
+        key(Key::Esc),
+        key(Key::Backspace),
+        key(Key::Up),
+        key(Key::Down),
+        key(Key::Left),
+        key(Key::Right),
+        key(Key::CtrlC),
+        key(Key::Ctrl('a')),
+        key(Key::Ctrl(']')),
+        Typed::Paste("a\nb\tc\x1b[201~\x03\r".to_string()),
+    ] {
+        rig.porthole.send(100, window, what);
+    }
+    rig.echo();
+    let paste = format!("base64:{}", crate::graphics::base64(b"a\nb\tc[201~\r"));
+    let sent = rig.kitty.sent();
+    let got: Vec<&str> = sent.iter().map(String::as_str).collect();
+    assert_eq!(
+        got,
+        [
+            "text id:3 disable base64:aA==",
+            "text id:3 disable base64:w6k=",
+            "key id:3 enter",
+            "key id:3 tab",
+            "key id:3 shift+tab",
+            "key id:3 escape",
+            "key id:3 backspace",
+            "key id:3 up",
+            "key id:3 down",
+            "key id:3 left",
+            "key id:3 right",
+            "key id:3 ctrl+c",
+            "key id:3 ctrl+a",
+            &format!("text id:3 auto {paste}"),
+        ]
+    );
+    // Every send was checked for the window and the pid first.
+    let names = rig.kitty.names();
+    for (at, name) in names.iter().enumerate() {
+        if name.starts_with("send-") {
+            assert_eq!(names[at - 1], "ls", "{names:?}");
+        }
+    }
+}
+
+#[test]
+fn nothing_is_sent_to_a_window_that_went_or_holds_another_pid() {
+    for change in [
+        |k: &Kitty| k.close(3),
+        |k: &Kitty| k.window(3, &[SHELL]),
+        |k: &Kitty| k.window(3, &[200]),
+    ] {
+        let mut rig = rig(true);
+        let window = rig.look(100).window;
+        change(&rig.kitty);
+        rig.porthole.send(100, window, key(Key::Char('y')));
+        rig.porthole.send(100, window, key(Key::Enter));
+        assert_eq!(rig.not_sent(), WINDOW_GONE);
+        assert_eq!(rig.not_sent(), MOVED);
+        assert_eq!(rig.kitty.sent(), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_send_for_another_screen_than_the_bound_one_goes_nowhere() {
+    let mut rig = rig(true);
+    let first = rig.look(100).window;
+    let second = rig.look(200).window;
+    assert_ne!(first, second);
+    // The box showed session 100; the thread has since bound to 200's window.
+    rig.porthole.send(100, first, key(Key::Enter));
+    assert_eq!(rig.not_sent(), MOVED);
+    // And an old number of the right pid is refused too.
+    let third = rig.look(200).window;
+    rig.porthole.send(200, third + 1, key(Key::Enter));
+    assert_eq!(rig.not_sent(), MOVED);
+    rig.porthole.close();
+    rig.porthole.send(200, third, key(Key::Enter));
+    assert_eq!(rig.not_sent(), MOVED);
+    assert_eq!(rig.kitty.sent(), Vec::<String>::new());
+}
+
+#[test]
+fn a_send_that_fails_is_not_tried_again_and_stops_those_behind_it() {
+    let mut rig = rig(true);
+    let window = rig.look(100).window;
+    rig.kitty.mute("send-text");
+    rig.porthole.send(100, window, key(Key::Char('a')));
+    rig.porthole.send(100, window, key(Key::Enter));
+    assert_eq!(rig.not_sent(), NO_ANSWER);
+    assert_eq!(rig.not_sent(), MOVED);
+    assert_eq!(rig.kitty.sent().len(), 1);
+}
+
+#[test]
+fn a_paste_too_long_for_one_command_is_not_sent_at_all() {
+    let mut rig = rig(true);
+    let window = rig.look(100).window;
+    rig.porthole
+        .send(100, window, Typed::Paste("x".repeat(MAX_PASTE + 1)));
+    assert_eq!(rig.not_sent(), PASTE_TOO_LONG);
+    assert_eq!(rig.kitty.sent(), Vec::<String>::new());
+}
+
+#[test]
+fn the_screen_is_read_again_once_after_keys_and_not_on_its_own() {
+    let mut rig = rig(true);
+    let window = rig.look(100).window;
+    rig.kitty.shows("typed\r\n");
+    rig.porthole.send(100, window, key(Key::Char('t')));
+    assert_eq!(words(&rig.echo()), "typed");
+    let quiet = rig.replies.recv_timeout(Duration::from_millis(150));
+    assert!(quiet.is_err(), "{quiet:?}");
+}
+
+#[test]
 fn a_porthole_that_was_never_opened_has_no_thread() {
     let mut rig = rig(true);
     rig.porthole.close();
     assert!(rig.porthole.requests.is_none());
     assert_eq!(rig.kitty.names(), Vec::<String>::new());
+}
+
+#[test]
+fn typed_things_say_nothing_of_themselves_when_formatted() {
+    assert_eq!(format!("{:?}", key(Key::Char('s'))), "Key(..)");
+    assert_eq!(format!("{:?}", Typed::Paste("secret".into())), "Paste(..)");
 }

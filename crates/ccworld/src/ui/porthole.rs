@@ -1,5 +1,6 @@
 //! Drawing the porthole: a box over the harbour that shows what another session's window
-//! shows, under its name and state, with a line that says how to close it.
+//! shows, under its name and state, with a line that says what the keys do now. While keys go
+//! to that session the frame and the title say so loudly.
 //!
 //! A window larger than the box keeps its bottom, where the prompt and a permission dialog
 //! are, and is cut on the right; the key line says what was left out.
@@ -30,6 +31,17 @@ const MIN_H: u16 = 16;
 /// Cells from the box's edge to its text.
 const INSET: u16 = 2;
 
+/// What the keys do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keys<'a> {
+    /// They are the porthole's: typing can be started.
+    Look,
+    /// They go to the session.
+    Type,
+    /// Typing ended by itself, for this reason, and waits to be acknowledged.
+    Stopped(&'a str),
+}
+
 /// What the porthole shows.
 #[derive(Clone, Copy, Debug)]
 pub struct PortholeView<'a> {
@@ -41,6 +53,8 @@ pub struct PortholeView<'a> {
     pub screen: Option<&'a ScreenText>,
     /// Why there is nothing to show.
     pub problem: Option<&'a str>,
+    /// What the keys do now.
+    pub keys: Keys<'a>,
 }
 
 /// Draws the box over `frame`, or nothing when the frame cannot hold it. Returns the box
@@ -54,14 +68,20 @@ pub fn draw(frame: &mut Frame, view: &PortholeView) -> Option<(u16, u16, u16, u1
     let (x, y) = ((frame.cols() - w) / 2, (frame.rows() - h) / 2);
     clear_blocks(frame, (x, y), (w, h));
     draw_box(frame, (x, y), (w, h));
+    let typing = view.keys == Keys::Type;
+    if typing {
+        loud_border(frame, (x, y), (w, h));
+    }
     let inner = usize::from(w - 2 * INSET);
     let name = clean(view.name);
-    let title = if view.state.is_empty() {
-        format!(" {name} ")
+    let (title, tone) = if typing {
+        (format!(" TYPING INTO {name} · Ctrl-] stops "), Tone::Alert)
+    } else if view.state.is_empty() {
+        (format!(" {name} "), Tone::Bright)
     } else {
-        format!(" {name} · {} ", clean(view.state))
+        (format!(" {name} · {} ", clean(view.state)), Tone::Bright)
     };
-    put(frame, x + INSET, y, &truncate(&title, inner), Tone::Bright);
+    put(frame, x + INSET, y, &truncate(&title, inner), tone);
     let rows = usize::from(h - 3);
     let area = (x + INSET, y + 1);
     let cut = view
@@ -75,20 +95,25 @@ pub fn draw(frame: &mut Frame, view: &PortholeView) -> Option<(u16, u16, u16, u1
     } else if view.screen.is_none() {
         put(frame, x + INSET, y + 1, "reading the window…", Tone::Quiet);
     }
-    let line = key_line(cut.unwrap_or_default());
-    put(
-        frame,
-        x + INSET,
-        y + h - 2,
-        &truncate(&line, inner),
-        Tone::Quiet,
-    );
+    let (line, tone) = key_line(view, cut.unwrap_or_default());
+    put(frame, x + INSET, y + h - 2, &truncate(&line, inner), tone);
     Some((x, y, w, h))
 }
 
 /// The line under the screen.
-fn key_line(cut: Cut) -> String {
-    let mut line = "p/Esc close".to_owned();
+fn key_line(view: &PortholeView, cut: Cut) -> (String, Tone) {
+    let (mut line, tone) = match view.keys {
+        Keys::Look if view.screen.is_some() => {
+            ("i type here · p/Esc close".to_owned(), Tone::Quiet)
+        }
+        Keys::Look => ("p/Esc close".to_owned(), Tone::Quiet),
+        Keys::Type => (
+            "every key and paste goes to this session, Esc, q and Ctrl-C too · Ctrl-] stops typing"
+                .to_owned(),
+            Tone::Alert,
+        ),
+        Keys::Stopped(why) => (format!("typing stopped: {why} · Esc to go on"), Tone::Alert),
+    };
     if cut.above > 0 {
         line = format!("{line} · cut: {} rows above", cut.above);
     }
@@ -96,7 +121,19 @@ fn key_line(cut: Cut) -> String {
         let and = if cut.above > 0 { " and" } else { " · cut:" };
         line = format!("{line}{and} the right side");
     }
-    line
+    (line, tone)
+}
+
+/// The border of a box whose keys go elsewhere: doubled, in the colour of things that need
+/// attention.
+fn loud_border(frame: &mut Frame, (x, y): (u16, u16), (w, h): (u16, u16)) {
+    let bar = "═".repeat(usize::from(w) - 2);
+    put(frame, x, y, &format!("╔{bar}╗"), Tone::Alert);
+    put(frame, x, y + h - 1, &format!("╚{bar}╝"), Tone::Alert);
+    for r in 1..h - 1 {
+        put(frame, x, y + r, "║", Tone::Alert);
+        put(frame, x + w - 1, y + r, "║", Tone::Alert);
+    }
 }
 
 /// What of the screen did not fit.

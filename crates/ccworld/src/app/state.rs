@@ -169,7 +169,7 @@ pub struct App {
     pub(crate) usage: Option<tokens::UsageBox>,
     /// The watch while it is open; keys go to it instead of the map.
     pub(crate) watch: Option<watch::WatchBox>,
-    /// The porthole while it is open; keys go to it instead of the map.
+    /// The porthole while it is open; keys go to it, or through it, instead of the map.
     pub(crate) porthole: Option<porthole::Porthole>,
     /// Whether the picture is out of sight, and so not drawn.
     pub(crate) sight: Sight,
@@ -276,6 +276,9 @@ impl App {
     pub fn handle(&mut self, input: &Input, term: &mut dyn Terminal, now_ms: u64) {
         self.log_input(input, term);
         match input {
+            // Before the rule for a small window: while typing, `q` and Ctrl-C are the
+            // session's, and such a window ends the typing instead.
+            Input::Key(key) if self.porthole_typing() => self.type_key(*key, term),
             // R30: a window too small for the picture draws only the size message, so nothing
             // else is operable: no key reaches the map, the rename editor or the settings
             // screen, and nothing is saved. Only `q` and Ctrl-C act.
@@ -330,9 +333,15 @@ impl App {
             }
             Input::FocusLost => self.sight.focus_lost(),
             Input::FocusGained => self.sight.focus_gained(),
-            Input::Visibility { hidden } => self.sight.answer(*hidden, now_ms),
-            Input::Screen { pid, result } => self.porthole_screen(*pid, result, now_ms),
-            _ => {}
+            Input::Visibility { hidden } => {
+                self.sight.answer(*hidden, now_ms);
+                self.porthole_check_sight(term);
+            }
+            Input::WholePaste(_)
+            | Input::Screen { .. }
+            | Input::SendFailed { .. }
+            | Input::Resize { .. } => self.porthole_input(input, term, now_ms),
+            Input::CursorReport { .. } => {}
         }
     }
 

@@ -8,6 +8,7 @@
 use crate::graphics::{self, Sprite};
 use crate::input::Decoder;
 use crate::notify::notification_bytes;
+use crate::porthole::Typed;
 use crate::textsize::{PROBE, scale_supported};
 use crate::tty::outbox::Outbox;
 use crate::tty::{ENTER, MARK, Runner, save_and_raw, size, write_all_blocking};
@@ -138,7 +139,7 @@ pub struct Kitty {
     last_bytes: Instant,
     /// Makes the remote calls, or `None` when remote control is not set up.
     worker: Option<Worker>,
-    /// Reads another session's window; `None` as `worker` is.
+    /// Reads and types into another session's window; `None` as `worker` is.
     porthole: porthole::Slot,
     /// Set once the terminal has been put back, by `drop` or the panic hook.
     restored: Arc<AtomicBool>,
@@ -423,6 +424,14 @@ impl Terminal for Kitty {
 
     fn request_screen(&mut self, pid: u32) {
         self.porthole.read(pid);
+    }
+
+    fn send_typed(&mut self, pid: u32, window: u64, what: Typed) {
+        self.porthole.send(pid, window, what);
+    }
+
+    fn set_typing(&mut self, typing: bool) {
+        self.decoder.set_every_key(typing);
     }
 
     fn close_screen(&mut self) {
