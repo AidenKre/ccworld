@@ -27,6 +27,7 @@ pub(super) fn activity_name(activity: &Activity) -> &'static str {
         Activity::Done { .. } => "done",
         Activity::Anchored { .. } => "anchored",
         Activity::Limited { .. } => "limited",
+        Activity::CutOff { .. } => "cut_off",
         Activity::Error { .. } => "error",
     }
 }

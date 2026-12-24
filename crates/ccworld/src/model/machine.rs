@@ -3,6 +3,7 @@
 //!
 //! Must not know: files, pixels, the terminal, the UI.
 
+mod cut_off;
 mod fallback;
 mod hooks;
 #[cfg(test)]
@@ -164,6 +165,8 @@ pub struct Tracker {
     /// them, and of the transcript lines.
     sign_ms: Option<u64>,
     plan_limit: Option<PlanLimit>,
+    /// When the limit that stopped this session lifted, until it moves on or is looked at.
+    lifted_ms: Option<u64>,
     pending_rate_limit: Option<u64>,
     /// The pending rate limit came from a `StopFailure` hook, which (unlike a transcript
     /// error) ends the turn and so clears open prompts when its minute passes.
@@ -203,6 +206,7 @@ impl Tracker {
             last_event_ms: None,
             sign_ms: None,
             plan_limit: None,
+            lifted_ms: None,
             pending_rate_limit: None,
             rate_limit_hooked: false,
             status_seen_ms: None,
@@ -226,6 +230,7 @@ impl Tracker {
             hooks::apply(self, ev, &mut out);
         }
         fallback::apply(self, s, &mut out);
+        cut_off::apply(self, s, &mut out);
         if let Some(since_ms) = blocked_ms
             && self.activity == Activity::Working
         {
@@ -252,10 +257,15 @@ impl Tracker {
         &self.activity
     }
 
-    /// The person looked at the session: `Done` becomes `Anchored` from `now_ms`; any other
+    /// The person looked at the session: `Done` and `CutOff` become `Anchored` from `now_ms`,
+    /// and a session whose limit has just lifted is not marked `CutOff` any more; any other
     /// state is left alone.
     pub fn visit(&mut self, now_ms: u64) {
-        if matches!(self.activity, Activity::Done { .. }) {
+        self.lifted_ms = None;
+        if matches!(
+            self.activity,
+            Activity::Done { .. } | Activity::CutOff { .. }
+        ) {
             self.activity = Activity::Anchored { since_ms: now_ms };
         }
     }
@@ -409,6 +419,7 @@ impl Tracker {
             });
         }
         self.activity = next;
+        self.lifted_ms = None;
         true
     }
 

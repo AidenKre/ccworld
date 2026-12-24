@@ -135,7 +135,10 @@ fn state_of(session: &Session, file: &SessionFile) -> State {
         Activity::Blocked { .. } => State::Waiting,
         Activity::Error { .. } => State::Unknown,
         Activity::Anchored { .. } if silent => State::Unknown,
-        Activity::Done { .. } | Activity::Anchored { .. } | Activity::Limited { .. } => State::Idle,
+        Activity::Done { .. }
+        | Activity::Anchored { .. }
+        | Activity::CutOff { .. }
+        | Activity::Limited { .. } => State::Idle,
     }
 }
 

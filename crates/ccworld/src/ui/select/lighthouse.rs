@@ -22,6 +22,7 @@ pub(super) fn stops(view: &FleetView) -> Vec<Option<usize>> {
             Activity::Blocked { since_ms, .. } => Some((0, since_ms, at)),
             Activity::Error { since_ms, .. } => Some((1, since_ms, at)),
             Activity::Done { since_ms } => Some((2, since_ms, at)),
+            Activity::CutOff { since_ms } => Some((3, since_ms, at)),
             _ => None,
         })
         .collect();

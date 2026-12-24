@@ -35,7 +35,8 @@ use snowing::SnowFrames;
 pub const TICK_MS: u64 = 200;
 /// Longest a notice waits for the answer to whether its window has focus.
 pub const HOLD_MS: u64 = 500;
-/// Least time between focus checks made only to see whether a Done session was looked at.
+/// Least time between focus checks made only to see whether a Done or cut off session was
+/// looked at.
 pub const FOCUS_POLL_MS: u64 = 1_000;
 /// Milliseconds between marking the live sessions' renames seen and saving them.
 pub const NAMES_SAVE_MS: u64 = 3_600_000;
@@ -305,8 +306,8 @@ impl App {
     }
 
     /// Asks which windows have focus when a held notice needs the answer, or at most once per
-    /// [`FOCUS_POLL_MS`] while a session, a ship or the keeper's, is Done. One check at a time:
-    /// the next waits for the answer, or gives the check up after [`ASK_DEADLINE_MS`], since
+    /// [`FOCUS_POLL_MS`] while a session, a ship or the keeper's, is Done or cut off. One check
+    /// at a time: the next waits for the answer, or gives the check up after [`ASK_DEADLINE_MS`], since
     /// while remote control is down an answer may never come.
     fn ask_focus(&mut self, view: &FleetView, term: &mut dyn Terminal, now_ms: u64) {
         let age = |at: &u64| now_ms.saturating_sub(*at);
@@ -322,7 +323,7 @@ impl App {
         let quiet = since.is_none_or(|s| s >= FOCUS_POLL_MS);
         let done: BTreeSet<u32> = view
             .sessions()
-            .filter(|s| matches!(s.activity, Activity::Done { .. }))
+            .filter(|s| matches!(s.activity, Activity::Done { .. } | Activity::CutOff { .. }))
             .map(|s| s.pid)
             .collect();
         let held: BTreeSet<u32> = self.held.iter().filter_map(|(n, _)| n.pid).collect();

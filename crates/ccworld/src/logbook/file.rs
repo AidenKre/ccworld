@@ -32,6 +32,8 @@ pub enum Kind {
     Idle,
     /// A session was stopped by a plan limit.
     Limited,
+    /// A session's plan limit lifted and it did not go on.
+    CutOff,
     /// A session's last request failed.
     Failed,
     /// A session ended.
@@ -47,13 +49,14 @@ pub enum Kind {
 }
 
 /// Each kind and its word in the file.
-const WORDS: [(Kind, &str); 12] = [
+const WORDS: [(Kind, &str); 13] = [
     (Kind::Arrived, "arrived"),
     (Kind::Working, "working"),
     (Kind::Blocked, "blocked"),
     (Kind::Finished, "finished"),
     (Kind::Idle, "idle"),
     (Kind::Limited, "limited"),
+    (Kind::CutOff, "cut-off"),
     (Kind::Failed, "failed"),
     (Kind::Left, "left"),
     (Kind::PlanLimit, "plan-limit"),
