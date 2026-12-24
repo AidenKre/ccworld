@@ -79,5 +79,6 @@ pub fn full_fleet(now_ms: u64, arrived: bool) -> FleetView {
         }),
         hooks_installed: true,
         clashes: std::collections::BTreeMap::new(),
+        turns: std::collections::BTreeMap::new(),
     }
 }

@@ -168,6 +168,7 @@ pub fn synthetic_fleet(now_ms: u64) -> FleetView {
         plan_limit: None,
         hooks_installed: true,
         clashes: std::collections::BTreeMap::new(),
+        turns: std::collections::BTreeMap::new(),
     }
 }
 

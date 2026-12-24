@@ -162,6 +162,7 @@ fn user_prompt(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
         return;
     }
     t.turn_start = Some(ev.ts_ms);
+    t.prompted_ms = Some(ev.ts_ms);
     t.pending_rate_limit = None;
     if t.settle(Activity::Working, out) {
         t.doing = None;
@@ -252,7 +253,10 @@ fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
         t.settle(Activity::Working, out);
     } else {
         t.close_blocks(ev.ts_ms, |_| true);
+        let prompted = t.prompted_ms;
         if t.settle(Activity::Done { since_ms: ev.ts_ms }, out) {
+            // Only a `Stop` ends a turn at a known time.
+            t.turn = prompted.map(|start| (start, ev.ts_ms));
             t.agents.clear();
             // The turn's end covers every older line, so its calls need no remembering.
             t.answered.clear();
