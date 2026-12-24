@@ -245,8 +245,9 @@ fn install_statusline(out: &mut Value, exe: &str, wrap: bool, log: &mut Log) {
                 ("command", command.as_str().into()),
             ]);
             out.set("statusLine", line);
-            log.changes
-                .push("wrap status line: none set, ccworld adds its own".to_string());
+            log.changes.push(format!(
+                "add status line: {command} (prints nothing, reads your plan usage)"
+            ));
         }
         return;
     };

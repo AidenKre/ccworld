@@ -46,8 +46,10 @@ fn the_main_socket_asks_for_a_restart_when_ccworlds_own_kitty_does_not_listen() 
     let err = remote_of(&outside, uid).unwrap_err();
     assert_eq!(
         err,
-        "Enter cannot switch windows: kitty remote control socket not found"
+        "Enter cannot switch windows: kitty remote control socket not found; \
+         `ccworld setup` shows what to add to kitty.conf"
     );
+    assert!(RESTART.contains("`ccworld setup`"), "{RESTART}");
     let plain = dir.write("plain", "x");
     for name in ["KITTY_LISTEN_ON", "CCWORLD_KITTY_SOCKET"] {
         let value = format!("unix:{}", plain.display());

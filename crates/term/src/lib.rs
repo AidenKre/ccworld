@@ -17,6 +17,7 @@ pub mod locate;
 pub mod ls;
 pub mod notify;
 pub mod rc;
+mod switching;
 pub mod tab;
 #[cfg(any(test, feature = "testutil"))]
 pub mod testutil;
@@ -27,6 +28,7 @@ pub mod worker;
 pub use frame::{Cell, Frame, GlyphCode, MAX_SCALE, Rgb, Style, glyph_code};
 pub use graphics::{Picture, Sprite};
 pub use kitty::end_by_signal;
+pub use switching::switching_step;
 pub use tab::{Outcome, Reason, TabProgram, TabRequest, focus_marked, open_or_focus};
 pub use tty::{find_program, hide_from_children, without_hidden};
 

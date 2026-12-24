@@ -36,7 +36,7 @@ const END: &[u8] = b"\x1b\\";
 /// The protocol version sent with every command, as kitty's own `kitten @` sends it.
 const VERSION: &str = "[0,14,2]";
 /// Said when no step of the lookup finds a usable socket.
-const NOT_FOUND: &str = "kitty remote control socket not found";
+pub(crate) const NOT_FOUND: &str = "kitty remote control socket not found";
 /// Said when the deadline passes before the reply is complete.
 const TOO_SLOW: &str = "no reply from kitty in time";
 
