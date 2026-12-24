@@ -1,6 +1,7 @@
 //! Tests for the frame a key draws ahead of its tick: when it is drawn, how often, and that it
 //! moves nothing the key did not.
 
+mod porthole;
 mod sprites;
 
 use std::collections::VecDeque;
@@ -75,6 +76,15 @@ impl Terminal for Timed {
     }
     fn request_visibility(&mut self) {
         self.term.request_visibility();
+    }
+    fn reaches_screens(&self) -> bool {
+        self.term.fake.reaches_screens()
+    }
+    fn request_screen(&mut self, pid: u32) {
+        self.term.fake.request_screen(pid);
+    }
+    fn close_screen(&mut self) {
+        self.term.fake.close_screen();
     }
     fn last_present(&self) -> ccworld_term::PresentStats {
         self.term.last_present()

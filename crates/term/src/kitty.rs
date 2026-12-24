@@ -27,7 +27,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod images;
+mod incoming;
 mod leave;
+mod porthole;
 mod room;
 mod shown;
 mod signals;
@@ -136,6 +138,8 @@ pub struct Kitty {
     last_bytes: Instant,
     /// Makes the remote calls, or `None` when remote control is not set up.
     worker: Option<Worker>,
+    /// Reads another session's window; `None` as `worker` is.
+    porthole: porthole::Slot,
     /// Set once the terminal has been put back, by `drop` or the panic hook.
     restored: Arc<AtomicBool>,
     /// Set by the panic hook when another thread panicked: the screen may hold text the
@@ -173,6 +177,7 @@ impl Kitty {
             pending: VecDeque::new(),
             last_bytes: Instant::now(),
             worker: None,
+            porthole: porthole::Slot::default(),
             restored: Arc::default(),
             dirty: Arc::default(),
             held: Arc::default(),
@@ -278,47 +283,6 @@ impl Kitty {
         }
         self.out.take_failure().inspect_err(|_| self.prev = None)?;
         Ok(true)
-    }
-
-    /// Decodes `msg` into `pending`. Cursor reports go to `reports`, or are dropped without it.
-    fn take(&mut self, msg: Incoming, mut reports: Option<&mut Vec<u16>>) {
-        match msg {
-            Incoming::Bytes(bytes, read) => {
-                // A pause this long before the read ends whatever is pending, even when the
-                // chunk sat queued through a slow tick, so a lone Escape is not joined to the
-                // next key.
-                if read.saturating_duration_since(self.last_bytes) >= IDLE {
-                    let inputs = self.decoder.flush();
-                    self.keep(inputs, reports.as_deref_mut());
-                }
-                self.last_bytes = read;
-                let inputs = self.decoder.feed(&bytes);
-                self.images.note(&self.decoder);
-                self.keep(inputs, reports);
-            }
-            Incoming::Reply(input) => self.pending.push_back(input),
-        }
-    }
-
-    /// Moves decoded `inputs` into `pending`, noting resizes on the way.
-    fn keep(&mut self, inputs: Vec<Input>, mut reports: Option<&mut Vec<u16>>) {
-        for input in inputs {
-            match input {
-                Input::CursorReport { col, .. } => {
-                    if let Some(reports) = reports.as_deref_mut() {
-                        reports.push(col);
-                    }
-                }
-                Input::Resize { cols, rows } => {
-                    self.size = (cols, rows);
-                    // Kitty blanks or crops the screen on a size change, even one that
-                    // comes back to the old size, so the next frame must repaint it all.
-                    self.prev = None;
-                    self.pending.push_back(input);
-                }
-                _ => self.pending.push_back(input),
-            }
-        }
     }
 }
 
@@ -451,6 +415,18 @@ impl Terminal for Kitty {
 
     fn request_visibility(&mut self) {
         self.worker.iter().for_each(Worker::ask_hidden);
+    }
+
+    fn reaches_screens(&self) -> bool {
+        self.porthole.open()
+    }
+
+    fn request_screen(&mut self, pid: u32) {
+        self.porthole.read(pid);
+    }
+
+    fn close_screen(&mut self) {
+        self.porthole.close();
     }
 
     fn remote_status(&self) -> Option<String> {

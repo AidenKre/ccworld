@@ -7,6 +7,9 @@
 //! with a full backlog can stall it), so every call belongs on the worker thread, never on
 //! the frame path.
 //!
+//! A call about one window names it by its id, and the id is never left out: kitty takes a
+//! missing match to mean whichever window is in front.
+//!
 //! Must not know: the app's types.
 
 use std::collections::BTreeMap;
@@ -28,6 +31,10 @@ pub(crate) mod tests;
 
 /// The largest reply frame accepted, in bytes; `ls` with many windows stays far below it.
 pub const MAX_REPLY: usize = 16 * 1024 * 1024;
+
+/// The largest reply to `get-text` accepted: a 1,000 x 500 screen with a colour on every
+/// cell is under it.
+pub(crate) const MAX_SCREEN_REPLY: usize = 4 << 20;
 
 /// Opens a remote-control frame (DCS `@kitty-cmd`).
 const START: &[u8] = b"\x1bP@kitty-cmd";
@@ -239,6 +246,17 @@ impl Remote {
         payload: &Value,
         deadline: Duration,
     ) -> Result<Option<Value>, String> {
+        self.call_capped(cmd, payload, deadline, MAX_REPLY)
+    }
+
+    /// [`Remote::call`] that gives up on a reply of more than `cap` bytes.
+    pub(crate) fn call_capped(
+        &self,
+        cmd: &str,
+        payload: &Value,
+        deadline: Duration,
+        cap: usize,
+    ) -> Result<Option<Value>, String> {
         let end = Instant::now()
             .checked_add(deadline)
             .ok_or("the deadline is too far away")?;
@@ -254,7 +272,7 @@ impl Remote {
         let mut stream =
             UnixStream::connect(&self.path).map_err(|e| format!("cannot reach kitty: {e}"))?;
         send(&mut stream, &encode_command(cmd, payload), end)?;
-        decode_reply(&receive(&mut stream, end)?)
+        decode_reply(&receive(&mut stream, end, cap)?)
     }
 
     /// Kitty's windows, from its `ls` command.
@@ -287,6 +305,40 @@ impl Remote {
         refuse_unsendable(tab)?;
         self.call("launch", &tab.payload(), deadline).map(|_| ())
     }
+
+    /// The window `id` as kitty lists it; an error once it is gone.
+    pub(crate) fn ls_window(&self, id: u64, deadline: Duration) -> Result<Vec<OsWindow>, String> {
+        match self.call("ls", &about(id, Vec::new()), deadline)? {
+            Some(data) => Ok(parse_ls(&data)),
+            None => Err("kitty sent no window list".to_string()),
+        }
+    }
+
+    /// What window `id` shows, with its colours, its cursor and a return at the end of every
+    /// row.
+    pub(crate) fn screen_text(&self, id: u64, deadline: Duration) -> Result<String, String> {
+        let payload = about(
+            id,
+            vec![
+                ("extent", "screen".into()),
+                ("ansi", true.into()),
+                ("cursor", true.into()),
+                ("wrap_markers", true.into()),
+            ],
+        );
+        let data = self.call_capped("get-text", &payload, deadline, MAX_SCREEN_REPLY)?;
+        match data {
+            Some(Value::String(text)) => Ok(text),
+            _ => Err("kitty sent no text".to_string()),
+        }
+    }
+}
+
+/// A payload that names the window `id`, and `rest`.
+fn about(id: u64, rest: Vec<(&str, Value)>) -> Value {
+    let matching = ("match", format!("id:{id}").into());
+    let members = std::iter::once(matching).chain(rest);
+    Value::Object(members.map(|(k, v)| (k.to_string(), v)).collect())
 }
 
 /// The time left before `end`, or the timeout error once none is.
@@ -341,9 +393,8 @@ fn send(stream: &mut UnixStream, mut bytes: &[u8], end: Instant) -> Result<(), S
 }
 
 /// Reads up to and including the first frame terminator, each read limited to the time left
-/// before `end`. Gives up once `MAX_REPLY` bytes arrive without one,
-/// since no frame that long could pass `decode_reply`.
-fn receive(stream: &mut UnixStream, end: Instant) -> Result<Vec<u8>, String> {
+/// before `end`. Gives up once `cap` bytes arrive without one.
+fn receive(stream: &mut UnixStream, end: Instant, cap: usize) -> Result<Vec<u8>, String> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 16 * 1024];
     loop {
@@ -365,7 +416,7 @@ fn receive(stream: &mut UnixStream, end: Instant) -> Result<Vec<u8>, String> {
             buf.truncate(from + at + END.len());
             return Ok(buf);
         }
-        if buf.len() >= MAX_REPLY {
+        if buf.len() >= cap {
             return Err("kitty's reply is too large".to_string());
         }
     }

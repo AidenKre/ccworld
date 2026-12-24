@@ -40,6 +40,12 @@ pub struct FakeTerminal {
     pub remote: Option<String>,
     /// Reported by `signalled`.
     pub signalled: Option<i32>,
+    /// Reported by `reaches_screens`.
+    pub screens: bool,
+    /// The pid of every `request_screen` call, oldest first.
+    pub screen_asks: Vec<u32>,
+    /// How many `close_screen` calls were made.
+    pub screen_closes: usize,
 }
 
 impl Terminal for FakeTerminal {
@@ -113,6 +119,18 @@ impl Terminal for FakeTerminal {
 
     fn request_visibility(&mut self) {
         self.visibility_asks += 1;
+    }
+
+    fn reaches_screens(&self) -> bool {
+        self.screens
+    }
+
+    fn request_screen(&mut self, pid: u32) {
+        self.screen_asks.push(pid);
+    }
+
+    fn close_screen(&mut self) {
+        self.screen_closes += 1;
     }
 
     fn remote_status(&self) -> Option<String> {

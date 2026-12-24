@@ -9,6 +9,8 @@ use super::*;
 use crate::profile::Counters;
 use crate::world::snowfall::Snow;
 
+mod porthole;
+
 const ID: &str = "stld4q7x-0000-4000-8000-000000000001";
 
 /// A [`Term`] that is not reading during `unread` and has a write under way during `writing`,
@@ -90,6 +92,15 @@ impl Terminal for Stall {
     }
     fn signalled(&self) -> Option<i32> {
         self.term.signalled()
+    }
+    fn reaches_screens(&self) -> bool {
+        self.term.fake.reaches_screens()
+    }
+    fn request_screen(&mut self, pid: u32) {
+        self.term.fake.request_screen(pid);
+    }
+    fn close_screen(&mut self) {
+        self.term.fake.close_screen();
     }
 }
 

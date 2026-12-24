@@ -457,6 +457,12 @@ fn ps_on_path(env: &BTreeMap<String, String>) -> Option<PathBuf> {
     find_program("ps", env.get("PATH").map(String::as_str), &|p| p.is_file())
 }
 
+/// The process table of the real machine: `/proc` when it exists, else the `ps` on `env`'s
+/// PATH.
+pub(crate) fn system_processes(env: &BTreeMap<String, String>) -> SystemProcesses {
+    SystemProcesses::new(Path::new("/proc").is_dir(), ps_on_path(env).as_deref())
+}
+
 /// The parts for the real machine: the main socket (`rc::find_socket`, its error in words fit
 /// for a notice) and `TMPDIR` from `env` (`/tmp` when absent), `/proc` when it exists, else
 /// the `ps` on `env`'s PATH, and the real clock.
@@ -481,7 +487,7 @@ pub fn system_parts(
         switch_deadline: SWITCH_DEADLINE,
         remote: remote.map(|path| Remote::new(path, own_uid)),
         tmpdir: PathBuf::from(env.get("TMPDIR").map_or("/tmp", String::as_str)),
-        procs: Box::new(SystemProcesses::new(proc_root.is_some(), ps)),
+        procs: Box::new(system_processes(env)),
         own_uid,
         reply,
         now: Box::new(Instant::now),
