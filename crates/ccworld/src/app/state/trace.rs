@@ -22,6 +22,8 @@ pub(super) enum Mode {
     Usage,
     /// The watch.
     Watch,
+    /// The porthole.
+    Porthole,
     /// The window is too small for the picture; only quitting works.
     Small,
 }
@@ -35,13 +37,14 @@ impl Mode {
             Mode::Settings => "settings",
             Mode::Usage => "usage",
             Mode::Watch => "watch",
+            Mode::Porthole => "porthole",
             Mode::Small => "small",
         }
     }
 }
 
 /// The characters that are commands outside the rename editor, each as its own name.
-const COMMANDS: [(char, &str); 11] = [
+const COMMANDS: [(char, &str); 12] = [
     ('q', "q"),
     ('h', "h"),
     ('j', "j"),
@@ -49,6 +52,7 @@ const COMMANDS: [(char, &str); 11] = [
     ('l', "l"),
     ('L', "L"),
     ('o', "o"),
+    ('p', "p"),
     ('s', "s"),
     ('r', "r"),
     ('w', "w"),
@@ -91,6 +95,8 @@ impl App {
             Mode::Usage
         } else if self.watch.is_some() {
             Mode::Watch
+        } else if self.porthole.is_some() {
+            Mode::Porthole
         } else {
             Mode::Fleet
         }

@@ -9,6 +9,7 @@ pub mod fx;
 pub mod hud;
 pub mod labels;
 pub mod marker;
+pub mod porthole;
 pub mod rename;
 pub mod select;
 pub mod settings;

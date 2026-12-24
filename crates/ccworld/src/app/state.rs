@@ -6,6 +6,8 @@
 
 mod keeper;
 mod logbook;
+mod porthole;
+mod settings;
 #[cfg(test)]
 mod tests;
 mod tokens;
@@ -35,7 +37,7 @@ use crate::tokens::worker::{Feed, Snapshot};
 use crate::ui::compose::{Composer, Fit, fit};
 use crate::ui::rename::{RenameOutcome, RenameState};
 use crate::ui::select::{Dir, Selection};
-use crate::ui::settings::{ScreenAction, SettingsScreen};
+use crate::ui::settings::SettingsScreen;
 
 /// How long a flash message stays on screen, in milliseconds.
 pub const FLASH_MS: u64 = 5_000;
@@ -167,6 +169,8 @@ pub struct App {
     pub(crate) usage: Option<tokens::UsageBox>,
     /// The watch while it is open; keys go to it instead of the map.
     pub(crate) watch: Option<watch::WatchBox>,
+    /// The porthole while it is open; keys go to it instead of the map.
+    pub(crate) porthole: Option<porthole::Porthole>,
     /// Whether the picture is out of sight, and so not drawn.
     pub(crate) sight: Sight,
     /// Where each session's changes of state are logged, if anywhere.
@@ -236,6 +240,7 @@ impl App {
             token_live: None,
             usage: None,
             watch: None,
+            porthole: None,
             sight: Sight::default(),
             logbook: None,
         }
@@ -279,6 +284,7 @@ impl App {
             }
             Input::Key(key) => match self.rename.as_mut().map(|r| r.key(*key)) {
                 Some(outcome) => self.handle_rename(outcome, now_ms),
+                None if self.porthole.is_some() => self.handle_porthole(*key, term),
                 None if *key == Key::CtrlC => self.quit = true,
                 None if self.settings.is_some() => self.handle_settings(*key, now_ms),
                 None if self.usage.is_some() => self.handle_usage(*key, term, now_ms),
@@ -325,6 +331,7 @@ impl App {
             Input::FocusLost => self.sight.focus_lost(),
             Input::FocusGained => self.sight.focus_gained(),
             Input::Visibility { hidden } => self.sight.answer(*hidden, now_ms),
+            Input::Screen { pid, result } => self.porthole_screen(*pid, result, now_ms),
             _ => {}
         }
     }
@@ -396,6 +403,7 @@ impl App {
             Key::Char('s') => self.settings = Some(SettingsScreen::open(&self.prefs)),
             Key::Char('u') => self.open_usage(now_ms),
             Key::Char('w') => self.open_watch(now_ms),
+            Key::Char('p') => self.open_porthole(selected, term, now_ms),
             Key::Char('r') => {
                 if let Some(id) = selected
                     && let Some(name) = self.fleet.edit_name_of(&id)
@@ -404,38 +412,6 @@ impl App {
                 }
             }
             _ => {}
-        }
-    }
-
-    /// A key while the settings screen is open. A change is applied at once and saved. A save
-    /// that fails is reported; sea ice, notifications and the clock stay as chosen until the file
-    /// is next read, and the keeper's fields show what the file says.
-    fn handle_settings(&mut self, key: Key, now_ms: u64) {
-        let Some(screen) = self.settings.as_mut() else {
-            return;
-        };
-        match screen.key(key) {
-            ScreenAction::None => {}
-            ScreenAction::Close => self.settings = None,
-            ScreenAction::Changed(p) => {
-                let seen = self.prefs_file.prefs();
-                // Saving reads the file first, so afterwards, saved or not, the screen is
-                // rebuilt on what the file holds: a value left over from before would be
-                // written back by the next save as if the user had chosen it.
-                let saved = self.prefs_file.set(&p, self.uid);
-                let (read, was) = (self.prefs_file.prefs(), self.prefs.snow);
-                self.prefs = match &saved {
-                    Ok(()) => read,
-                    Err(_) => read.with_unsaved(&seen, &p),
-                };
-                screen.set_prefs(&self.prefs);
-                if self.prefs.snow != was {
-                    self.composer.set_snow(self.prefs.snow);
-                }
-                if let Err(e) = saved {
-                    self.raise(format!("could not save settings: {e}"), now_ms);
-                }
-            }
         }
     }
 

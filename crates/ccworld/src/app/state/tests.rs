@@ -17,6 +17,7 @@ use crate::ui::compose::ComposeInput;
 mod debug_log;
 mod hidden;
 mod keeper;
+mod porthole;
 mod rename;
 mod tokens;
 mod walk;

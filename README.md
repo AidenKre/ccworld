@@ -54,7 +54,7 @@ cargo install --path crates/ccworld --locked --features dev
    listen_on unix:kitty
    ```
 
-   They take effect the next time you start kitty. ccworld never edits `kitty.conf` and never restarts kitty. It does talk to the running kitty over that socket: it asks for the window list to see which window has focus and, while its own window has no focus, whether its tab is hidden, and sends a focus command when you press Enter. Opening [the keeper](#the-keeper) focuses its tab, or starts a new one, first closing any leftover keeper window whose process has ended.
+   They take effect the next time you start kitty. ccworld never edits `kitty.conf` and never restarts kitty. It does talk to the running kitty over that socket: it asks for the window list to see which window has focus and, while its own window has no focus, whether its tab is hidden, and sends a focus command when you press Enter. While [the porthole](#the-porthole) is open it also reads the text of that one session's window. Opening [the keeper](#the-keeper) focuses its tab, or starts a new one, first closing any leftover keeper window whose process has ended.
 
 2. Run `ccworld setup`. It lists what it will change in Claude Code's `settings.json` and asks before it writes anything. `--yes` skips the question.
    - It adds a hook for 14 events (session start and end, prompts, permission requests, stops, subagents, compaction and tool use). Each runs `ccworld hook` as an async command with a 10 second timeout.
@@ -87,11 +87,18 @@ While another tab is in front of ccworld's, it draws nothing; sessions, notifica
 | `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done) |
 | `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper in a kitty tab, or focus the tab it is in |
 | `L` | Select the lighthouse; again to go back to the ship. A walk key while it is selected goes to the ship that way as seen from the lighthouse |
+| `p` | Open [the porthole](#the-porthole) on the selected session; `p`, `q` or `Esc` closes it |
 | `r` | Rename the selected session |
 | `s` | Open the settings screen |
 | `u` | Open the token usage table; `u` or `Esc` closes it |
 | `w` | Open the watch: what happened in the last hours; `w`, `q` or `Esc` closes it |
 | `q` or `Ctrl-C` | Quit |
+
+### The porthole
+
+`p` opens a box over the harbour with the selected session's terminal screen in it, colours and all, under the session's name and state, so you can see what it is asking without leaving ccworld. It is read a few times a second, only while the box is open and ccworld's own picture is in sight. A window larger than the box keeps its bottom rows, where the prompt and the permission dialogs are, is cut on the right, and the box says so. Nothing read from a window is stored or logged ([record 0195](docs/decisions/0195-the-porthole-reads-one-sessions-screen.md)).
+
+The porthole needs kitty's remote control, set up as above; without it the box says so.
 
 The settings screen has six rows: which limit the sea ice follows (auto, 5-hour or 7-day), the share of that limit at which the ice starts to form (0% to 95% in steps of 5, 75% by default; below it there is no ice, and from it to 100% the ice grows from none to full), whether notifications are sent, the clock, the snow, and the keeper's safety. The clock row writes every time of day as 24-hour (`13:05`, the default) or 12-hour (`1:05 PM`): the reset times in the top bar, on a ship's label and in the panel, in notifications, in the token usage hours and in the time the keeper's `usage.md` was written. It is the `clock` setting in the settings file, `"24h"` or `"12h"`; the days and dates around the times do not change. The snow row sets how much snow falls: off, light, normal (the default), heavy or extra heavy. It is the `snow` setting in the settings file, `"off"`, `"light"`, `"normal"`, `"heavy"` or `"extra"`, and takes effect on the next tick. Use `j` `k` to pick a row, `h` `l` to change it and `Esc` to close. Changes are saved to `~/.config/ccworld/settings.json`.
 
@@ -116,7 +123,7 @@ The events, by area (`--debug` writes info, warn and error; `CCWORLD_DEBUG=trace
 | Area and event | Level | Fields |
 |---|---|---|
 | `app` `resize` | info | `cols`, `rows` |
-| `keys` `key` | trace | `key` (a name such as `Tab`, `Enter`, `Esc`; a command letter as itself; any other character just `char`), `mode` (`fleet`, `rename`, `settings`, `usage` for the token table, `watch`, `small`). Characters typed into the rename editor are always `char`. |
+| `keys` `key` | trace | `key` (a name such as `Tab`, `Enter`, `Esc`; a command letter as itself; any other character just `char`), `mode` (`fleet`, `rename`, `settings`, `usage` for the token table, `watch`, `porthole`, `small`). Characters typed into the rename editor are always `char`. |
 | `keys` `paste` | trace | `mode`, `text` (only `<N chars>`) |
 | `app` `rename` | info | `id`, `action` (`set` or `clear`), `name` (only `<N chars>`), `saved` |
 | `sessions` `added`, `removed`, `state` | info | `id`, `state` or `from` and `to`, `reason` (a hook event name such as `Stop`, `found`, `restarted`, `session_end`, `process_gone`, `file_gone`, `session file`) |

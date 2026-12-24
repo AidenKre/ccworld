@@ -164,6 +164,7 @@ impl App {
         let (cols, rows) = term.size();
         let pictures = term.cell_pixels().is_some();
         self.composer.set_pictures(pictures);
+        self.composer.offer_porthole(term.reaches_screens());
         self.composer
             .select_lighthouse(self.selection.on_lighthouse());
         // The snow keeps the moment of the last frame when a key draws between ticks.
@@ -174,7 +175,7 @@ impl App {
         self.snow_ms = snow_ms;
         // R30: below the minimum window only the size message is shown, so no box over it.
         let room = fit(cols, rows) != Fit::TooSmall;
-        let covered = self.draw_boxes(view, &mut frame, room);
+        let covered = self.draw_boxes(view, &mut frame, room, now_ms);
         for area in covered.into_iter().flatten() {
             self.composer.cover(area);
         }
@@ -194,15 +195,16 @@ impl App {
         shown
     }
 
-    /// Draws the settings screen, the token table and the watch over `frame` when `room` is left for them,
+    /// Draws the settings screen, the token table, the watch and the porthole over `frame` when `room` is left for them,
     /// and returns the boxes drawn.
     pub(super) fn draw_boxes(
         &mut self,
         view: &FleetView,
         frame: &mut Frame,
         room: bool,
-    ) -> [Option<(u16, u16, u16, u16)>; 3] {
-        let mut boxes = [None; 3];
+        now_ms: u64,
+    ) -> [Option<(u16, u16, u16, u16)>; 4] {
+        let mut boxes = [None; 4];
         if let Some(screen) = self.settings.as_ref().filter(|_| room) {
             let hints = [no_five_hour_hint(view, screen.prefs())];
             let path = self.prefs_file.path().to_string_lossy();
@@ -217,6 +219,7 @@ impl App {
         if room {
             boxes[1] = self.draw_usage(frame);
             boxes[2] = self.draw_watch(frame, view);
+            boxes[3] = self.draw_porthole(frame, view, now_ms);
         }
         boxes
     }

@@ -1,0 +1,41 @@
+//! The adapter's side of the porthole: whether it has one, and the calls handed on to it.
+//!
+//! Must not know: the app's types, how a window is read.
+
+use super::Kitty;
+use crate::porthole::Porthole;
+
+/// The porthole, or none where remote calls are not set up: then every call does nothing.
+#[derive(Default)]
+pub(super) struct Slot(Option<Porthole>);
+
+impl Slot {
+    /// Whether another window can be reached at all.
+    pub(super) fn open(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// [`Porthole::read`].
+    pub(super) fn read(&mut self, pid: u32) {
+        if let Some(porthole) = self.0.as_mut() {
+            porthole.read(pid);
+        }
+    }
+
+    /// [`Porthole::close`].
+    pub(super) fn close(&mut self) {
+        if let Some(porthole) = self.0.as_mut() {
+            porthole.close();
+        }
+    }
+}
+
+impl Kitty {
+    /// This terminal able to show another window, through `porthole`, whose
+    /// answers must arrive on `Parts::incoming`.
+    #[must_use]
+    pub fn with_porthole(mut self, porthole: Porthole) -> Kitty {
+        self.porthole = Slot(Some(porthole));
+        self
+    }
+}

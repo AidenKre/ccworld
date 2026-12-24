@@ -1,7 +1,7 @@
 //! Everything terminal-specific: escape sequences, kitty protocols, raw mode, the
 //! remote-control socket, a process's `KITTY_*` environment and the words of terminal notices.
 //! The app sees only `Terminal`, `Frame`, `Cell`, `Rgb`, `Input`, `Key`, `Caps`,
-//! `Notification`, `OpenArgs`, `open()`, `find_program()`, `hide_from_children()` with
+//! `Notification`, `OpenArgs`, `ScreenText` for another session's window, `open()`, `find_program()`, `hide_from_children()` with
 //! `without_hidden()` for the processes it starts, `Sprite` and `Picture` for images over the cells,
 //! and for a tab of its own
 //! `open_or_focus()` and `focus_marked()` with `TabRequest`, `TabProgram`, `Outcome` and `Reason`.
@@ -16,6 +16,8 @@ pub mod kitty;
 pub mod locate;
 pub mod ls;
 pub mod notify;
+pub mod pane;
+pub mod porthole;
 pub mod rc;
 pub mod tab;
 #[cfg(any(test, feature = "testutil"))]
@@ -27,6 +29,7 @@ pub mod worker;
 pub use frame::{Cell, Frame, GlyphCode, MAX_SCALE, Rgb, Style, glyph_code};
 pub use graphics::{Picture, Sprite};
 pub use kitty::end_by_signal;
+pub use pane::{PaneCell, PaneColor, PaneStyle, ScreenText};
 pub use tab::{Outcome, Reason, TabProgram, TabRequest, focus_marked, open_or_focus};
 pub use tty::{find_program, hide_from_children, without_hidden};
 
@@ -79,6 +82,13 @@ pub enum Input {
     /// read and thrown away. Never empty, and never given for a paste whose end did not
     /// arrive.
     Paste(String),
+    /// The answer to `Terminal::request_screen`, one for each request.
+    Screen {
+        /// The session's pid.
+        pid: u32,
+        /// What its window shows, or plain words saying why that cannot be shown.
+        result: Result<ScreenText, &'static str>,
+    },
     /// The window now has this many cells.
     Resize {
         /// Width in cells.
@@ -229,6 +239,19 @@ pub trait Terminal {
     /// cannot tell may never answer, which is what the default does.
     fn request_visibility(&mut self) {}
 
+    /// Whether another session's window can be read and typed into at all. The default says
+    /// it cannot, and then the next two calls do nothing.
+    fn reaches_screens(&self) -> bool {
+        false
+    }
+
+    /// Asks what the window of `pid` shows. Returns at once; one `Input::Screen` for `pid`
+    /// answers from a later `poll_input`. The text is never kept by the terminal.
+    fn request_screen(&mut self, _pid: u32) {}
+
+    /// The screen is no longer shown: the window is forgotten.
+    fn close_screen(&mut self) {}
+
     /// `None` while switching windows works; otherwise plain words, fit to show as a notice,
     /// saying why it does not.
     fn remote_status(&self) -> Option<String>;
@@ -273,11 +296,15 @@ pub fn open(args: &OpenArgs) -> io::Result<Box<dyn Terminal>> {
             .send(kitty::Incoming::Bytes(b, std::time::Instant::now()))
             .is_ok()
     })?;
-    let worker = worker::Worker::spawn(worker::system_parts(args.env, args.own_uid, tx));
+    let remote = worker::system_parts(args.env, args.own_uid, tx);
+    let procs = Box::new(worker::system_processes(args.env));
+    let porthole = porthole::system_parts(args.env, &remote, procs);
+    let porthole = porthole::Porthole::new(porthole);
+    let worker = worker::Worker::spawn(remote);
     let parts = kitty::Parts::stdout(incoming, Box::new(stty()?))?;
     let term = kitty::Kitty::start(parts)?;
     term.install_panic_hook(stty()?);
-    Ok(Box::new(term.with_worker(worker)))
+    Ok(Box::new(term.with_worker(worker).with_porthole(porthole)))
 }
 
 #[cfg(test)]
