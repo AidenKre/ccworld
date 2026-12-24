@@ -76,7 +76,8 @@ pub struct Counters {
     frame_max: AtomicU64,
     /// Frames by bucket of their total time since the last take.
     frame_buckets: Vec<AtomicU64>,
-    /// Ticks since the last take that composed and presented nothing, the picture being hidden.
+    /// Ticks since the last take that composed and presented nothing, the picture being hidden
+    /// or the terminal not reading.
     hidden_ticks: AtomicU64,
     /// Ships on the map.
     ships: AtomicU64,
@@ -147,8 +148,8 @@ impl Counters {
         self.set_context(context);
     }
 
-    /// Records a tick that drew nothing because the picture was hidden: the workflow as it
-    /// stands, and one more hidden tick, but no frame.
+    /// Records a tick that drew nothing because the picture was hidden or the terminal was not
+    /// reading: the workflow as it stands, and one more hidden tick, but no frame.
     pub fn record_hidden(&self, context: Context) {
         self.hidden_ticks.fetch_add(1, Ordering::Relaxed);
         self.set_context(context);

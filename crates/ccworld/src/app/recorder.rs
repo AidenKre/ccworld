@@ -18,8 +18,8 @@ pub struct Tick<'a> {
     /// Whether the token worker is reading transcripts.
     pub token_worker_busy: bool,
     /// The microseconds of each phase of the frame and what was handed to the terminal for
-    /// it; `None`
-    /// while the picture is out of sight and so no frame was drawn. The frame is written to the terminal by a thread of its own, so the
+    /// it; `None` while the picture is out of sight or the terminal is not reading, and so no
+    /// frame was drawn. The frame is written to the terminal by a thread of its own, so the
     /// present phase is the diff and the hand-over, not the write (docs/decisions/0190).
     pub drawn: Option<([u64; 4], PresentStats)>,
 }

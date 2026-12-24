@@ -104,16 +104,19 @@ impl KeyFrames {
 impl App {
     /// Draws the last tick's moment again as the keys since have left it: no poll, no notice,
     /// and neither the animation clock nor the wall time on screen moves. Draws nothing before
-    /// the first tick or while the picture is out of sight.
+    /// the first tick, while the picture is out of sight or while the terminal is not reading.
     pub(super) fn redraw(&mut self, term: &mut dyn Terminal) -> io::Result<()> {
         let Some(at_ms) = self.anim_at_ms.filter(|_| !self.sight.paused()) else {
             return Ok(());
         };
+        if !self.reads(term, at_ms) {
+            return Ok(());
+        }
         let mut timer = trace::FrameTimer::start_for(self.profile.is_some());
         let view = self.fleet.view(at_ms);
         self.selection.ensure(&view);
         let shown = self.draw(&view, term, (at_ms, self.anim_ms), &mut timer);
-        self.count_frame(&view, term, &timer);
+        self.count_frame(&view, term, &timer, true);
         shown
     }
 

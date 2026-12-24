@@ -1,6 +1,7 @@
 //! Whether the picture is out of sight, learnt from focus reports and the terminal's answers:
 //! when to ask, when to stop drawing and when to draw again (docs/decisions/0099). Anything
-//! short of a plain "hidden" draws.
+//! short of a plain "hidden" draws. Also how long the terminal has not been reading, which
+//! stops drawing too (docs/decisions/0190).
 //!
 //! Must not know: how the terminal finds out, or what a frame is.
 
@@ -9,6 +10,9 @@ pub(crate) const CHECK_MS: u64 = 2_000;
 /// Longest a "hidden" answer holds without another. A switch queued ahead of a question takes
 /// up to 2 s, so a healthy answer can be a little over 4 s after the last one.
 pub(crate) const LAPSE_MS: u64 = 5_000;
+/// A terminal unread this long has left the picture old: what it missed is not sailed through.
+/// Under it, five ticks, the pause passes for a hitch and the ships carry on.
+pub(crate) const STALE_MS: u64 = 1_000;
 
 /// What is known about whether anybody can see the picture. It starts as seen, with focus.
 #[derive(Debug, Default)]
@@ -23,6 +27,8 @@ pub(crate) struct Sight {
     hidden_ms: Option<u64>,
     /// Drawing resumed after a pause and no frame has been drawn since.
     resumed: bool,
+    /// When the terminal was first found not reading; none while it reads.
+    unread_ms: Option<u64>,
 }
 
 impl Sight {
@@ -71,6 +77,18 @@ impl Sight {
             self.question.get_or_insert(false);
         }
         due
+    }
+
+    /// Takes note of whether the terminal is reading at `now_ms`, and says whether it reads
+    /// again after [`STALE_MS`] or more.
+    pub(crate) fn read(&mut self, reading: bool, now_ms: u64) -> bool {
+        if reading {
+            let since = self.unread_ms.take();
+            since.is_some_and(|at| now_ms.saturating_sub(at) >= STALE_MS)
+        } else {
+            self.unread_ms.get_or_insert(now_ms);
+            false
+        }
     }
 
     /// Whether to draw nothing.
@@ -174,6 +192,20 @@ mod tests {
         s.answer(false, T + 1);
         s.answer(true, T + 2);
         assert!(s.paused() && !s.redraw_due());
+    }
+
+    #[test]
+    fn only_a_terminal_unread_for_long_leaves_the_picture_stale() {
+        let mut s = Sight::default();
+        assert!(!s.read(true, T));
+        assert!(!s.read(false, T));
+        assert!(!s.read(false, T + 200), "still unread");
+        assert!(!s.read(true, T + STALE_MS - 1));
+        assert!(!s.read(false, T + STALE_MS));
+        assert!(!s.read(false, T + STALE_MS + 400));
+        // Counted from the first time it was found unread.
+        assert!(s.read(true, T + 2 * STALE_MS));
+        assert!(!s.read(true, T + 3 * STALE_MS), "told once");
     }
 
     #[test]

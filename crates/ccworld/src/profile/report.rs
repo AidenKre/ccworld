@@ -55,7 +55,8 @@ pub struct Report {
     /// Idle, then busy (at least one ship working).
     pub states: [Stats; 2],
     /// Drawn, then hidden: the time the picture was in sight, and the time ccworld's tab was
-    /// out of sight and nothing was composed or presented (decision 0099). Hidden time has
+    /// out of sight, or the terminal not reading, and nothing was composed or presented
+    /// (decisions 0099, 0190). Hidden time has
     /// CPU and memory but no frames.
     pub visibility: [Stats; 2],
     /// The drawn time that the drawn-only verdicts are judged on: samples that counted their
