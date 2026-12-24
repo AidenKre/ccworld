@@ -5,6 +5,7 @@
 //! Must not know: file formats, escape bytes.
 
 mod keeper;
+mod keys;
 mod logbook;
 #[cfg(test)]
 mod tests;
@@ -34,8 +35,8 @@ use crate::prefs::{Prefs, PrefsFile};
 use crate::tokens::worker::{Feed, Snapshot};
 use crate::ui::compose::{Composer, Fit, fit};
 use crate::ui::rename::{RenameOutcome, RenameState};
-use crate::ui::select::{Dir, Selection};
-use crate::ui::settings::{ScreenAction, SettingsScreen};
+use crate::ui::select::Selection;
+use crate::ui::settings::SettingsScreen;
 
 /// How long a flash message stays on screen, in milliseconds.
 pub const FLASH_MS: u64 = 5_000;
@@ -103,6 +104,9 @@ pub struct App {
     pub(crate) quit: bool,
     /// A short message and when it was raised; shown for [`FLASH_MS`].
     pub(crate) flash: Option<(String, u64)>,
+    /// Every session `n` or Enter has gone to, with since when it had then needed the person.
+    /// Waits that have ended are dropped when either key next reads it.
+    pub(crate) gone_to: BTreeMap<String, u64>,
     /// Window switches asked for and not yet answered: pid to session id.
     pub(crate) pending_switch: BTreeMap<u32, String>,
     /// Pids reported focused since the last tick took them.
@@ -173,17 +177,6 @@ pub struct App {
     pub(crate) logbook: Option<Logbook>,
 }
 
-/// The direction a map key moves the selection: vim keys and arrows.
-fn dir_of(key: Key) -> Option<Dir> {
-    match key {
-        Key::Char('h') | Key::Left => Some(Dir::Left),
-        Key::Char('j') | Key::Down => Some(Dir::Down),
-        Key::Char('k') | Key::Up => Some(Dir::Up),
-        Key::Char('l') | Key::Right => Some(Dir::Right),
-        _ => None,
-    }
-}
-
 impl App {
     /// A fresh app over `parts`: nothing selected, no editor open, no flash.
     pub fn new(parts: AppParts) -> App {
@@ -205,6 +198,7 @@ impl App {
             snow_ms: 0,
             quit: false,
             flash: None,
+            gone_to: BTreeMap::new(),
             pending_switch: BTreeMap::new(),
             focused: BTreeSet::new(),
             held: Vec::new(),
@@ -367,76 +361,6 @@ impl App {
     /// The pids reported focused since the last call, for the next tick's snapshot.
     pub fn take_focused(&mut self) -> BTreeSet<u32> {
         std::mem::take(&mut self.focused)
-    }
-
-    /// A key while no rename is open.
-    fn handle_key(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
-        if let Some(dir) = dir_of(key) {
-            let ships = self.composer.positions();
-            let (ghost, lamp) = (self.composer.unberthed(), self.composer.lighthouse());
-            self.selection.step_dir(dir, ships, ghost, lamp);
-            return;
-        }
-        let selected = self.selection.get().map(str::to_owned);
-        match key {
-            Key::Char('q') | Key::CtrlC => self.quit = true,
-            Key::Tab | Key::BackTab => {
-                let view = self.fleet.view(now_ms);
-                self.selection.step_queue(key == Key::Tab, &view);
-            }
-            Key::Char('L') => self.selection.toggle_lighthouse(),
-            Key::Enter if self.selection.on_lighthouse() => self.open_keeper(now_ms),
-            Key::Enter => {
-                if let Some(id) = selected
-                    && let Some(pid) = self.fleet.pid_of(&id)
-                {
-                    self.switch(id, pid, term);
-                }
-            }
-            Key::Char('s') => self.settings = Some(SettingsScreen::open(&self.prefs)),
-            Key::Char('u') => self.open_usage(now_ms),
-            Key::Char('w') => self.open_watch(now_ms),
-            Key::Char('r') => {
-                if let Some(id) = selected
-                    && let Some(name) = self.fleet.edit_name_of(&id)
-                {
-                    self.rename = Some(RenameState::new(&id, &name));
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// A key while the settings screen is open. A change is applied at once and saved. A save
-    /// that fails is reported; sea ice, notifications and the clock stay as chosen until the file
-    /// is next read, and the keeper's fields show what the file says.
-    fn handle_settings(&mut self, key: Key, now_ms: u64) {
-        let Some(screen) = self.settings.as_mut() else {
-            return;
-        };
-        match screen.key(key) {
-            ScreenAction::None => {}
-            ScreenAction::Close => self.settings = None,
-            ScreenAction::Changed(p) => {
-                let seen = self.prefs_file.prefs();
-                // Saving reads the file first, so afterwards, saved or not, the screen is
-                // rebuilt on what the file holds: a value left over from before would be
-                // written back by the next save as if the user had chosen it.
-                let saved = self.prefs_file.set(&p, self.uid);
-                let (read, was) = (self.prefs_file.prefs(), self.prefs.snow);
-                self.prefs = match &saved {
-                    Ok(()) => read,
-                    Err(_) => read.with_unsaved(&seen, &p),
-                };
-                screen.set_prefs(&self.prefs);
-                if self.prefs.snow != was {
-                    self.composer.set_snow(self.prefs.snow);
-                }
-                if let Err(e) = saved {
-                    self.raise(format!("could not save settings: {e}"), now_ms);
-                }
-            }
-        }
     }
 
     /// What a key did in the open rename editor. The name is saved to disk first and shown only

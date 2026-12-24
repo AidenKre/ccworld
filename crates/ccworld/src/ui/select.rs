@@ -99,10 +99,11 @@ impl Selection {
 
     /// Moves along the attention queue, wrapping; from outside it, enters at the head (forward)
     /// or the tail (back). A keeper that needs attention is in the queue as the lighthouse.
-    pub fn step_queue(&mut self, forward: bool, view: &FleetView) {
+    /// False, with nothing moved, when the queue is empty.
+    pub fn step_queue(&mut self, forward: bool, view: &FleetView) -> bool {
         let queue = stops(view);
         let Some(last) = queue.len().checked_sub(1) else {
-            return;
+            return false;
         };
         let at = queue.iter().position(|&stop| match stop {
             None => self.lamp,
@@ -119,6 +120,7 @@ impl Selection {
         } else {
             self.lamp = true;
         }
+        true
     }
 }
 

@@ -75,6 +75,14 @@ map cmd+shift+h remote_control !focus-window --match var:^ccworld$
 
 A `remote_control` command mapped in `kitty.conf` needs no `allow_remote_control`, with or without the `!`. The `!` only tells kitty to ignore the error when no window matches, so with ccworld not running the key does nothing. kitty matches a variable by regular expression, so the pattern is anchored: plain `var:ccworld` would also select the keeper's window, whose variable is `ccworld_keeper`. ccworld removes the variable when it exits, on a quit, a signal or a panic. A process that is killed outright or crashes hard cannot, and leaves the variable on its window, so the key then focuses that window until it is closed or the variable is cleared. Why a variable and not the title: [record 0091](docs/decisions/0091-the-ccworld-window-is-marked-by-a-user-variable.md).
 
+A second line makes one key take you, from any tab, straight to a session that needs you (which one: see `n` below), without stopping at ccworld:
+
+```
+map cmd+shift+n remote_control !send-text --match var:^ccworld$ n
+```
+
+kitty types an `n` into ccworld's window, and ccworld does what `n` does there. It acts as any key typed in that window does: with the rename editor open the `n` goes into the name (nothing is saved until `Enter`, and `Esc` drops it), with the settings screen, the token table or the watch open it does nothing, and so it does in a window too small for the picture. With no session waiting, ccworld says so in its own window, which you are not looking at, so where you are nothing happens. Keep the pattern anchored here too: without `^` and `$` the key would also type into the keeper. A ccworld that was killed outright leaves the variable behind, and then the key types an `n` into that window, so close it or clear the variable.
+
 ## Use
 
 Run `ccworld` in a kitty window that is large enough (see Requirements).
@@ -85,6 +93,7 @@ While another tab is in front of ccworld's, it draws nothing; sessions, notifica
 |---|---|
 | `h` `j` `k` `l` or the arrows | Move to the nearest ship drawn that way on the screen, preferring ships that lie more that way than sideways; a ship more than three times as far across as along does not count. With nothing that way the key comes round from the far edge, to the ship nearest in height or column. Each press goes only by where the ships are drawn, whatever was pressed before, so the opposite key does not always bring you back ([record 0095](docs/decisions/0095-the-walk-keys-go-to-the-nearest-ship-drawn-that-way.md)). The lighthouse is not on the walk: only `L` (Shift-l) selects it ([record 0086](docs/decisions/0086-shift-l-selects-the-lighthouse-and-o-is-left-free.md)) |
 | `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done) |
+| `n` | Go to a session that needs you and switch to its window at once: the selected one, if neither `n` nor `Enter` has taken you to it since it began to wait, else the next in the order `Tab` uses. So the first press goes to the one that has waited longest and each further press to the next |
 | `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper in a kitty tab, or focus the tab it is in |
 | `L` | Select the lighthouse; again to go back to the ship. A walk key while it is selected goes to the ship that way as seen from the lighthouse |
 | `r` | Rename the selected session |
