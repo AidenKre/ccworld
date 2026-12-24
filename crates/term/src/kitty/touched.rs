@@ -13,7 +13,7 @@ use crate::{Frame, PresentStats, Terminal};
 /// last in `cells` alone; shows it whole where that cannot be taken on trust.
 pub(super) fn present(kitty: &mut Kitty, frame: &Frame, cells: &[(u16, u16)]) -> io::Result<()> {
     // A skipped frame left changes that `cells` do not name; `present` also tells a failure.
-    let whole = kitty.behind || !kitty.out.idle() || kitty.out.has_failed();
+    let whole = kitty.behind || !kitty.idle() || kitty.out.has_failed();
     if whole || kitty.dirty.load(Ordering::SeqCst) {
         return kitty.present(frame);
     }
@@ -34,7 +34,7 @@ pub(super) fn present(kitty: &mut Kitty, frame: &Frame, cells: &[(u16, u16)]) ->
     if kitty.buf.is_empty() {
         return Ok(());
     }
-    let written = kitty.out.post(&mut kitty.buf);
+    let written = kitty.out.hand(&mut kitty.buf, false);
     match (&written, &mut kitty.prev) {
         (Ok(()), Some(prev)) => {
             // The copy now matches this frame; it stays settled with the frame it was settled

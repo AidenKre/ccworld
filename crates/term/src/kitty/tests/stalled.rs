@@ -15,28 +15,28 @@ use crate::notify::notification_bytes;
 use crate::{Caps, Frame, Input, Key, Notification, Terminal};
 
 /// Longer than any step here takes, and far shorter than a hang.
-const LIMIT: Duration = Duration::from_secs(10);
+pub(super) const LIMIT: Duration = Duration::from_secs(10);
 const CAPS: Caps = Caps { text_scale: true };
 
 /// An `Out` whose writes wait while the gate is shut.
 #[derive(Clone, Default)]
-struct Gated {
-    out: Out,
+pub(super) struct Gated {
+    pub(super) out: Out,
     shut: Arc<(Mutex<bool>, Condvar)>,
 }
 
 impl Gated {
-    fn shut(&self) {
+    pub(super) fn shut(&self) {
         *self.shut.0.lock().unwrap() = true;
     }
 
-    fn open(&self) {
+    pub(super) fn open(&self) {
         *self.shut.0.lock().unwrap() = false;
         self.shut.1.notify_all();
     }
 
     /// The bytes taken once there are `len` of them, which a write under way adds to.
-    fn bytes_of(&self, len: usize) -> Vec<u8> {
+    pub(super) fn bytes_of(&self, len: usize) -> Vec<u8> {
         let end = Instant::now() + LIMIT;
         while self.out.len() < len && Instant::now() < end {
             thread::sleep(Duration::from_millis(2));
@@ -61,7 +61,7 @@ impl Write for Gated {
 }
 
 /// A started `Kitty` writing through an open gate, with its start-up output cleared.
-fn started_gated() -> (Kitty, Gated, Stty, Sender<Incoming>) {
+pub(super) fn started_gated() -> (Kitty, Gated, Stty, Sender<Incoming>) {
     let (stty, gate) = (Stty::new(), Gated::default());
     let (tx, incoming) = mpsc::channel();
     let (plain, _unused): (Parts, _) = parts(&gate.out, &stty);
@@ -83,7 +83,10 @@ fn hurry(kitty: &mut Kitty) {
 }
 
 /// Runs `step` on another thread and fails, after opening `gate`, if it does not come back.
-fn returns<T: Send + 'static>(gate: &Gated, step: impl FnOnce() -> T + Send + 'static) -> T {
+pub(super) fn returns<T: Send + 'static>(
+    gate: &Gated,
+    step: impl FnOnce() -> T + Send + 'static,
+) -> T {
     let (done, wait) = mpsc::channel();
     thread::spawn(move || done.send(step()));
     let came = wait.recv_timeout(LIMIT);
@@ -94,7 +97,7 @@ fn returns<T: Send + 'static>(gate: &Gated, step: impl FnOnce() -> T + Send + 's
 }
 
 /// The bytes that show `frames` one after another on a blank screen.
-fn shows(frames: &[&Frame]) -> Vec<u8> {
+pub(super) fn shows(frames: &[&Frame]) -> Vec<u8> {
     let mut want = Vec::new();
     let mut prev = None;
     for &frame in frames {
@@ -104,7 +107,7 @@ fn shows(frames: &[&Frame]) -> Vec<u8> {
     want
 }
 
-fn note() -> Notification {
+pub(super) fn note() -> Notification {
     Notification {
         id: "n1".to_string(),
         title: "title".to_string(),
@@ -112,12 +115,21 @@ fn note() -> Notification {
     }
 }
 
-fn frames() -> [Frame; 3] {
+pub(super) fn frames() -> [Frame; 3] {
     ['a', 'b', 'c'].map(|ch| Frame::new(4, 2, glyph(ch)))
 }
 
+/// Waits for the write under way to end.
+pub(super) fn until_written(kitty: &mut Kitty) {
+    let end = Instant::now() + LIMIT;
+    while !kitty.ready() && Instant::now() < end {
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert!(kitty.ready(), "the write did not end");
+}
+
 /// Presents `frame` once the write under way has ended.
-fn present_when_read(kitty: &mut Kitty, frame: &Frame) {
+pub(super) fn present_when_read(kitty: &mut Kitty, frame: &Frame) {
     let end = Instant::now() + LIMIT;
     while !kitty.keeping_up() && Instant::now() < end {
         thread::sleep(Duration::from_millis(2));

@@ -13,7 +13,9 @@ use super::line::Line;
 /// Percent of one core is kept times 100, so 1.25% is 125.
 pub const PCT_SCALE: u64 = 10_000;
 
-/// The names of each phase's mean in a line, in the order the phases are timed.
+/// The names of each phase's mean in a line, in the order the phases are timed. `present` ends
+/// when the frame is handed to the thread that writes it, so no phase, and no frame time,
+/// includes the write to the terminal (docs/decisions/0190).
 pub const MEAN: [&str; PHASES] = [
     "poll_mean_us",
     "notify_mean_us",

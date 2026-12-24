@@ -230,6 +230,13 @@ impl Kitty {
         }));
     }
 
+    /// Has each frame's write end before `present` returns, for a test that reads what was
+    /// written; a write that takes longer than 10 s is left under way.
+    #[cfg(any(test, feature = "testutil"))]
+    pub(crate) fn wait_for_writes(&mut self) {
+        self.out.wait_for_frames(Duration::from_secs(10));
+    }
+
     /// The settings saved at start, for restoring the terminal from a panic hook.
     pub fn saved_mode(&self) -> Option<&str> {
         self.saved.as_deref()
@@ -249,11 +256,22 @@ impl Kitty {
         cols
     }
 
+    /// Whether no write is under way, taking back the buffer of one that has ended.
+    fn idle(&mut self) -> bool {
+        let idle = self.out.idle();
+        let back = self.out.take_back();
+        if back.capacity() > self.buf.capacity() {
+            self.buf = back;
+            room::give_back(&mut self.buf, false);
+        }
+        idle
+    }
+
     /// Whether a frame can go out now: false while the terminal is still taking an earlier
     /// write, and then the frame is left out. Fails with why an earlier write failed, after
     /// which the screen is unknown.
     fn free(&mut self) -> io::Result<bool> {
-        if !self.out.idle() {
+        if !self.idle() {
             self.behind = true;
             self.last = PresentStats::default();
             return Ok(false);
@@ -378,7 +396,9 @@ impl Terminal for Kitty {
         if self.buf.is_empty() {
             return Ok(());
         }
-        let written = self.out.post(&mut self.buf);
+        let full = room::is_full(self.prev.as_ref(), frame);
+        let written = self.out.hand(&mut self.buf, full);
+        // For a write that has ended already; one under way brings its buffer back later.
         room::trim(&mut self.buf, self.prev.as_ref(), frame);
         match (&written, &mut self.prev) {
             // A failed write leaves the screen unknown, so the next frame repaints it all.
@@ -409,7 +429,12 @@ impl Terminal for Kitty {
     }
 
     fn keeping_up(&mut self) -> bool {
-        self.out.idle()
+        self.idle();
+        self.out.reading()
+    }
+
+    fn ready(&mut self) -> bool {
+        self.idle()
     }
 
     fn focus_session(&mut self, pid: u32) {

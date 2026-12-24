@@ -73,7 +73,7 @@ impl App {
 
     /// Draws the snow of the last tick's frame at `now_ms`, changing only the cells the flakes
     /// touched, and presents them. Draws nothing before the first tick, while the picture is
-    /// out of sight or while a box is open. Where the composer cannot (the window changed
+    /// out of sight, while the terminal is not reading or while a box is open. Where the composer cannot (the window changed
     /// size, a ring of light is out) the whole frame is drawn again with the snow at its new
     /// moment.
     pub(super) fn snow_frame(&mut self, term: &mut dyn Terminal, now_ms: u64) -> io::Result<()> {
@@ -83,6 +83,9 @@ impl App {
         else {
             return Ok(());
         };
+        if !self.reads(term, at_ms) {
+            return Ok(());
+        }
         // Derived, not taken from `animation_ms`, which would move the tick's own moment.
         let t_ms = (self.anim_ms + now_ms.saturating_sub(at_ms)).max(self.snow_ms);
         let mut timer =
@@ -106,7 +109,7 @@ impl App {
         self.shown = Some(frame);
         if self.profile.is_some() || self.marks.is_some() {
             let view = self.fleet.view(at_ms);
-            self.end_tick(&view, term, &timer);
+            self.end_tick(&view, term, &timer, true);
         }
         shown
     }
