@@ -105,6 +105,7 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         Command::Help => usage(ctx),
         Command::Run { .. } if !(ctx.stdin_tty && ctx.stdout_tty) => usage(ctx),
         Command::Run { debug, profile } => run_fleet(ctx, debug, profile),
+        Command::Demo => demo_cmd::demo(ctx),
         Command::DebugPath => debug_cmd::path(ctx),
         Command::DebugTail { lines } => debug_cmd::tail(ctx, lines),
         Command::Hook => hook(ctx, &run_hook),
@@ -473,6 +474,7 @@ fn setup(ctx: &mut Ctx, args: SetupArgs) -> u8 {
 #[cfg(any(test, feature = "dev"))]
 mod bench_cmd;
 mod debug_cmd;
+mod demo_cmd;
 #[cfg(any(test, feature = "dev"))]
 mod dev_switches;
 mod fleet_app;
