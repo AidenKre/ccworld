@@ -211,7 +211,12 @@ fn apply_assistant(
         return None;
     }
     if let Some(model) = model {
-        f.model = Some(clean(model));
+        let model = clean(model);
+        // A compaction size measured on another model says nothing about this one's window.
+        if f.model.as_ref().is_some_and(|old| *old != model) {
+            f.auto_compact_pre_tokens = None;
+        }
+        f.model = Some(model);
     }
     let id = msg.get("id").and_then(Value::as_str).map(str::to_owned);
     if id.is_some() && id == *last_id {

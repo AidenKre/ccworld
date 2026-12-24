@@ -378,3 +378,24 @@ fn api_errors_and_the_plan_limit() {
     let untimed = error_line(4, r#","error":"server_error""#).replace(&iso(4), "later");
     assert_eq!(run(&[untimed], ms(9)).api_error, None);
 }
+
+#[test]
+fn a_change_of_main_model_forgets_the_last_auto_compaction() {
+    let pre = |lines: &[String]| run(lines, ms(9)).auto_compact_pre_tokens;
+    let first = [
+        reply("m1", &usage(5, 5, 5, 1), 1),
+        compact("auto", 160_000, 20_000, 2),
+    ];
+    let then = |line| [first[0].clone(), first[1].clone(), line];
+    let other = |side, model| asst(side, "m2", model, &usage(1, 2, 3, 4), 3, "");
+    assert_eq!(pre(&then(other(false, "claude-test-2"))), None);
+    assert_eq!(pre(&then(other(true, "claude-test-2"))), Some(160_000));
+    assert_eq!(pre(&then(other(false, "<synthetic>"))), Some(160_000));
+    assert_eq!(
+        pre(&then(reply("m2", &usage(1, 2, 3, 4), 3))),
+        Some(160_000)
+    );
+    // The model is not known yet when the replay starts at the boundary.
+    let late = [first[1].clone(), reply("m2", &usage(1, 2, 3, 4), 3)];
+    assert_eq!(pre(&late), Some(160_000));
+}
