@@ -456,3 +456,31 @@ fn a_resize_puts_working_ships_in_their_spread_slots_at_once_without_sailing() {
     assert_eq!(harbour.motion.underway(), 0);
     assert_eq!(back, small);
 }
+
+#[test]
+fn a_selected_hidden_ship_is_placed_at_once_for_the_one_that_stands_down_and_back() {
+    let ships: Vec<Session> = (0..3)
+        .map(|i| session(&format!("w{i}"), Activity::Working))
+        .collect();
+    let mut shown = view(ships);
+    shown.hidden.insert("w1".to_owned());
+    let mut harbour = Harbour::default();
+    ship_draws(&shown, &mut harbour, 0);
+    ship_draws(&shown, &mut harbour, SETTLED);
+    let seated = |harbour: &mut Harbour, t_ms| {
+        let found = ship_draws(&shown, harbour, t_ms);
+        assert_eq!(found.ghosts.len(), 0, "nobody sails off");
+        assert_eq!(harbour.motion.underway(), 0, "nobody sails in");
+        assert!(found.placed.iter().all(|p| (p.draw.x, p.draw.y) == p.berth));
+        found.placed.iter().map(|p| p.ship_idx).collect::<Vec<_>>()
+    };
+    assert_eq!(seated(&mut harbour, SETTLED + 200), [0, 2]);
+    harbour.select(Some("w1"));
+    // Both others work and neither has a turn's start, so the first of the zone stands down.
+    assert_eq!(seated(&mut harbour, SETTLED + 400), [1, 2]);
+    assert_eq!(seated(&mut harbour, SETTLED + 600), [1, 2]);
+    harbour.select(Some("w2"));
+    assert_eq!(seated(&mut harbour, SETTLED + 800), [0, 2]);
+    harbour.select(None);
+    assert_eq!(seated(&mut harbour, SETTLED + 1_000), [0, 2]);
+}

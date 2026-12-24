@@ -133,7 +133,7 @@ impl App {
         self.forget_ended_waits(&view);
         let here = self.selected_wait(&view);
         let fresh = here.is_some_and(|(id, _)| !self.gone_to.contains_key(&id));
-        if fresh || self.selection.step_queue(true, &view) {
+        if fresh || self.selection.step_waiting(&view) {
             self.enter(term, now_ms);
         } else {
             self.raise("no session needs you".to_owned(), now_ms);
