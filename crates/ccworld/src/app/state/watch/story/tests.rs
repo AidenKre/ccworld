@@ -253,3 +253,22 @@ fn no_line_is_no_logbook_and_a_logbook_younger_than_the_span_says_from_when() {
     let early = story_over(12, &[entry(ago(6, 0), Kind::Blocked, A)], &[(0, ago(2, 0))]);
     assert_eq!(rows(&early)[0].1, 2 * H);
 }
+
+#[test]
+fn a_session_resumed_after_leaving_says_again_what_it_said_before() {
+    let finished = entry(ago(5, 0), Kind::Finished, A);
+    let left = |h| entry(ago(h, 0), Kind::Left, A);
+    let arrived = |h| entry(ago(h, 0), Kind::Arrived, A);
+    let back = [(A, 0, What::Finished, ago(5, 0))];
+    let told = story(&[finished.clone(), left(4), arrived(3)]);
+    assert_eq!(rows(&told), back);
+    let told = story(&[finished.clone(), left(4), arrived(3), left(2), arrived(1)]);
+    assert_eq!(rows(&told), back);
+    let told = story(&[finished.clone(), left(4), left(3), arrived(2)]);
+    assert_eq!(rows(&told), back);
+    let told = story(&[finished, left(4), arrived(3), left(2)]);
+    assert_eq!(rows(&told), [(A, 0, What::Left, ago(2, 0))]);
+    // Nothing before it left: there is nothing to bring back, and no row.
+    let told = story(&[left(4), arrived(3)]);
+    assert!(told.rows.is_empty(), "{:?}", told.rows);
+}

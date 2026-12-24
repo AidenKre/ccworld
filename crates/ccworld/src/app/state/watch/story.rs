@@ -45,6 +45,8 @@ struct Track {
     limited: bool,
     /// The latest event so far: its time, its rank among events of that time, and what.
     latest: Option<(u64, u8, What)>,
+    /// What `latest` was before the session left, for when it is resumed.
+    before_left: Option<(u64, u8, What)>,
 }
 
 impl Track {
@@ -74,6 +76,10 @@ impl Track {
         }
     }
 
+    fn has_left(&self) -> bool {
+        matches!(self.latest, Some((_, _, What::Left)))
+    }
+
     /// Takes in the state that followed, which began at `at_ms`.
     fn step(&mut self, kind: Kind, at_ms: u64, window: &Window) {
         if kind == Kind::Blocked {
@@ -85,7 +91,16 @@ impl Track {
             Kind::Finished => (What::Finished, &mut self.finished),
             Kind::Failed => (What::Failed, &mut self.failed),
             Kind::Limited => (What::Limited, &mut self.limited),
-            Kind::Left => return self.event(What::Left, at_ms, window),
+            Kind::Left => {
+                if !self.has_left() {
+                    self.before_left = self.latest;
+                }
+                return self.event(What::Left, at_ms, window);
+            }
+            Kind::Arrived if self.has_left() => {
+                self.latest = self.before_left;
+                return;
+            }
             _ => return,
         };
         *flag |= window.holds(at_ms);
