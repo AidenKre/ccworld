@@ -83,9 +83,10 @@ pub fn ship_look(s: &Session) -> ShipLook {
             seen: false,
             ..
         } => (Sails::Furled, None, Some(LANTERN_DONE)),
-        Activity::Anchored { .. } | Activity::Limited { .. } | Activity::Background { .. } => {
-            (Sails::Furled, None, None)
-        }
+        Activity::Anchored { .. }
+        | Activity::CutOff { .. }
+        | Activity::Limited { .. }
+        | Activity::Background { .. } => (Sails::Furled, None, None),
         Activity::Error { .. } => (Sails::Half, Some(FLAG_ERROR), None),
     };
     let percent = s.context.as_ref().and_then(Context::percent);

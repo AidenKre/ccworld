@@ -35,7 +35,7 @@ impl Recorder for Counters {
 
 /// The workflow as `view` and the window show it. A ship is waiting when its activity is
 /// `Blocked`, whatever it waits for, or `Done`, a turn the person has not looked at; `Anchored`
-/// (seen), `Limited` and `Error` are not.
+/// (seen), `Limited` and `Error` are not; `CutOff` waits on the person as `Done` does.
 fn context(view: &FleetView, (cols, rows): (u16, u16)) -> Context {
     let count = |wanted: fn(&Activity) -> bool| {
         view.ships.iter().filter(|s| wanted(&s.activity)).count() as u64
@@ -66,6 +66,7 @@ fn context(view: &FleetView, (cols, rows): (u16, u16)) -> Context {
                         seen: false,
                         ..
                     }
+                    | Activity::CutOff { .. }
             )
         }),
     }

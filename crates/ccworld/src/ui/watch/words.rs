@@ -126,6 +126,7 @@ pub(super) fn now_word(activity: Option<&Activity>) -> (&'static str, Tone) {
                 ..
             },
         ) => ("done", Tone::Good),
+        Some(Activity::CutOff { .. }) => ("cut off", Tone::Alert),
         Some(Activity::Background { agents: 0, .. } | Activity::Anchored { .. }) => {
             ("idle", Tone::Quiet)
         }
@@ -142,6 +143,7 @@ pub(super) fn latest(what: What, at_ms: u64, now_ms: u64, local: LocalTime) -> (
         What::Waited => ("waited until", Tone::Text),
         What::Failed => ("failed", Tone::Danger),
         What::Limited => ("hit the limit", Tone::Text),
+        What::CutOff => ("cut off at", Tone::Alert),
         What::Finished => ("finished", Tone::Text),
         What::Left => ("left", Tone::Quiet),
     };

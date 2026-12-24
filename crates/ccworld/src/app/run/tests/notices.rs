@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod cut_off;
+
 #[test]
 fn only_the_first_failed_notification_raises_a_flash() {
     let r = rig("run-nonote");

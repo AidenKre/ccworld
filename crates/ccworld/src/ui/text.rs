@@ -167,6 +167,8 @@ pub fn ship_label(s: &Session, now_ms: u64) -> Vec<Seg> {
             seen,
             ..
         } => ended::figure(*since_ms, *agents, *seen, now_ms),
+        // No age: at the anchorage a label wider than "cut off" is cut into by its neighbour.
+        Activity::CutOff { .. } => Some((" cut off".to_string(), Tone::Alert)),
         Activity::Error { .. } => Some((" error".to_string(), Tone::Danger)),
         Activity::Limited { .. } => Some((" limit".to_string(), Tone::Quiet)),
     });
@@ -344,6 +346,13 @@ fn line_one(s: &Session, view: &FleetView, now_ms: u64, local: LocalTime) -> Vec
             tasks,
             seen,
         } => ended::line(&age(*since_ms), *agents, *tasks, *seen),
+        Activity::CutOff { since_ms } => (
+            format!(
+                "cut off by the plan limit, which lifted {} ago",
+                age(*since_ms)
+            ),
+            Tone::Alert,
+        ),
         Activity::Anchored { since_ms } => (format!("idle {}", age(*since_ms)), Tone::Quiet),
         Activity::Error { message, .. } => (
             error_text(message).map_or_else(|| "error".to_string(), |m| format!("error: {m}")),

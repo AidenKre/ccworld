@@ -28,6 +28,7 @@ pub(super) fn stops(view: &FleetView) -> Vec<Option<usize>> {
                 seen: false,
                 ..
             } => Some((2, since_ms, at)),
+            Activity::CutOff { since_ms } => Some((3, since_ms, at)),
             _ => None,
         })
         .collect();

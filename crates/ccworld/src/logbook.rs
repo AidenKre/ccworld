@@ -95,6 +95,7 @@ fn kind_of(activity: &Activity) -> Kind {
         Activity::Background { agents: 0, .. } | Activity::Anchored { .. } => Kind::Idle,
         Activity::Working | Activity::Background { .. } => Kind::Working,
         Activity::Limited { .. } => Kind::Limited,
+        Activity::CutOff { .. } => Kind::CutOff,
         Activity::Error { .. } => Kind::Failed,
     }
 }

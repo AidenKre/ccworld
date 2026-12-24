@@ -137,6 +137,7 @@ fn state_of(session: &Session, file: &SessionFile) -> State {
         Activity::Anchored { .. } if silent => State::Unknown,
         Activity::Done { .. }
         | Activity::Anchored { .. }
+        | Activity::CutOff { .. }
         | Activity::Limited { .. }
         | Activity::Background { .. } => State::Idle,
     }

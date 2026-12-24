@@ -3,6 +3,8 @@
 //!
 //! Must not know: files, pixels, the terminal, the UI.
 
+mod answers;
+mod cut_off;
 mod ended;
 mod fallback;
 mod hooks;
@@ -27,8 +29,9 @@ mod tests_parallel;
 #[cfg(test)]
 mod tests_sign;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
+use self::answers::Answers;
 use self::ended::Ended;
 
 use crate::claude::sessions::{SessionFile, SessionStatus};
@@ -97,54 +100,12 @@ impl Block {
     }
 }
 
-/// Results remembered per agent; a turn's end forgets them all anyway.
-const REMEMBERED_RESULTS: usize = 64;
 /// How long a stopped subagent's end is kept, in event time. Hook lines land within a poll or
 /// two of each other, so a minute is far beyond any late line.
 const ENDED_KEPT_MS: u64 = 60_000;
 /// Most agents whose answers are kept. A background task keeps every turn open, so without a
 /// cap a day of subagents would pile up.
 const MAX_ANSWERED: usize = 256;
-
-/// What one agent has already had answered, to refuse a prompt line that lands after the
-/// result of its own call. Hooks are separate processes, so a line can arrive a poll late.
-#[derive(Clone, Debug, Default)]
-struct Answers {
-    /// The agent's turn ended here: any older prompt of it is over.
-    ended_ms: Option<u64>,
-    /// Calls that have a result, with the result's time, oldest first.
-    results: VecDeque<(Call, u64)>,
-}
-
-impl Answers {
-    /// Only the same call's result counts, so a parallel sibling's result never hides a
-    /// prompt. A line without a tool (a notice) names no call, so any result covers it.
-    fn covers(&self, ev: &EventLine) -> bool {
-        if self.ended_ms.is_some_and(|t| ev.ts_ms < t) {
-            return true;
-        }
-        let call = Call::of(ev);
-        self.results.iter().any(|(c, t)| {
-            let by_id = c.id.is_some() && call.id.is_some();
-            (call.tool.is_none() || c.same(&call)) && (by_id || *t >= ev.ts_ms)
-        })
-    }
-
-    fn add_result(&mut self, ev: &EventLine) {
-        self.add_call(Call::of(ev), ev.ts_ms);
-    }
-
-    fn add_call(&mut self, call: Call, ts_ms: u64) {
-        if self.results.len() == REMEMBERED_RESULTS {
-            self.results.pop_front();
-        }
-        self.results.push_back((call, ts_ms));
-    }
-
-    fn end(&mut self, ts_ms: u64) {
-        self.ended_ms = Some(self.ended_ms.map_or(ts_ms, |t| t.max(ts_ms)));
-    }
-}
 
 /// One session's state, advanced by `step` and by the person looking at it.
 #[derive(Clone, Debug)]
@@ -176,6 +137,8 @@ pub struct Tracker {
     /// them, and of the transcript lines.
     sign_ms: Option<u64>,
     plan_limit: Option<PlanLimit>,
+    /// When the limit that stopped this session lifted, until it moves on or is looked at.
+    lifted_ms: Option<u64>,
     pending_rate_limit: Option<u64>,
     /// The pending rate limit came from a `StopFailure` hook, which (unlike a transcript
     /// error) ends the turn and so clears open prompts when its minute passes.
@@ -217,6 +180,7 @@ impl Tracker {
             last_event_ms: None,
             sign_ms: None,
             plan_limit: None,
+            lifted_ms: None,
             pending_rate_limit: None,
             rate_limit_hooked: false,
             status_seen_ms: None,
@@ -240,6 +204,7 @@ impl Tracker {
             hooks::apply(self, s.file, ev, &mut out);
         }
         fallback::apply(self, s, &mut out);
+        cut_off::apply(self, s, &mut out);
         if let Some(since_ms) = blocked_ms
             && self.activity == Activity::Working
         {
@@ -266,10 +231,15 @@ impl Tracker {
         &self.activity
     }
 
-    /// The person looked at the session: `Done` becomes `Anchored` from `now_ms`, and a
-    /// `Background` with no agent left is seen; any other state is left alone.
+    /// The person looked at the session: `Done` and `CutOff` become `Anchored` from `now_ms`, a
+    /// `Background` with no agent left is seen, and a session whose limit has just lifted is
+    /// not marked `CutOff` any more; any other state is left alone.
     pub fn visit(&mut self, now_ms: u64) {
-        if matches!(self.activity, Activity::Done { .. }) {
+        self.lifted_ms = None;
+        if matches!(
+            self.activity,
+            Activity::Done { .. } | Activity::CutOff { .. }
+        ) {
             self.activity = Activity::Anchored { since_ms: now_ms };
         }
         self.see_ended();
@@ -448,6 +418,7 @@ impl Tracker {
             });
         }
         self.activity = next;
+        self.lifted_ms = None;
         true
     }
 

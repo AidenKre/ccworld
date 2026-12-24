@@ -272,3 +272,14 @@ fn a_session_resumed_after_leaving_says_again_what_it_said_before() {
     let told = story(&[left(4), arrived(3)]);
     assert!(told.rows.is_empty(), "{:?}", told.rows);
 }
+
+#[test]
+fn a_session_cut_off_after_the_limit_is_told_as_that_and_counted_once() {
+    let told = story(&[
+        entry(ago(6, 0), Kind::Limited, A),
+        entry(ago(1, 0), Kind::Idle, A),
+        entry(ago(1, 0), Kind::CutOff, A),
+    ]);
+    assert_eq!(rows(&told), [(A, 0, What::CutOff, ago(1, 0))]);
+    assert_eq!(told.totals.limited, 1);
+}

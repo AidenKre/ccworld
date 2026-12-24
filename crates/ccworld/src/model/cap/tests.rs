@@ -187,6 +187,17 @@ fn a_working_ship_with_no_turn_start_goes_before_one_with_a_start() {
 }
 
 #[test]
+fn a_cut_off_ship_is_drawn_before_an_idle_one_and_after_a_done_one() {
+    let cut_off = |id: &str, since_ms| ship(id, Activity::CutOff { since_ms });
+    let mut ships = numbered("w", 11, working);
+    ships.extend([anchored("idle", 500), cut_off("cut", 1)]);
+    assert_eq!(hidden_ids(&ships), set(&["idle"]));
+    let mut ships = numbered("w", 11, working);
+    ships.extend([done("done", 500), cut_off("cut", 1)]);
+    assert_eq!(hidden_ids(&ships), set(&["cut"]));
+}
+
+#[test]
 fn an_ended_turn_ranks_as_working_done_or_resting() {
     let rank = |agents, seen| {
         keep_rank(&Activity::Background {
