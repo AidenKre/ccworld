@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use ccworld_term::PresentStats;
 
 use super::hist::{BUCKETS, bucket};
+use super::writes::{WriteCounters, WriteTimes};
 
 /// Timed parts of a tick.
 pub const PHASES: usize = 4;
@@ -58,6 +59,8 @@ pub struct Interval {
     pub token_table: bool,
     /// Whether the token worker is busy.
     pub token_worker_busy: bool,
+    /// The writes to the terminal, in no frame's time.
+    pub writes: WriteTimes,
 }
 
 /// The shared counters. The frame loop writes, the sampler takes.
@@ -97,6 +100,8 @@ pub struct Counters {
     token_table: AtomicBool,
     /// The token worker is busy.
     token_worker_busy: AtomicBool,
+    /// The writes to the terminal.
+    writes: WriteCounters,
 }
 
 impl Default for Counters {
@@ -126,7 +131,13 @@ impl Counters {
             waiting: AtomicU64::new(0),
             token_table: AtomicBool::new(false),
             token_worker_busy: AtomicBool::new(false),
+            writes: WriteCounters::new(),
         }
+    }
+
+    /// Records one write to the terminal of `us` microseconds. Called on the writer thread.
+    pub fn record_write(&self, us: u64) {
+        self.writes.record(us);
     }
 
     /// Records one frame: the microseconds each phase took, what was handed to the terminal,
@@ -206,6 +217,7 @@ impl Counters {
             },
             token_table: self.token_table.load(relaxed),
             token_worker_busy: self.token_worker_busy.load(relaxed),
+            writes: self.writes.take(),
         }
     }
 
@@ -216,6 +228,7 @@ impl Counters {
             + self.frame_buckets.len() * std::mem::size_of::<AtomicU64>()
             + std::mem::size_of::<Interval>()
             + self.frame_buckets.len() * std::mem::size_of::<(usize, u64)>()
+            + self.writes.heap_bytes()
     }
 }
 
@@ -308,8 +321,8 @@ mod tests {
     fn the_counters_report_their_size() {
         // The counters, their buckets, and the interval a take builds with a pair for each.
         let c = Counters::new();
-        let own = std::mem::size_of::<Counters>() + BUCKETS * 8;
-        let interval = std::mem::size_of::<Interval>() + BUCKETS * 16;
+        let own = std::mem::size_of::<Counters>() + 2 * BUCKETS * 8;
+        let interval = std::mem::size_of::<Interval>() + 2 * BUCKETS * 16;
         assert_eq!(c.bytes(), own + interval);
     }
 }

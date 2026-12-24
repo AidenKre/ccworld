@@ -9,6 +9,7 @@
 use super::counters::{Interval, PHASES};
 use super::hist::Hist;
 use super::line::Line;
+use super::writes::WriteStats;
 
 /// Percent of one core is kept times 100, so 1.25% is 125.
 pub const PCT_SCALE: u64 = 10_000;
@@ -150,6 +151,8 @@ pub struct Stats {
     first: Option<Mark>,
     /// The latest reading.
     last: Option<Mark>,
+    /// The writes to the terminal.
+    writes: WriteStats,
 }
 
 impl Stats {
@@ -170,6 +173,7 @@ impl Stats {
             rss_peak: 0,
             first: None,
             last: None,
+            writes: WriteStats::new(),
         }
     }
 
@@ -187,6 +191,7 @@ impl Stats {
         for (bucket, n) in &iv.frame_buckets {
             self.frame_hist.add_many(*bucket, *n, iv.frame_max);
         }
+        self.writes.add(&iv.writes);
     }
 
     /// Adds a reading and the CPU use since the one before, if that could be told. A reading
@@ -207,7 +212,10 @@ impl Stats {
 
     /// Bytes the figures hold.
     pub fn bytes(&self) -> usize {
-        std::mem::size_of::<Stats>() + self.frame_hist.bytes() + self.cpu_hist.bytes()
+        std::mem::size_of::<Stats>()
+            + self.frame_hist.bytes()
+            + self.cpu_hist.bytes()
+            + self.writes.bytes()
     }
 
     /// The `summary` line.
@@ -234,6 +242,7 @@ impl Stats {
             .num("bytes_per_frame", mean(self.bytes, frames))
             .num("cells", self.cells)
             .num("readings", self.readings);
+        line = self.writes.members(line);
         line = self.process(line, now.cpu_window_s);
         line = line
             .num("self_wall_us", now.spent.sampler)

@@ -11,6 +11,7 @@ use ccworld_json::{Value, parse};
 use super::super::counters::PHASES;
 use super::super::files::MAX_FILE_BYTES;
 use super::super::summary::MEAN;
+use super::writes::RunWrites;
 use crate::sys;
 
 /// The longest run file read: the cap on what the sampler writes, with room for a file the
@@ -82,6 +83,8 @@ pub struct Run {
     pub frame_p99_us: Option<u64>,
     /// The build its header names, `unknown` when it does not.
     pub build: String,
+    /// The writes its last summary counted; `None` when it has no summary that says.
+    pub writes: Option<RunWrites>,
 }
 
 /// A whole number member of `line`.
@@ -180,6 +183,14 @@ fn parse_run(text: &str) -> Run {
             _ => {}
         }
     }
+    let writes = summary.as_ref().and_then(|s| {
+        Some(RunWrites {
+            count: num(s, "writes")?,
+            mean_us: num(s, "write_mean_us")?,
+            p99_us: num(s, "write_p99_us")?,
+            max_us: num(s, "write_max_us")?,
+        })
+    });
     let frame_p99_us = summary
         .filter(|s| num(s, "frames").is_some_and(|f| f > 0))
         .and_then(|s| num(&s, "frame_p99_us"));
@@ -187,6 +198,7 @@ fn parse_run(text: &str) -> Run {
         samples,
         frame_p99_us,
         build,
+        writes,
     }
 }
 

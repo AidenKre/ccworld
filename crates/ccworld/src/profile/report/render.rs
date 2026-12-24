@@ -294,6 +294,7 @@ pub fn text(report: &Report) -> String {
     }
     out.push_str(&table(&cells));
     out.push_str(&drawn_verdicts(report));
+    out.push_str(&report.writes.text(report.runs));
     write!(out, "\n{ESTIMATE_NOTE}\n{FOOTPRINT_NOTE}\n").ok();
     out.push_str(&visibility(report));
     out.push_str(&groups("By ships on the map", &BUCKETS, &report.buckets));
@@ -423,6 +424,7 @@ pub fn json(report: &Report) -> String {
                     .map(|(row, drawn)| row_json(row, &drawn)),
             ),
         ),
+        ("writes", report.writes.json()),
         ("drawn_verdict_ms", number(Some(report.drawn.time_ms))),
         ("undated_ms", number(Some(report.undated_ms))),
         ("by_ships", list(&BUCKETS, &report.buckets)),
