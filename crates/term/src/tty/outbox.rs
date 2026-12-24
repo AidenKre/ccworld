@@ -10,10 +10,12 @@
 
 use std::io::{self, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{NOT_READY_WAIT, write_all_within};
+use crate::WriteTimer;
 
 /// How old a write may grow before the terminal counts as not reading, and how long
 /// [`Outbox::post`] waits for its own. A terminal that reads takes a frame in a few
@@ -50,6 +52,8 @@ pub(crate) struct Outbox {
     frame_wait: Duration,
     /// [`LAST_GRACE`], and nothing once a write through [`Write`] has waited it out.
     last_grace: Duration,
+    /// Who the thread tells how long each write took, once somebody asks.
+    timer: Arc<OnceLock<WriteTimer>>,
 }
 
 impl Outbox {
@@ -58,11 +62,18 @@ impl Outbox {
     pub(crate) fn new(mut out: Box<dyn Write + Send>) -> io::Result<Outbox> {
         let (jobs, taken) = mpsc::channel::<(Vec<u8>, bool)>();
         let (finished, done) = mpsc::channel();
+        let timer = Arc::new(OnceLock::<WriteTimer>::new());
+        let told = Arc::clone(&timer);
         thread::Builder::new()
             .name("ccworld-tty".to_string())
             .spawn(move || {
                 for (mut bytes, free) in taken {
+                    let asked = told.get().map(|tell| (tell, Instant::now()));
                     let written = write_all_within(&mut out, &bytes, PATIENCE, NOT_READY_WAIT);
+                    // Before `send`: whoever waits for this write then finds it counted.
+                    if let Some((tell, begun)) = asked {
+                        tell(begun.elapsed());
+                    }
                     if free {
                         bytes = Vec::new();
                     }
@@ -80,7 +91,14 @@ impl Outbox {
             grace: GRACE,
             frame_wait: FRAME_WAIT,
             last_grace: LAST_GRACE,
+            timer,
         })
+    }
+
+    /// Has the thread tell `timer` how long each write from now on took. The first one asked
+    /// for stays.
+    pub(crate) fn time_writes(&self, timer: WriteTimer) {
+        self.timer.set(timer).ok();
     }
 
     /// Whether no write is under way.

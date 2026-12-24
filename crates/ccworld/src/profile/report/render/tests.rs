@@ -1,9 +1,9 @@
 //! Tests for drawing a report: the words of the text form and every member of the JSON one.
 
 use super::*;
-use crate::profile::report::RunBuild;
 use crate::profile::report::figures::Stats;
 use crate::profile::report::sizes::Sizes;
+use crate::profile::report::{RunBuild, Writes};
 use ccworld_json::{Value, parse};
 
 fn stats(time_ms: u64) -> Stats {
@@ -43,6 +43,7 @@ fn report() -> Report {
         drawn: stats(3_000_000),
         undated_ms: 0,
         frame_p99_us: Some(16_000),
+        writes: Writes::default(),
         sizes: Sizes::default(),
         run_builds: Vec::new(),
     }

@@ -3,6 +3,9 @@
 use super::{glyph, started};
 use crate::diff::diff;
 use crate::{Caps, Frame, PresentStats, Terminal};
+use std::sync::{Mutex, mpsc};
+use std::thread;
+use std::time::Duration;
 
 #[test]
 fn a_new_terminal_has_written_nothing() {
@@ -70,4 +73,22 @@ fn a_frame_shown_by_its_touched_cells_writes_what_the_whole_frame_would_and_is_r
     // What was shown is what the next frame is compared with.
     kitty.present(&next).unwrap();
     assert_eq!(kitty.last_present(), PresentStats::default());
+}
+
+#[test]
+fn each_write_from_when_it_is_asked_is_timed_on_the_thread_that_makes_it() {
+    let (mut kitty, _out, _tx) = started();
+    let (told, times) = mpsc::channel();
+    let told = Mutex::new(told);
+    kitty.time_writes(Box::new(move |took| {
+        let name = thread::current().name().map(str::to_string);
+        told.lock().unwrap().send((took, name)).unwrap();
+    }));
+    // The start was written before anybody asked.
+    assert!(times.try_recv().is_err());
+    kitty.present(&Frame::new(4, 2, glyph('~'))).unwrap();
+    let (took, name) = times.try_recv().unwrap();
+    assert_eq!(name.as_deref(), Some("ccworld-tty"));
+    assert!(took < Duration::from_secs(10), "{took:?}");
+    assert!(times.try_recv().is_err());
 }

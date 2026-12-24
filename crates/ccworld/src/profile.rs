@@ -18,6 +18,7 @@ mod process;
 mod report;
 mod sampler;
 mod summary;
+mod writes;
 
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};

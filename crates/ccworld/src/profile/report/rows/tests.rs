@@ -3,6 +3,7 @@
 //! profiler is the one judged, and a figure with no budget is not judged.
 
 use super::*;
+use crate::profile::report::Writes;
 use crate::profile::report::figures::Stats;
 
 fn row(measured: Option<u64>, without: Option<u64>, budget: Option<u64>) -> Row {
@@ -82,6 +83,7 @@ fn report() -> Report {
         drawn: Stats::default(),
         undated_ms: 0,
         frame_p99_us: Some(15_001),
+        writes: Writes::default(),
         sizes: crate::profile::report::sizes::Sizes::default(),
         run_builds: Vec::new(),
     }

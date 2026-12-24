@@ -190,8 +190,8 @@ impl Sampler {
         self.pending_us = (self.env.clock)().saturating_sub(t0.saturating_add(work));
     }
 
-    /// Writes a last sample for the frames recorded since the one before, if there are any,
-    /// with no reading of the process, and then the last summary, which counts those frames and
+    /// Writes a last sample for the frames and writes recorded since the one before, if there
+    /// are any, with no reading of the process, and then the last summary, which counts those and
     /// the work of the last cycle too. The time these lines take to write is not counted
     /// anywhere.
     pub fn finish(&mut self) {
@@ -201,7 +201,7 @@ impl Sampler {
         let cycle_us = work.saturating_add(self.pending_us);
         self.pending_us = 0;
         self.spend(cycle_us);
-        if iv.frames > 0 {
+        if iv.frames > 0 || !iv.writes.buckets.is_empty() {
             self.sample(t0, &iv, (None, None), cycle_us);
         }
         let line = self.summary(t0, Ending::Quit);
