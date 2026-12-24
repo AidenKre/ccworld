@@ -239,7 +239,8 @@ fn only_a_clear_yes_applies_and_every_other_answer_changes_nothing() {
     ] {
         let home = Home::new("answers");
         fs::write(home.settings(), original).unwrap();
-        let (code, text) = home.run(&[], answer);
+        // The no is to the status line setup offers first; `answer` is to the changes.
+        let (code, text) = home.run(&[], &format!("n\n{answer}"));
         assert_eq!(code, 0, "{answer:?}: {text}");
         let now = fs::read_to_string(home.settings()).unwrap();
         assert_eq!(now != original, applied, "{answer:?}: {text}");

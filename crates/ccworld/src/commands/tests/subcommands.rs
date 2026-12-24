@@ -238,7 +238,7 @@ fn setup_asks_on_standard_input() {
     let declined = run(&w, "n\n", &["setup"]);
     assert_eq!(declined.code, 0);
     assert_eq!(text_of(&file), "{}\n");
-    run(&w, "y\n", &["setup"]);
+    run(&w, "n\ny\n", &["setup"]);
     assert!(text_of(&file).contains("hook"));
 }
 

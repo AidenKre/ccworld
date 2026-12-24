@@ -26,7 +26,7 @@ use crate::kitty::Incoming;
 use crate::locate::{
     KittyEnv, ProcessInfo, SystemProcesses, instance_socket, kitty_env, tab_hidden, window_for,
 };
-use crate::rc::{Remote, find_socket};
+use crate::rc::{self, Remote, find_socket};
 use crate::tty::{find_program, run_with_deadline};
 use listed::Lists;
 
@@ -55,7 +55,8 @@ pub const BACKOFF_MAX: Duration = Duration::from_secs(300);
 
 /// Said when ccworld runs in a kitty that does not listen: remote control switched on in
 /// `kitty.conf` takes effect only once kitty restarts.
-pub const RESTART: &str = "Enter cannot switch windows: restart kitty with remote control on";
+pub const RESTART: &str =
+    "Enter cannot switch windows: restart kitty with remote control on (see `ccworld setup`)";
 
 /// Said when a switch finds no window for the pid.
 const NO_WINDOW: &str = "cannot find the kitty window of this session";
@@ -453,7 +454,7 @@ pub fn kitty_alive(pid: u32, proc_root: Option<&Path>, ps: Option<&Path>) -> boo
 }
 
 /// The `ps` on `env`'s PATH, by absolute path (ADR 0023).
-fn ps_on_path(env: &BTreeMap<String, String>) -> Option<PathBuf> {
+pub(crate) fn ps_on_path(env: &BTreeMap<String, String>) -> Option<PathBuf> {
     find_program("ps", env.get("PATH").map(String::as_str), &|p| p.is_file())
 }
 
@@ -472,6 +473,10 @@ pub fn system_parts(
     let remote = find_socket(env, own_uid, &|pid| kitty_alive(pid, proc_root, ps)).map_err(|e| {
         if has("KITTY_WINDOW_ID") && !has("KITTY_LISTEN_ON") && !has("CCWORLD_KITTY_SOCKET") {
             RESTART.to_string()
+        } else if e == rc::NOT_FOUND {
+            format!(
+                "Enter cannot switch windows: {e}; `ccworld setup` shows what to add to kitty.conf"
+            )
         } else {
             format!("Enter cannot switch windows: {e}")
         }
