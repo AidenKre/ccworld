@@ -135,6 +135,10 @@ pub struct Notification {
     pub body: String,
 }
 
+/// Told how long one write to the terminal took, on the thread that made it, so it must be
+/// quick and never block.
+pub type WriteTimer = Box<dyn Fn(std::time::Duration) + Send + Sync>;
+
 /// What one `Terminal::present` wrote.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PresentStats {
@@ -187,6 +191,10 @@ pub trait Terminal {
     fn last_present(&self) -> PresentStats {
         PresentStats::default()
     }
+
+    /// Tells `timer` how long each write to the terminal from now on takes. The default
+    /// writes nothing of its own to time.
+    fn time_writes(&mut self, _timer: WriteTimer) {}
 
     /// Sends a desktop notification. An id that is empty or holds a character outside
     /// `[A-Za-z0-9_-]` is rejected with `io::ErrorKind::InvalidInput` and nothing is sent; the

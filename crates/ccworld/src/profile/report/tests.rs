@@ -10,6 +10,7 @@ mod drawn;
 mod hidden;
 mod select;
 mod sizes;
+mod writes;
 
 /// The members of a sample line a test cares about; the rest is zero or absent.
 #[derive(Clone, Debug, Default)]
@@ -316,6 +317,10 @@ fn all_runs_at_once(dir: &TempDir) -> Report {
             drawn.add(sample);
         }
     }
+    let mut writes = Writes::default();
+    for run in &loaded {
+        writes.add(run.writes);
+    }
     Report {
         runs: loaded.len() as u64,
         skipped: (picked.len() - loaded.len()) as u64,
@@ -326,6 +331,7 @@ fn all_runs_at_once(dir: &TempDir) -> Report {
         drawn: drawn.stats(),
         undated_ms,
         frame_p99_us: loaded.iter().filter_map(|r| r.frame_p99_us).max(),
+        writes,
         sizes: tally.sizes(),
         run_builds,
     }

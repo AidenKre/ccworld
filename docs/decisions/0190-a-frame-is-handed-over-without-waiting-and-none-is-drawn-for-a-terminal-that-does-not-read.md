@@ -39,6 +39,7 @@ its slot and effects count as old, as after a hidden tab; a shorter hitch is lef
 ## Consequences
 The profile's present phase, and so its frame time and the frame p99 budget, covers the diff
 and the hand-over, not the write: figures from before are not comparable. The write's CPU is
-still in the process's. A tick whose frame follows another within a write's time shows with the
+still in the process's. Its wall time is measured on the writer thread and shown by
+`ccworld profile report` as a figure of its own, outside the frame time and with no budget. A tick whose frame follows another within a write's time shows with the
 next frame. A panic on the main thread is now likelier to find a frame half written when the
 hook puts the screen back, which can leave stray text behind the message.
