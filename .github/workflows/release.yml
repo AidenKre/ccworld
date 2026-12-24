@@ -1,0 +1,101 @@
+name: release
+
+# Builds ccworld for the four targets and drafts a GitHub release with them
+# (docs/decisions/0221). Nothing but a pushed version tag starts it, and a draft is seen by
+# nobody outside the repository until a person presses Publish.
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Each target is built on its own architecture, so that the binary can be run here.
+          - { target: aarch64-apple-darwin, runner: macos-15 }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel }
+          - { target: x86_64-unknown-linux-musl, runner: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, runner: ubuntu-26.04-arm }
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      # A tag that disagrees with Cargo.toml would ship a binary that names another version.
+      - name: Check the tag against the version
+        run: |
+          version=$(cargo metadata --format-version 1 --no-deps --locked |
+            node -p 'JSON.parse(require("fs").readFileSync(0)).packages.find((p) => p.name === "ccworld").version')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but Cargo.toml says version $version"
+            exit 1
+          fi
+
+      - name: Add the target
+        run: rustup target add "$TARGET"
+
+      - name: Build
+        run: cargo build --release --locked -p ccworld --target "$TARGET"
+
+      - name: Run what was built
+        run: |
+          "target/$TARGET/release/ccworld" --version
+          # The Linux builds must be static: a program header naming a loader means one is not.
+          if [[ "$TARGET" == *-musl ]]; then
+            headers=$(readelf -l "target/$TARGET/release/ccworld")
+            [[ "$headers" != *INTERP* ]]
+          fi
+
+      - name: Pack
+        run: scripts/release-archive.sh "$GITHUB_REF_NAME" "$TARGET" "target/$TARGET/release/ccworld" dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      # No checkout here, so the job that can write runs nothing from the repository.
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
+            --draft --verify-tag --generate-notes
