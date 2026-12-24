@@ -135,7 +135,7 @@ fn a_payload_appends_one_line_to_its_sessions_file() {
     st.run_text(r#"{"session_id":"s1","hook_event_name":"Stop","last_assistant_message":"x"}"#);
     let want = EventLine {
         ts_ms: NOW,
-        event: "Stop".to_string(),
+        event: "Stop".into(),
         session_id: "s1".to_string(),
         ..EventLine::default()
     };
@@ -156,7 +156,7 @@ fn a_payload_nested_past_the_json_depth_still_appends_its_header() {
     st.run_text(&text);
     let want = EventLine {
         ts_ms: NOW,
-        event: "PostToolUse".to_string(),
+        event: "PostToolUse".into(),
         session_id: "s1".to_string(),
         agent_id: Some("a1".to_string()),
         ..EventLine::default()
@@ -219,7 +219,7 @@ fn an_input_one_byte_over_the_cap_writes_the_header_only_and_is_drained() {
     assert_eq!(stdin.pos, MAX_INPUT + 1);
     let want = EventLine {
         ts_ms: NOW,
-        event: "UserPromptSubmit".to_string(),
+        event: "UserPromptSubmit".into(),
         session_id: "s1".to_string(),
         ..EventLine::default()
     };
@@ -236,7 +236,7 @@ fn an_oversized_subagent_payload_keeps_its_agent_id() {
     );
     st.run(&mut Lazy::new(head, MAX_INPUT + 1));
     let got = st.lines("s1");
-    assert_eq!(got[0].event, "PostToolUse");
+    assert_eq!(got[0].event, "PostToolUse".into());
     assert_eq!(got[0].agent_id, Some("ag1".to_string()));
     assert_eq!(got[0].detail, None);
 }
@@ -284,7 +284,7 @@ fn an_oversized_header_ending_inside_the_scan_window_is_found() {
     let filler = "y".repeat(60 * 1024);
     let head = format!(r#"{{"cwd":"{filler}","session_id":"s1","hook_event_name":"Stop","x":""#);
     st.run(&mut Lazy::new(&head, MAX_INPUT + 1));
-    assert_eq!(st.lines("s1")[0].event, "Stop");
+    assert_eq!(st.lines("s1")[0].event, "Stop".into());
 }
 
 #[test]

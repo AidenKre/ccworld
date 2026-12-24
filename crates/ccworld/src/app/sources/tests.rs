@@ -124,7 +124,7 @@ impl Rig {
     fn event(&self, id: &str, name: &str, transcript: Option<&str>) {
         let line = encode(&EventLine {
             ts_ms: NOW,
-            event: name.to_string(),
+            event: name.into(),
             session_id: id.to_string(),
             transcript_path: transcript.map(str::to_string),
             ..EventLine::default()
@@ -180,7 +180,7 @@ fn the_first_poll_gathers_the_live_session_and_everything_about_it() {
     assert_eq!(ids, ["s1"]);
     assert_eq!(pids(&snap), BTreeSet::from([11]));
     assert_eq!(snap.events.len(), 1);
-    assert_eq!(snap.events[0].event, "Stop");
+    assert_eq!(snap.events[0].event, "Stop".into());
     assert_eq!(model_of(&snap, "s1").as_deref(), Some("claude-x"));
     assert_eq!(snap.transcripts.len(), 1);
     assert_eq!(snap.usage.unwrap().five_hour.unwrap().used_pct, 40);
