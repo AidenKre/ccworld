@@ -91,6 +91,12 @@ impl Sight {
         }
     }
 
+    /// Whether the terminal has not been reading for [`STALE_MS`] or more at `now_ms`.
+    pub(crate) fn stale(&self, now_ms: u64) -> bool {
+        self.unread_ms
+            .is_some_and(|at| now_ms.saturating_sub(at) >= STALE_MS)
+    }
+
     /// Whether to draw nothing.
     pub(crate) fn paused(&self) -> bool {
         self.hidden_ms.is_some()

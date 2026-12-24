@@ -6,6 +6,13 @@
 use crate::{Input, Key};
 use std::time::Duration;
 
+mod paste;
+
+pub use paste::PASTE_KEEP;
+#[cfg(test)]
+use paste::PASTE_LIMIT;
+use paste::Paste;
+
 /// The most bytes of an unfinished sequence kept; more than this is treated as garbage and
 /// discarded.
 pub const MAX_PENDING: usize = 4096;
@@ -24,111 +31,8 @@ pub struct Decoder {
     pixels: Option<(u16, u16)>,
     /// The graphics query was answered with `OK`.
     images: bool,
-}
-
-/// The sequence that ends a bracketed paste.
-const PASTE_END: &[u8] = b"\x1b[201~";
-
-/// The most bytes of one bracketed paste read while waiting for its end marker. This is only the
-/// way out when the end marker never arrives (a terminal that died mid-paste, a lost byte): past
-/// it decoding resumes, nothing of that paste is given, and its tail would otherwise arrive as
-/// keys. A megabyte is far more than anyone pastes into a TUI by hand.
-const PASTE_LIMIT: usize = 1 << 20;
-
-/// The most characters of one paste that `Input::Paste` carries. The longest text field of the
-/// app holds 24 cells; the rest of a longer paste is read to its end marker and dropped, so
-/// a paste of any size never holds more than a few hundred bytes.
-pub const PASTE_KEEP: usize = 256;
-
-/// A bracketed paste being read up to its end marker.
-#[derive(Debug, Default)]
-struct Paste {
-    /// How many bytes of `PASTE_END` the last bytes read matched; those after the first are
-    /// held back until the marker is whole or the match fails.
-    matched: usize,
-    /// Bytes read so far.
-    seen: usize,
-    /// The printable characters kept, at most `PASTE_KEEP`.
-    text: String,
-    /// How many characters `text` holds.
-    kept: usize,
-    /// The start of a UTF-8 character that has not fully arrived.
-    partial: Vec<u8>,
-    /// The end marker came, as opposed to the limit.
-    ended: bool,
-}
-
-impl Paste {
-    /// How many of `bytes` belong to the paste (its end marker included), or `None` if all of
-    /// them do and the end has not come.
-    fn advance(&mut self, bytes: &[u8]) -> Option<usize> {
-        for (i, &b) in bytes.iter().enumerate() {
-            if PASTE_END.get(self.matched) == Some(&b) {
-                self.matched += 1;
-                if self.matched == PASTE_END.len() {
-                    self.ended = true;
-                    return Some(i + 1);
-                }
-            } else {
-                // The marker starts with ESC and has no other ESC, so a failed match
-                // restarts at 1 on an ESC and at 0 otherwise. The bytes held back were
-                // text, since only the ESC is a control character.
-                for &held in PASTE_END.get(1..self.matched).unwrap_or_default() {
-                    self.take(held);
-                }
-                self.matched = usize::from(b == ESC);
-                if b != ESC {
-                    self.take(b);
-                }
-            }
-            if self.seen + i + 1 >= PASTE_LIMIT {
-                return Some(i + 1);
-            }
-        }
-        self.seen += bytes.len();
-        None
-    }
-
-    /// Adds one byte of the paste to `text`: a control character, a byte that is not UTF-8 and
-    /// anything past `PASTE_KEEP` characters is left out.
-    fn take(&mut self, b: u8) {
-        if !self.partial.is_empty() {
-            if b & 0xc0 == 0x80 {
-                self.partial.push(b);
-                if self.partial.first().map(|&lead| utf8_len(lead)) == Some(self.partial.len()) {
-                    let ch = std::str::from_utf8(&self.partial)
-                        .ok()
-                        .and_then(|s| s.chars().next());
-                    self.partial.clear();
-                    self.keep(ch);
-                }
-                return;
-            }
-            // The character was cut short; this byte starts the next.
-            self.partial.clear();
-        }
-        match b {
-            0x00..=0x7f => self.keep(Some(char::from(b))),
-            lead if utf8_len(lead) > 1 => self.partial.push(lead),
-            _ => {}
-        }
-    }
-
-    /// Appends `ch` unless it is a control character or the text is full.
-    fn keep(&mut self, ch: Option<char>) {
-        if let Some(c) = ch.filter(|c| !c.is_control())
-            && self.kept < PASTE_KEEP
-        {
-            self.text.push(c);
-            self.kept += 1;
-        }
-    }
-
-    /// What the paste gives once `advance` has consumed it: its text if the end marker came
-    /// and any of it was kept.
-    fn finish(self) -> Option<Input> {
-        (self.ended && !self.text.is_empty()).then_some(Input::Paste(self.text))
-    }
+    /// Keys are being typed into another window: see [`Decoder::set_every_key`].
+    every_key: bool,
 }
 
 /// The most bytes dropped while looking for the end of an oversized sequence, so that a
@@ -214,7 +118,12 @@ impl Decoder {
         self.pending.extend_from_slice(bytes);
         let mut at = 0;
         while let Some(rest) = self.pending.get(at..).filter(|r| !r.is_empty()) {
-            match step(rest) {
+            let control = rest.first().and_then(|&b| control_key(b));
+            let next = match control.filter(|_| self.every_key) {
+                Some(k) => key(k),
+                None => step(rest),
+            };
+            match next {
                 Step::Wait => break,
                 Step::Took(n, input) => {
                     at += n;
@@ -231,7 +140,7 @@ impl Decoder {
                 }
                 Step::Paste(n) => {
                     at += n;
-                    let mut paste = Paste::default();
+                    let mut paste = Paste::new(self.every_key);
                     let rest = self.pending.get(at..).unwrap_or_default();
                     if let Some(used) = paste.advance(rest) {
                         at += used;
@@ -256,6 +165,13 @@ impl Decoder {
             self.pending.clear();
         }
         out
+    }
+
+    /// With `every_key`, for keys that are to reach another program: a control byte is its
+    /// own [`Key::Ctrl`] (a line feed is Ctrl-J, not Enter), and a paste that starts from now
+    /// on comes whole, as `Input::WholePaste`. Without it, as the app reads them for itself.
+    pub fn set_every_key(&mut self, every_key: bool) {
+        self.every_key = every_key;
     }
 
     /// The window as (width, height) in pixels, as the last resize report said; `None` when
@@ -299,6 +215,18 @@ impl Decoder {
 
 fn key(k: Key) -> Step {
     Step::Took(1, Some(Input::Key(k)))
+}
+
+/// The control key a byte stands for where every key is told apart. Tab, Return, Ctrl-C and
+/// Escape keep their own names; kitty sends the byte of Ctrl-H for Ctrl-Backspace, and that
+/// of Ctrl-] for Ctrl-5 too.
+fn control_key(byte: u8) -> Option<Key> {
+    match byte {
+        0x03 | 0x09 | 0x0d => None,
+        0x01..=0x1a => Some(Key::Ctrl(char::from(byte - 1 + b'a'))),
+        0x1d => Some(Key::Ctrl(']')),
+        _ => None,
+    }
 }
 
 fn step(buf: &[u8]) -> Step {
@@ -475,6 +403,8 @@ fn osc_input(buf: &[u8], end: usize) -> Option<Input> {
     valid.then(|| Input::NotificationClicked { id: id.to_string() })
 }
 
+#[cfg(test)]
+mod every_key_tests;
 #[cfg(test)]
 mod paste_tests;
 #[cfg(test)]

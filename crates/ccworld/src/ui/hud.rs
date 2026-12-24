@@ -30,6 +30,8 @@ pub struct Hud<'a> {
     pub local: LocalTime<'a>,
 }
 
+/// What the hint gains, after `Enter go`, where a porthole can be opened.
+const PORTHOLE_KEY: &str = " · p porthole";
 /// The keys, shown centred on the panel's bottom border.
 pub const KEYS_HINT: &str = "hjkl move · Tab next · Enter go · r rename · L lighthouse · s settings · u usage · w watch · q quit";
 /// Fewest columns a notice needs; with fewer left it is dropped, not squeezed.
@@ -85,6 +87,18 @@ struct HudParts {
     lines: Option<(Vec<Seg>, Vec<Seg>)>,
     /// The rename editor's session name and its cleaned buffer, while it is open.
     rename: Option<(String, String)>,
+    /// Whether the key hint names the porthole.
+    porthole: bool,
+}
+
+impl HudWords {
+    /// These words with the porthole's key in the hint, when `offered`: only where the
+    /// terminal can open one.
+    pub fn offer_porthole(&mut self, offered: bool) {
+        if let Some(parts) = self.parts.as_mut() {
+            parts.porthole = offered;
+        }
+    }
 }
 
 /// The words of the top bar and panel of `hud` for a grid of `cols` x `rows`, with the time and
@@ -127,6 +141,7 @@ pub fn hud_words(hud: &Hud, cols: u16, rows: u16) -> HudWords {
             name,
             lines,
             rename,
+            porthole: false,
         }),
     }
 }
@@ -159,12 +174,14 @@ impl HudWords {
                     name,
                     lines,
                     rename,
+                    porthole,
                 } = a;
                 *cols == b.cols
                     && *rows == b.rows
                     && *name == b.name
                     && *lines == b.lines
                     && *rename == b.rename
+                    && *porthole == b.porthole
             }
             _ => false,
         }
@@ -195,7 +212,7 @@ fn put_panel(grid: &mut TextGrid, words: &HudWords) {
     grid.put(0, top, &title_row(w, &p.name, one));
     let body = body_row(w, p.rename.as_ref(), p.lines.as_ref().map(|l| &l.1));
     grid.put(0, top + 1, &body);
-    grid.put(0, top + 2, &bottom_row(w));
+    grid.put(0, top + 2, &bottom_row(w, p.porthole));
 }
 
 /// Writes the lighthouse's two panel rows over the ones [`draw_hud`] wrote with no session
@@ -342,9 +359,13 @@ fn boxed_row(w: usize, content: &[Seg], hint: &str) -> Vec<Seg> {
 }
 
 /// The panel's bottom border with the key hint centred.
-fn bottom_row(w: usize) -> Vec<Seg> {
+fn bottom_row(w: usize, porthole: bool) -> Vec<Seg> {
     let inner = w - 2;
-    let hint = truncate(&format!(" {KEYS_HINT} "), inner);
+    let mut keys = KEYS_HINT.to_owned();
+    if porthole {
+        keys = keys.replace("Enter go", &["Enter go", PORTHOLE_KEY].concat());
+    }
+    let hint = truncate(&format!(" {keys} "), inner);
     let rest = inner - width(&hint);
     let left = rest / 2;
     vec![

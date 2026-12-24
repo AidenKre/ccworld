@@ -39,7 +39,7 @@ use frames::{Snowing, Trace, ring_age};
 use parts::{answer_rows, finish_picture, in_picture, selected_body, with_crews};
 #[cfg(test)]
 use text::label_grid;
-use text::{TextKept, anchor, plan_text};
+use text::{PortholeHint, TextKept, anchor, plan_text};
 use window::{blank, scene_for, too_small};
 
 /// How long before a sea step its sea is painted: over the 200 ms between ticks, so that the
@@ -198,6 +198,8 @@ pub struct Composer {
     marks: Marks,
     /// Which snow falls.
     snow: Snow,
+    /// Whether the key hint names the porthole.
+    porthole_hint: PortholeHint,
     /// What the fish rack shows.
     catch: Catch,
     /// What a snow frame works from, left by the last whole compose.
@@ -339,6 +341,15 @@ impl Composer {
         self.keeper_answer = answer;
     }
 
+    /// Names the porthole's key in the hint, or not, from the next frame on.
+    pub fn offer_porthole(&mut self, offered: bool) {
+        self.porthole_hint = if offered {
+            PortholeHint::Named
+        } else {
+            PortholeHint::Unnamed
+        };
+    }
+
     /// Sends a ring of light out from the lamp, starting at `t_ms` on the animation clock.
     pub fn press_lighthouse(&mut self, t_ms: u64) {
         self.pressed_ms = Some(t_ms);
@@ -443,7 +454,7 @@ impl Composer {
                 .map(|body| Marker::round(body, pic.k, rows))
         };
         self.marker = marker;
-        let plan = plan_text(
+        let mut plan = plan_text(
             input,
             selected,
             (&labelled, &anchors),
@@ -452,6 +463,7 @@ impl Composer {
             (&pic, cell, size),
             &said,
         );
+        plan.offer_porthole(self.porthole_hint);
         let named = self.text_kept.bring(
             &mut self.text_grid,
             plan,

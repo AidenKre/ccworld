@@ -81,6 +81,7 @@ impl App {
         let restarted = self.fleet.take_restarted();
         for (from, to) in &restarted {
             self.selection.follow(from, to);
+            self.porthole_follow(from, to);
             for id in self.pending_switch.values_mut().filter(|id| *id == from) {
                 id.clone_from(to);
             }
@@ -170,6 +171,7 @@ impl App {
         self.ask_focus(&view, term, now_ms);
         drop(marked);
         self.ask_visibility(term, now_ms);
+        self.poll_porthole(term, now_ms);
         timer.end(trace::Phase::Poll);
 
         self.send_notices(send, &view, term, now_ms);
@@ -435,6 +437,10 @@ pub fn run(
         for input in term.poll_input(Duration::from_millis(wait)) {
             keys.note(&input);
             app.handle_polled(&input, sources, term, clock());
+            // What was typed shows without waiting for the next tick.
+            if app.take_echo() {
+                keys.owe();
+            }
         }
         if app.quit_requested() || term.signalled().is_some() {
             return Ok(());

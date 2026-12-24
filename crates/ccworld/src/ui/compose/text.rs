@@ -75,6 +75,16 @@ fn facing_right_edge(p: &Placed, d: &DrawnShip, pic: &View) -> i32 {
     }
 }
 
+/// Whether the panel's key hint names the porthole's key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum PortholeHint {
+    /// The terminal cannot open one.
+    #[default]
+    Unnamed,
+    /// It can.
+    Named,
+}
+
 /// The panel rows of the lighthouse while it is selected.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Panel {
@@ -185,6 +195,13 @@ pub(super) fn plan_text(
         panel,
         reserved,
         said: said.to_vec(),
+    }
+}
+
+impl TextPlan {
+    /// [`HudWords::offer_porthole`] for the plan's panel.
+    pub(super) fn offer_porthole(&mut self, hint: PortholeHint) {
+        self.hud.offer_porthole(hint == PortholeHint::Named);
     }
 }
 
