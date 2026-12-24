@@ -1,6 +1,6 @@
 //! A session's transcript path from its hooks, as the session moves on to another transcript.
 
-use super::{NOW, Rig, model_of, rig};
+use super::{NOW, Rig, TranscriptFacts, fs, model_of, rig};
 
 #[test]
 fn a_hook_path_not_written_yet_drops_the_one_held_before() {
@@ -60,4 +60,56 @@ fn each_live_session_is_given_with_the_transcript_its_hook_named_or_else_the_one
     s.poll(NOW + 1000);
     let live = s.live_transcripts();
     assert_eq!(live["s1"], Some(moved.canonicalize().unwrap().as_path()));
+}
+
+#[test]
+fn a_hook_naming_another_transcript_moves_the_reader_to_it() {
+    let r = rig();
+    r.session(11, "s1", true);
+    Rig::reply(&r.derived_transcript("s1"), "old");
+    let mut s = r.sources(false);
+    assert_eq!(model_of(&s.poll(NOW), "s1").as_deref(), Some("old"));
+    let moved = r.paths.projects_dir().join("moved/s1.jsonl");
+    Rig::reply(&moved, "new");
+    r.event("s1", "Start", Some(moved.to_str().unwrap()));
+    assert_eq!(model_of(&s.poll(NOW + 1000), "s1").as_deref(), Some("new"));
+    assert!(s.poll(NOW + 2000).transcripts.is_empty());
+    assert_eq!(s.sizes().1, 1);
+}
+
+#[test]
+fn a_move_to_a_transcript_that_says_nothing_clears_the_old_facts() {
+    let r = rig();
+    r.session(11, "s1", true);
+    Rig::reply(&r.derived_transcript("s1"), "old");
+    let mut s = r.sources(false);
+    s.poll(NOW);
+    let moved = r.paths.projects_dir().join("moved/s1.jsonl");
+    Rig::append(&moved, "{}");
+    r.event("s1", "Start", Some(moved.to_str().unwrap()));
+    let snap = s.poll(NOW + 1000);
+    assert_eq!(
+        snap.transcripts.get("s1"),
+        Some(&TranscriptFacts::default())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_spelling_the_followed_file_another_way_does_not_reopen_it() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let elsewhere = r.dir.path().join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::create_dir_all(&r.paths.claude_dir).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, r.paths.projects_dir()).unwrap();
+    let followed = r.derived_transcript("s1");
+    Rig::reply(&followed, "m1");
+    let mut s = r.sources(false);
+    s.poll(NOW);
+    let real = followed.canonicalize().unwrap();
+    assert_ne!(real, followed);
+    r.event("s1", "Start", Some(real.to_str().unwrap()));
+    assert!(s.poll(NOW + 1000).transcripts.is_empty());
+    assert_eq!(s.live_transcripts()["s1"], Some(followed.as_path()));
 }

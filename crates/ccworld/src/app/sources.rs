@@ -346,7 +346,12 @@ impl Sources {
             return;
         };
         if real.starts_with(root) {
-            self.hook_paths.insert(id.to_string(), real);
+            // Another spelling of the followed file is held as the reader spells it: the two
+            // are compared as text, and a difference opens the reader anew.
+            let followed = self.transcripts.get(id).map(TranscriptReader::path);
+            let same = followed.filter(|p| *p != real && p.canonicalize().is_ok_and(|c| c == real));
+            let held = same.map_or(real, Path::to_path_buf);
+            self.hook_paths.insert(id.to_string(), held);
         }
     }
 
@@ -365,21 +370,31 @@ impl Sources {
             .find(|p| p.is_file())
     }
 
-    /// Opens readers for new live sessions, drops those of gone ones and puts the facts that
-    /// changed into `out`.
+    /// Opens readers for new live sessions and for those a hook moved to another transcript,
+    /// drops those of gone ones and puts the facts that changed into `out`.
     fn follow_transcripts(&mut self, now_ms: u64, out: &mut BTreeMap<String, TranscriptFacts>) {
         let live = self.live_ids();
         self.transcripts.retain(|id, _| live.contains(id));
         self.hook_paths.retain(|id, _| live.contains(id));
-        let wanted: Vec<SessionFile> = self
+        let wanted: Vec<(String, PathBuf)> = self
             .live_files()
-            .filter(|f| !self.transcripts.contains_key(&f.session_id))
-            .cloned()
+            .filter_map(|f| {
+                let path = match self.transcripts.get(&f.session_id) {
+                    None => self.transcript_path(f),
+                    Some(reader) => self
+                        .hook_paths
+                        .get(&f.session_id)
+                        .filter(|p| p.as_path() != reader.path() && p.is_file())
+                        .cloned(),
+                };
+                Some((f.session_id.clone(), path?))
+            })
             .collect();
-        for f in wanted {
-            if let Some(path) = self.transcript_path(&f) {
-                let reader = TranscriptReader::open(path, TRANSCRIPT_REPLAY);
-                self.transcripts.insert(f.session_id, reader);
+        for (id, path) in wanted {
+            let reader = TranscriptReader::open(path, TRANSCRIPT_REPLAY);
+            if self.transcripts.insert(id.clone(), reader).is_some() {
+                // The old file's facts go even if the new one says nothing yet.
+                out.insert(id, TranscriptFacts::default());
             }
         }
         for (id, reader) in &mut self.transcripts {
