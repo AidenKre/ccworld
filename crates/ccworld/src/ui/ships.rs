@@ -11,6 +11,7 @@ mod tests;
 mod trace;
 
 use crate::debug::{self, Level};
+use crate::model::cap;
 use crate::model::types::{Activity, Context, FleetView, Session, Zone};
 use crate::ui::cold::Bands;
 use crate::ui::fx::FxClock;
@@ -107,6 +108,10 @@ pub struct Harbour {
     pub crews: Crews,
     /// The cold band each ship was in, for the debug log.
     pub bands: Bands,
+    /// The selected session, which is drawn even when the cap hides it.
+    selected: Option<String>,
+    /// The hidden ship drawn last time for being selected, and the one that stood down for it.
+    guest: Option<(String, String)>,
 }
 
 impl Harbour {
@@ -115,6 +120,35 @@ impl Harbour {
     pub fn resize(&mut self, view: &View) {
         self.layout.set_view(view);
         self.motion.resize(view);
+    }
+
+    /// Tells the harbour which session is selected: one the cap hides is drawn in place of the
+    /// least important ship of its zone while it stays selected (docs/decisions/0200).
+    pub fn select(&mut self, selected: Option<&str>) {
+        if self.selected.as_deref() != selected {
+            self.selected = selected.map(str::to_owned);
+        }
+    }
+
+    /// The guest of this frame of `view`. A ship that becomes or stops being a guest, or stands
+    /// down for one, changes places with no voyage, so that walking past hidden ships does not
+    /// fill the sea with ships under way.
+    fn seat(&mut self, view: &FleetView) -> Option<(String, String)> {
+        let guest = self.selected.as_deref().and_then(|id| {
+            let goes = cap::stand_down(&view.ships, &view.hidden, id)?;
+            Some((id.to_owned(), goes.to_owned()))
+        });
+        if guest != self.guest {
+            let changed = [&self.guest, &guest];
+            let ids = changed.into_iter().flatten().flat_map(|(a, b)| [a, b]);
+            let keys = ids
+                .filter_map(|id| view.ships.iter().find(|s| s.id == *id))
+                .map(|s| ship_look(s).seed)
+                .collect();
+            self.motion.jump(keys);
+            self.guest.clone_from(&guest);
+        }
+        guest
     }
 
     /// Forgets all that is kept only to save work, leaving what the next picture depends on,
@@ -128,6 +162,8 @@ impl Harbour {
             motion,
             crews: _,
             bands: _,
+            selected: _,
+            guest: _,
         } = self;
         layout.cool();
         motion.cool();
@@ -158,8 +194,13 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
     harbour.fx.observe(view, t_ms);
     // A ship past the cap (R35) is left out of the call, so it holds no slot and, if it had
     // one, sails off like a session that ended.
+    let guest = harbour.seat(view);
+    let in_sight = |id: &str| match &guest {
+        Some((comes, goes)) if comes == id || goes == id => comes == id,
+        _ => !view.hidden.contains(id),
+    };
     let shown: Vec<usize> = (0..view.ships.len())
-        .filter(|&i| !view.hidden.contains(&view.ships[i].id))
+        .filter(|&i| in_sight(&view.ships[i].id))
         .collect();
     let wanted: Vec<(&str, Option<Area>)> = shown
         .iter()

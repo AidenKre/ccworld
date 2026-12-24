@@ -260,6 +260,20 @@ pub struct FleetView {
     pub hooks_installed: bool,
     /// The clash each session's panel names, by session id.
     pub clashes: BTreeMap<String, Clash>,
+    /// The size of the turn each finished session ended, by session id, where it is known.
+    pub turns: BTreeMap<String, TurnSize>,
+}
+
+/// How big a finished turn was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TurnSize {
+    /// From the prompt to the end of the turn, in milliseconds.
+    pub took_ms: u64,
+    /// The different files its editing tools changed; 0 when none is known of, which is not
+    /// the same as none changed.
+    pub files: u32,
+    /// Whether `files` is only the least there can have been.
+    pub more: bool,
 }
 
 impl FleetView {

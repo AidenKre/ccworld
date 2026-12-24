@@ -8,6 +8,7 @@
 //! Must not know: files, pixels, the terminal, the UI.
 
 mod naming;
+mod turns;
 
 #[cfg(test)]
 mod tests;
@@ -229,6 +230,7 @@ impl Fleet {
             plan_limit: self.plan_limit.clone(),
             hooks_installed: self.hooks,
             clashes: self.clashes.holding(now_ms),
+            turns: self.turn_sizes(),
         }
     }
 

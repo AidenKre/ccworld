@@ -15,6 +15,7 @@ mod resize;
 mod signals;
 mod stalled;
 mod stats;
+mod title;
 
 use super::{Incoming, Kitty, Parts, REMOTE_OFF};
 use crate::diff::diff;

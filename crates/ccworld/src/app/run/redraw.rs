@@ -15,6 +15,7 @@ use super::{NO_HOOKS, TICK_MS, no_five_hour_hint, trace};
 use crate::app::state::App;
 use crate::model::types::FleetView;
 use crate::ui::compose::{ComposeInput, Fit, fit};
+use crate::ui::legend;
 use crate::ui::settings::ScreenInfo;
 use crate::ui::text::LocalTime;
 
@@ -194,15 +195,15 @@ impl App {
         shown
     }
 
-    /// Draws the settings screen, the token table and the watch over `frame` when `room` is left for them,
+    /// Draws the settings screen, the token table, the watch and the legend over `frame` when `room` is left for them,
     /// and returns the boxes drawn.
     pub(super) fn draw_boxes(
         &mut self,
         view: &FleetView,
         frame: &mut Frame,
         room: bool,
-    ) -> [Option<(u16, u16, u16, u16)>; 3] {
-        let mut boxes = [None; 3];
+    ) -> [Option<(u16, u16, u16, u16)>; 4] {
+        let mut boxes = [None; 4];
         if let Some(screen) = self.settings.as_ref().filter(|_| room) {
             let hints = [no_five_hour_hint(view, screen.prefs())];
             let path = self.prefs_file.path().to_string_lossy();
@@ -217,6 +218,7 @@ impl App {
         if room {
             boxes[1] = self.draw_usage(frame);
             boxes[2] = self.draw_watch(frame, view);
+            boxes[3] = self.legend.and_then(|_| legend::draw(frame));
         }
         boxes
     }

@@ -22,6 +22,8 @@ pub(super) enum Mode {
     Usage,
     /// The watch.
     Watch,
+    /// The legend.
+    Legend,
     /// The window is too small for the picture; only quitting works.
     Small,
 }
@@ -35,23 +37,26 @@ impl Mode {
             Mode::Settings => "settings",
             Mode::Usage => "usage",
             Mode::Watch => "watch",
+            Mode::Legend => "legend",
             Mode::Small => "small",
         }
     }
 }
 
 /// The characters that are commands outside the rename editor, each as its own name.
-const COMMANDS: [(char, &str); 11] = [
+const COMMANDS: [(char, &str); 13] = [
     ('q', "q"),
     ('h', "h"),
     ('j', "j"),
     ('k', "k"),
     ('l', "l"),
     ('L', "L"),
+    ('n', "n"),
     ('o', "o"),
     ('s', "s"),
     ('r', "r"),
     ('w', "w"),
+    ('?', "?"),
     (' ', "space"),
 ];
 
@@ -91,6 +96,8 @@ impl App {
             Mode::Usage
         } else if self.watch.is_some() {
             Mode::Watch
+        } else if self.legend.is_some() {
+            Mode::Legend
         } else {
             Mode::Fleet
         }

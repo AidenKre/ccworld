@@ -10,6 +10,7 @@ mod read;
 mod render;
 mod rows;
 mod sizes;
+mod writes;
 
 use std::path::Path;
 
@@ -18,6 +19,7 @@ use figures::{Acc, Stats};
 pub use render::{json, text};
 pub use rows::{Row, Verdict};
 use sizes::{Sizes, Tally};
+pub use writes::Writes;
 
 use super::files;
 
@@ -69,6 +71,8 @@ pub struct Report {
     /// The worst 99th percentile of frame time of any run, in microseconds: the percentiles
     /// of separate runs cannot be merged, but the pooled one cannot be above the highest.
     pub frame_p99_us: Option<u64>,
+    /// The writes to the terminal, which are in no frame time (decision 0190).
+    pub writes: Writes,
     /// The window sizes seen, and how often the size changed.
     pub sizes: Sizes,
     /// Each run read, oldest first, so a figure can be tied to the build that made it.
@@ -135,6 +139,7 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
     let mut sizes = Tally::default();
     let mut runs = 0u64;
     let mut frame_p99_us = None;
+    let mut writes = Writes::default();
     let mut run_builds = Vec::new();
     // One run is added up and dropped before the next is read: a file may hold a megabytes of
     // samples, and keeping every run's would grow with the number of files.
@@ -150,6 +155,7 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
             build: run.build.clone(),
         });
+        writes.add(run.writes);
         sizes.add_run(&run.samples);
         for sample in &run.samples {
             all.add(sample);
@@ -173,6 +179,7 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
         drawn: drawn.stats(),
         undated_ms,
         frame_p99_us,
+        writes,
         sizes: sizes.sizes(),
         run_builds,
     })

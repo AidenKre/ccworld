@@ -30,6 +30,8 @@ pub struct FakeTerminal {
     pub touched: Vec<Vec<(u16, u16)>>,
     /// Every notification sent, oldest first.
     pub notes: Vec<Notification>,
+    /// Every title asked for, oldest first, repeats left out as the real terminal writes them.
+    pub titles: Vec<String>,
     /// The pid of every `focus_session` call, oldest first.
     pub switches: Vec<u32>,
     /// The pids of every `request_focused` call, oldest first.
@@ -61,6 +63,12 @@ impl Terminal for FakeTerminal {
 
     fn poll_input(&mut self, _timeout: Duration) -> Vec<Input> {
         self.inputs.pop_front().unwrap_or_default()
+    }
+
+    fn set_title(&mut self, title: &str) {
+        if self.titles.last().is_none_or(|last| last != title) {
+            self.titles.push(title.to_owned());
+        }
     }
 
     fn present(&mut self, frame: &Frame) -> io::Result<()> {

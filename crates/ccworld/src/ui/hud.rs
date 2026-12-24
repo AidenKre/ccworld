@@ -7,6 +7,7 @@
 
 mod bar;
 
+use super::keys;
 use super::labels::TextGrid;
 use super::rename::RenameState;
 use super::text::{LocalTime, SEP, Seg, Tone, cells, detail_lines, fit, truncate};
@@ -30,8 +31,6 @@ pub struct Hud<'a> {
     pub local: LocalTime<'a>,
 }
 
-/// The keys, shown centred on the panel's bottom border.
-pub const KEYS_HINT: &str = "hjkl move · Tab next · Enter go · r rename · L lighthouse · s settings · u usage · w watch · q quit";
 /// Fewest columns a notice needs; with fewer left it is dropped, not squeezed.
 pub const MIN_NOTICE_COLS: u16 = 12;
 /// Blank columns kept between the top bar and the notices.
@@ -344,7 +343,7 @@ fn boxed_row(w: usize, content: &[Seg], hint: &str) -> Vec<Seg> {
 /// The panel's bottom border with the key hint centred.
 fn bottom_row(w: usize) -> Vec<Seg> {
     let inner = w - 2;
-    let hint = truncate(&format!(" {KEYS_HINT} "), inner);
+    let hint = truncate(&format!(" {} ", keys::hint()), inner);
     let rest = inner - width(&hint);
     let left = rest / 2;
     vec![

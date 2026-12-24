@@ -126,6 +126,12 @@ pub(super) fn view() -> FleetView {
     }
 }
 
+/// Line one of the panel for `s` in `v`, as text.
+pub(super) fn first_line(s: &Session, v: &FleetView) -> String {
+    let (one, _) = detail_lines(s, v, NOW_MS, LocalTime::utc());
+    one.into_iter().map(|(words, _)| words).collect()
+}
+
 fn texts(v: &[Seg]) -> Vec<&str> {
     v.iter().map(|(t, _)| t.as_str()).collect()
 }

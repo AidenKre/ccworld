@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use ccworld_term::{Input, Key};
 
+use super::keys::dir_of;
 use super::*;
 use crate::app::fake::FakeTerminal;
 use crate::claude::sessions::{SessionFile, SessionStatus};
@@ -13,9 +14,11 @@ use crate::prefs::PrefsFile;
 use crate::prefs::SeaIce;
 use crate::testutil::TempDir;
 use crate::ui::compose::ComposeInput;
+use crate::ui::select::Dir;
 
 mod debug_log;
 mod hidden;
+mod jump;
 mod keeper;
 mod rename;
 mod tokens;

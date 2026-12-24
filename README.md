@@ -23,6 +23,8 @@ The top bar shows each plan window with its share used and when it resets (`5h 6
 
 Beside each ship is a label with the session's name and one figure for what it is doing: tokens per minute while it works (the output of the last 60 seconds, as `840/min`, `1.4k/min` or `14k/min`), what it waits for and how long, how long ago it finished, `error`, or `limit` when a plan limit has stopped it (the panel and the top bar say when it resets). A working session that has shown no sign of life for 10 minutes (no hook event, transcript line or subagent write) reads `quiet 18m` where the rate stood, and its panel starts with the same words; the next sign brings the rate back. While a cold prompt cache has words to show, they keep the label and only the panel says `quiet`. While the session has subagents the label ends with how many, in any state: `api 1.4k/min · 3 agents`. Where ships crowd, the count is left off before any ship loses its name or figure.
 
+For a session that has just finished, the panel also says how big the turn was: `finished 4m ago · took 38m · 14 files edited`. The time runs from your prompt to the end of the turn, and the files are the different ones its editing tools changed, its subagents' among them; what a shell command changed is not counted. A part ccworld does not know is left out: both without hooks, and the files when it saw no edit. ccworld remembers 64 files a session, so a larger turn reads `64+ files edited` ([record 0201](docs/decisions/0201-a-finished-turns-size-is-told-only-from-what-hooks-said.md)).
+
 **A cold prompt cache.** A message sent after a session's prompt cache has expired reads the whole conversation again at full price. Over the last ten minutes of the cache's life (or its last half, for a five-minute cache) the ship slowly freezes into a faceted block of ice crystal, from the waterline up, and it is fully encased once the cache has expired. The label says `cold in 8m`, then `cold 158k`: the tokens the next message will read again. The panel for the selected ship says what to do: any message keeps the cache warm and `/compact` is cheap before it goes cold; after, `/clear` if you do not need the history. The clock starts at the session's last main-thread request (a subagent's requests do not keep it warm), and the cache's life is the one the session's own transcript reports; when the transcript does not say, nothing is shown. Only conversations of 50k tokens or more freeze. Permission, question, error and plan-limit words keep priority in the label. The countdown is read from the transcript's timestamps, so it can be a few minutes off.
 
 ## Install
@@ -75,22 +77,34 @@ map cmd+shift+h remote_control !focus-window --match var:^ccworld$
 
 A `remote_control` command mapped in `kitty.conf` needs no `allow_remote_control`, with or without the `!`. The `!` only tells kitty to ignore the error when no window matches, so with ccworld not running the key does nothing. kitty matches a variable by regular expression, so the pattern is anchored: plain `var:ccworld` would also select the keeper's window, whose variable is `ccworld_keeper`. ccworld removes the variable when it exits, on a quit, a signal or a panic. A process that is killed outright or crashes hard cannot, and leaves the variable on its window, so the key then focuses that window until it is closed or the variable is cleared. Why a variable and not the title: [record 0091](docs/decisions/0091-the-ccworld-window-is-marked-by-a-user-variable.md).
 
+A second line makes one key take you, from any tab, straight to a session that needs you (which one: see `n` below), without stopping at ccworld:
+
+```
+map cmd+shift+n remote_control !send-text --match var:^ccworld$ n
+```
+
+kitty types an `n` into ccworld's window, and ccworld does what `n` does there. It acts as any key typed in that window does: with the rename editor open the `n` goes into the name (nothing is saved until `Enter`, and `Esc` drops it), with the settings screen, the token table, the watch or the legend open it does nothing, and so it does in a window too small for the picture. With no session waiting, ccworld says so in its own window, which you are not looking at, so where you are nothing happens. Keep the pattern anchored here too: without `^` and `$` the key would also type into the keeper. A ccworld that was killed outright leaves the variable behind, and then the key types an `n` into that window, so close it or clear the variable.
+
 ## Use
 
 Run `ccworld` in a kitty window that is large enough (see Requirements).
 
 While another tab is in front of ccworld's, it draws nothing; sessions, notifications, token totals and the keeper go on, and the picture is back the moment you are, with every ship in its place. It draws nothing either while the terminal is not reading what it writes ([record 0190](docs/decisions/0190-a-frame-is-handed-over-without-waiting-and-none-is-drawn-for-a-terminal-that-does-not-read.md)). A window you can see is drawn whether or not it has focus, and so is one ccworld cannot tell about ([record 0099](docs/decisions/0099-nothing-is-drawn-while-ccworlds-tab-is-hidden.md)). To measure the saving, with a [dev build](#install), run `ccworld --profile` for a few minutes with another tab in front for part of the time: `ccworld profile report --last 1` says how many seconds were hidden and sets the CPU, memory and footprint of the drawn time beside those of the hidden time. Runs written before this was recorded count as drawn throughout.
 
+ccworld's window title, which kitty shows on the tab, says who waits for you while you are elsewhere: `2 need you: api, web` for the sessions that are blocked or failed (the keeper's too, as `keeper`), longest waiting first, and otherwise `ccworld`. A finished turn is not counted, so the number can be lower than the top bar's "need you". Names that do not fit are counted, as `+2`. The title from before ccworld comes back when it quits or panics. A tab you have named yourself keeps your name ([record 0199](docs/decisions/0199-the-window-title-names-who-waits.md)).
+
 | Key | Action |
 |---|---|
 | `h` `j` `k` `l` or the arrows | Move to the nearest ship drawn that way on the screen, preferring ships that lie more that way than sideways; a ship more than three times as far across as along does not count. With nothing that way the key comes round from the far edge, to the ship nearest in height or column. Each press goes only by where the ships are drawn, whatever was pressed before, so the opposite key does not always bring you back ([record 0095](docs/decisions/0095-the-walk-keys-go-to-the-nearest-ship-drawn-that-way.md)). The lighthouse is not on the walk: only `L` (Shift-l) selects it ([record 0086](docs/decisions/0086-shift-l-selects-the-lighthouse-and-o-is-left-free.md)) |
-| `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done) |
+| `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done), and after those the ships behind `+N hidden`. A hidden ship is drawn while it is selected, in place of the least important ship of its zone ([record 0200](docs/decisions/0200-a-selected-hidden-ship-takes-a-drawn-ships-place.md)) |
+| `n` | Go to a session that needs you and switch to its window at once: the selected one, if neither `n` nor `Enter` has taken you to it since it began to wait, else the next in the order `Tab` uses. So the first press goes to the one that has waited longest and each further press to the next |
 | `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper in a kitty tab, or focus the tab it is in |
 | `L` | Select the lighthouse; again to go back to the ship. A walk key while it is selected goes to the ship that way as seen from the lighthouse |
 | `r` | Rename the selected session |
 | `s` | Open the settings screen |
 | `u` | Open the token usage table; `u` or `Esc` closes it |
 | `w` | Open the watch: what happened in the last hours; `w`, `q` or `Esc` closes it |
+| `?` | Open the legend: what the signs of the picture mean, and the keys; `?`, `q` or `Esc` closes it |
 | `q` or `Ctrl-C` | Quit |
 
 The settings screen has six rows: which limit the sea ice follows (auto, 5-hour or 7-day), the share of that limit at which the ice starts to form (0% to 95% in steps of 5, 75% by default; below it there is no ice, and from it to 100% the ice grows from none to full), whether notifications are sent, the clock, the snow, and the keeper's safety. The clock row writes every time of day as 24-hour (`13:05`, the default) or 12-hour (`1:05 PM`): the reset times in the top bar, on a ship's label and in the panel, in notifications, in the token usage hours and in the time the keeper's `usage.md` was written. It is the `clock` setting in the settings file, `"24h"` or `"12h"`; the days and dates around the times do not change. The snow row sets how much snow falls: off, light, normal (the default), heavy or extra heavy. It is the `snow` setting in the settings file, `"off"`, `"light"`, `"normal"`, `"heavy"` or `"extra"`, and takes effect on the next tick. Use `j` `k` to pick a row, `h` `l` to change it and `Esc` to close. Changes are saved to `~/.config/ccworld/settings.json`.
@@ -116,7 +130,7 @@ The events, by area (`--debug` writes info, warn and error; `CCWORLD_DEBUG=trace
 | Area and event | Level | Fields |
 |---|---|---|
 | `app` `resize` | info | `cols`, `rows` |
-| `keys` `key` | trace | `key` (a name such as `Tab`, `Enter`, `Esc`; a command letter as itself; any other character just `char`), `mode` (`fleet`, `rename`, `settings`, `usage` for the token table, `watch`, `small`). Characters typed into the rename editor are always `char`. |
+| `keys` `key` | trace | `key` (a name such as `Tab`, `Enter`, `Esc`; a command letter as itself; any other character just `char`), `mode` (`fleet`, `rename`, `settings`, `usage` for the token table, `watch`, `legend`, `small`). Characters typed into the rename editor are always `char`. |
 | `keys` `paste` | trace | `mode`, `text` (only `<N chars>`) |
 | `app` `rename` | info | `id`, `action` (`set` or `clear`), `name` (only `<N chars>`), `saved` |
 | `sessions` `added`, `removed`, `state` | info | `id`, `state` or `from` and `to`, `reason` (a hook event name such as `Stop`, `found`, `restarted`, `session_end`, `process_gone`, `file_gone`, `session file`) |

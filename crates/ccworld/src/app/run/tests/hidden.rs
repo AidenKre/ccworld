@@ -32,6 +32,14 @@ fn a_hidden_tab_draws_nothing_until_focus_returns_and_then_at_once() {
     }
     assert_eq!(term.fake.frames.len(), 2, "paused");
     assert_eq!(term.fake.notes.len(), 1, "notices still go out");
+    let titles = &term.fake.titles;
+    assert_eq!(
+        titles.len(),
+        2,
+        "the title follows while hidden: {titles:?}"
+    );
+    assert_eq!(titles[0], "ccworld");
+    assert!(titles[1].starts_with("1 needs you: "), "{titles:?}");
     let got = counters.take();
     assert_eq!((got.frames, got.bytes), (0, 0));
     assert_eq!(got.hidden_ticks, 14, "every paused tick, and no other");

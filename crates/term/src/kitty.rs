@@ -12,14 +12,13 @@ use crate::textsize::{PROBE, scale_supported};
 use crate::tty::outbox::Outbox;
 use crate::tty::{ENTER, MARK, Runner, save_and_raw, size, write_all_blocking};
 use crate::worker::Worker;
-use crate::{Caps, Frame, Input, Notification, PresentStats, Terminal};
+use crate::{Caps, Frame, Input, Notification, PresentStats, Terminal, WriteTimer};
 use leave::{EXIT_QUIET, EXIT_WAIT, put_back_after, read_out};
 pub use leave::{put_back, put_back_once};
+pub use parts::Parts;
 pub use signals::{end_by_signal, first_signal, register_signals};
 use std::collections::VecDeque;
-use std::fs::File;
 use std::io::{self, Write};
-use std::os::fd::AsFd;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -28,9 +27,11 @@ use std::time::{Duration, Instant};
 
 mod images;
 mod leave;
+mod parts;
 mod room;
 mod shown;
 mod signals;
+mod title;
 mod touched;
 
 #[cfg(test)]
@@ -66,44 +67,6 @@ pub enum Incoming {
     Bytes(Vec<u8>, Instant),
     /// An answer that is already an `Input`, passed through as it is.
     Reply(Input),
-}
-
-/// What `Kitty::start` needs, so that tests can hand in fakes for every piece.
-pub struct Parts {
-    /// Where escape bytes go: the terminal.
-    pub out: Box<dyn Write + Send>,
-    /// Standard input's bytes and remote answers.
-    pub incoming: mpsc::Receiver<Incoming>,
-    /// Runs `stty`.
-    pub runner: Box<dyn Runner>,
-    /// How long to wait for the answers to the text-size probe.
-    pub probe_timeout: Duration,
-    /// Holds the number of the latest termination signal, 0 until one arrives; see
-    /// `register_signals`.
-    pub signalled: Arc<AtomicUsize>,
-}
-
-impl Parts {
-    /// Parts writing to standard output, with `PROBE_TIMEOUT`, whose `signalled` number is set
-    /// by SIGTERM, SIGHUP and SIGQUIT from here on (`register_signals`). Fails when a handler
-    /// cannot be installed.
-    pub fn stdout(
-        incoming: mpsc::Receiver<Incoming>,
-        runner: Box<dyn Runner>,
-    ) -> io::Result<Parts> {
-        let signalled = Arc::default();
-        register_signals(&signalled)?;
-        // A descriptor of its own: `io::stdout` has a lock, which the thread that called
-        // holds for as long as the program runs.
-        let out = File::from(io::stdout().as_fd().try_clone_to_owned()?);
-        Ok(Parts {
-            out: Box::new(out),
-            incoming,
-            runner,
-            probe_timeout: PROBE_TIMEOUT,
-            signalled,
-        })
-    }
 }
 
 /// The kitty terminal, in raw mode on the alternate screen from `start` until dropped.
@@ -150,6 +113,8 @@ pub struct Kitty {
     first_signal: OnceLock<i32>,
     /// The pictures over the cells.
     images: images::Images,
+    /// The window's title.
+    title: title::Title,
 }
 
 impl Kitty {
@@ -179,6 +144,7 @@ impl Kitty {
             signalled: parts.signalled,
             first_signal: OnceLock::new(),
             images: images::Images::default(),
+            title: title::Title::default(),
         };
         // From here every early return drops `kitty`, which leaves the full screen and
         // restores whatever was saved.
@@ -213,10 +179,12 @@ impl Kitty {
         let (dirty, held) = (Arc::clone(&self.dirty), Arc::clone(&self.held));
         let owner = thread::current().id();
         let drew = self.images.drew();
+        let titled = self.title.saved();
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             if thread::current().id() == owner {
                 images::drop_once(&mut io::stdout(), &done, &drew);
+                title::restore_once(&mut io::stdout(), &done, &titled);
                 put_back_once(&mut io::stdout(), &runner, saved.as_deref(), (&done, owner));
                 previous(info);
             } else if done.load(Ordering::SeqCst) {
@@ -424,6 +392,14 @@ impl Terminal for Kitty {
         self.last
     }
 
+    fn time_writes(&mut self, timer: WriteTimer) {
+        self.out.time_writes(timer);
+    }
+
+    fn set_title(&mut self, title: &str) {
+        self.title.set(&mut self.out, title);
+    }
+
     fn notify(&mut self, n: &Notification) -> io::Result<()> {
         self.out.post(&mut notification_bytes(n)?)
     }
@@ -469,6 +445,7 @@ impl Drop for Kitty {
     fn drop(&mut self) {
         if !self.restored.swap(true, Ordering::SeqCst) {
             images::drop_all(&mut self.out, &self.images.drew());
+            title::restore(&mut self.out, &self.title.saved());
             let incoming = &self.incoming;
             put_back_after(
                 &mut self.out,

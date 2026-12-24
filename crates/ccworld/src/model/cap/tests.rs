@@ -185,3 +185,28 @@ fn a_working_ship_with_no_turn_start_goes_before_one_with_a_start() {
     ships.push(ship("none", Activity::Working));
     assert_eq!(hidden_ids(&ships), set(&["none"]));
 }
+
+#[test]
+fn a_selected_hidden_ship_takes_the_place_of_the_least_important_of_its_zone() {
+    let mut ships: Vec<Session> = (0..10).map(|i| working(&format!("w{i}"), i)).collect();
+    ships.extend([anchored("a1", 5), anchored("a2", 9)]);
+    ships.extend([anchored("a3", 1), done("d", 2)]);
+    let hidden = hidden_ids(&ships);
+    assert_eq!(hidden.iter().collect::<Vec<_>>(), ["a1", "a3"]);
+    // Done and anchored lie in one zone: the longest anchored of those drawn stands down.
+    assert_eq!(stand_down(&ships, &hidden, "a3"), Some("a2"));
+    // A drawn ship needs nobody to stand down, and neither does one that is gone.
+    assert_eq!(stand_down(&ships, &hidden, "w0"), None);
+    assert_eq!(stand_down(&ships, &hidden, "no such ship"), None);
+}
+
+#[test]
+fn a_zone_with_no_ship_drawn_takes_the_least_important_of_all() {
+    let mut ships: Vec<Session> = (0..12)
+        .map(|i| blocked(&format!("b{i}"), 100 + i))
+        .collect();
+    ships.push(done("d", 1));
+    let hidden = hidden_ids(&ships);
+    assert_eq!(hidden.iter().collect::<Vec<_>>(), ["d"]);
+    assert_eq!(stand_down(&ships, &hidden, "d"), Some("b0"));
+}

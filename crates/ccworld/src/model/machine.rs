@@ -154,6 +154,11 @@ pub struct Tracker {
     agents: BTreeSet<String>,
     doing: Option<String>,
     turn_start: Option<u64>,
+    /// When the running turn's prompt was sent, as its hook said; `turn_start` may instead be
+    /// a time ccworld only saw the session busy at.
+    prompted_ms: Option<u64>,
+    /// The start and end of the newest turn whose hooks told both.
+    turn: Option<(u64, u64)>,
     /// Time of a `Stop` not yet shown as `Done`, because the session file still said busy and
     /// the turn's own `Stop` hooks may send the agent back to work (decision 0197).
     held_stop_ms: Option<u64>,
@@ -202,6 +207,8 @@ impl Tracker {
             agents: BTreeSet::new(),
             doing: None,
             turn_start: None,
+            prompted_ms: None,
+            turn: None,
             held_stop_ms: None,
             worked_ms: None,
             saw_hooks: false,
@@ -293,6 +300,15 @@ impl Tracker {
     #[must_use]
     pub fn turn_started_ms(&self) -> Option<u64> {
         self.turn_start
+    }
+
+    /// The start and end of the turn a `Done` session finished, when hooks told both.
+    #[must_use]
+    pub fn finished_turn(&self) -> Option<(u64, u64)> {
+        let Activity::Done { since_ms } = self.activity else {
+            return None;
+        };
+        self.turn.filter(|(_, end)| *end == since_ms)
     }
 
     /// The plan limit this session hit, while it holds.
@@ -407,6 +423,7 @@ impl Tracker {
         }
         if next != Activity::Working {
             self.turn_start = None;
+            self.prompted_ms = None;
         }
         if let Activity::Error { message, since_ms } = &next
             && !matches!(self.activity, Activity::Error { .. })

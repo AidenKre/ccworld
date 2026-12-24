@@ -4,10 +4,22 @@
 //!
 //! Must not know: how the profiler stores or writes them.
 
+use std::sync::Arc;
+
+use ccworld_term::Terminal;
+
 use crate::app::recorder::{Recorder, Tick};
 use crate::model::types::{Activity, FleetView};
 use crate::profile::{Context, Counters};
 use crate::ui::compose::{Fit, fit};
+
+/// Has `term` tell `counters` how long each of its writes takes: figures of their own, in no
+/// frame's time.
+pub fn time_writes(term: &mut dyn Terminal, counters: Arc<Counters>) {
+    term.time_writes(Box::new(move |took| {
+        counters.record_write(u64::try_from(took.as_micros()).unwrap_or(u64::MAX));
+    }));
+}
 
 impl Recorder for Counters {
     fn tick(&self, tick: &Tick<'_>) {

@@ -105,7 +105,8 @@ fn thirteen_blocked_draw_twelve_and_hide_one() {
     );
 }
 
-/// R41, R35: Tab reaches a hidden Blocked ship, the panel names it, and it is not drawn.
+/// R41, R35: Tab reaches a hidden Blocked ship, the panel names it, and while it is selected it
+/// is drawn in place of the next to give up its place (docs/decisions/0200).
 #[test]
 fn tab_reaches_a_hidden_blocked_ship_and_the_panel_shows_it() {
     let (f, _) = crowd(13, 0);
@@ -118,7 +119,9 @@ fn tab_reaches_a_hidden_blocked_ship_and_the_panel_shows_it() {
     let panel = row_text(&draw(&v, Some(ship), &[]), 37);
     assert!(panel.contains("wants Bash"), "{panel}");
     let (_, last) = drawn(&v, sel.get());
-    assert!(!last.contains(&"b00".to_owned()));
+    assert!(last.contains(&"b00".to_owned()), "{last:?}");
+    assert!(!last.contains(&"b01".to_owned()), "{last:?}");
+    assert_eq!(last.len(), MAX_SHIPS);
     // Shift-Tab from the tail wraps to the head, the hidden ship, too.
     let mut back = Selection::default();
     back.step_queue(false, &v);

@@ -358,6 +358,9 @@ fn line_one(s: &Session, view: &FleetView, now_ms: u64, local: LocalTime) -> Vec
         out.extend([seg(words, Tone::Text), seg(SEP, Tone::Dim)]);
     }
     out.push(seg(truncate(&text, MAX), tone));
+    if let Some(words) = turn_words(s, view) {
+        out.extend([seg(SEP, Tone::Dim), seg(words, Tone::Text)]);
+    }
     if let Some(c) = chill(s, now_ms) {
         out.push(seg(SEP, Tone::Dim));
         out.push(seg(cold::panel_text(&c), Tone::Bright));
@@ -366,6 +369,25 @@ fn line_one(s: &Session, view: &FleetView, now_ms: u64, local: LocalTime) -> Vec
         out.extend([seg(SEP, Tone::Dim), words]);
     }
     out
+}
+
+/// How big the turn `s` finished was, as far as it is known: `took 38m · 14 files edited`.
+fn turn_words(s: &Session, view: &FleetView) -> Option<String> {
+    let size = view.turns.get(&s.id)?;
+    if !matches!(s.activity, Activity::Done { .. }) {
+        return None;
+    }
+    let mut words = format!("took {}", ago(size.took_ms));
+    if size.files > 0 {
+        let more = if size.more { "+" } else { "" };
+        let noun = if size.files == 1 && !size.more {
+            "file"
+        } else {
+            "files"
+        };
+        words = format!("{words}{SEP}{}{more} {noun} edited", size.files);
+    }
+    Some(words)
 }
 
 /// Whether what `s` waits for or failed at comes before anything else said of it: blocked, in
@@ -467,3 +489,5 @@ mod tests_hours;
 mod tests_keeper;
 #[cfg(test)]
 mod tests_rate;
+#[cfg(test)]
+mod tests_turn;

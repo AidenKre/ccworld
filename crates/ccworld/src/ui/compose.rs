@@ -378,6 +378,7 @@ impl Composer {
         shown::dress(scene, (self.snow, &self.catch), self.afloat.on);
         // Before the ships move: a new size snaps them to their slots instead of sailing them.
         self.harbour.resize(scene.view());
+        self.harbour.select(input.selected);
         let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
         chill(&mut placed, view, input.now_ms);
         self.harbour.bands.note(&placed, view);

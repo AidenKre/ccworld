@@ -276,3 +276,22 @@ fn a_stop_during_a_plan_limit_is_not_held() {
     assert!(matches!(t.activity(), Activity::Limited { .. }));
     assert_eq!(poll(&mut t, STOP, &busy, &[ev(STOP, "Stop")]), done(STOP));
 }
+
+#[test]
+fn a_held_stop_tells_the_turns_times_only_once_it_is_done() {
+    let busy = status(BUSY, 1_000);
+    let mut t = stopped(&busy);
+    assert_eq!(t.finished_turn(), None);
+    poll(&mut t, 4_000, &status(IDLE, 3_500), &[]);
+    assert_eq!(t.finished_turn(), Some((1_000, STOP)));
+}
+
+#[test]
+fn a_turn_sent_back_to_work_by_its_stop_hooks_is_timed_to_its_last_stop() {
+    let mut t = stopped(&status(BUSY, 1_000));
+    let events = [ev(2_500, "PostToolUse"), ev(3_000, "Stop")];
+    poll(&mut t, 3_100, &status(BUSY, 1_000), &events);
+    assert_eq!(t.finished_turn(), None);
+    poll(&mut t, 4_000, &status(IDLE, 3_500), &[]);
+    assert_eq!(t.finished_turn(), Some((1_000, 3_000)));
+}
