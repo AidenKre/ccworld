@@ -167,6 +167,11 @@ pub(crate) struct Machine {
     error_line_at: Option<u64>,
     /// When the session file was last written as idle by a step, if it still says so.
     idle_since: Option<u64>,
+    /// When the session file was written as busy, if it still says so.
+    busy_since: Option<u64>,
+    /// When a `Stop` turned the busy file idle: until the app has read that, it holds the
+    /// turn as running (decision 0197).
+    stopped: Option<u64>,
     /// When the plan limit lifts, while the session is held by it, when its line was written,
     /// and whether one was met.
     limit_until: Option<u64>,
@@ -195,6 +200,8 @@ impl Machine {
             since: 0,
             error_line_at: None,
             idle_since: None,
+            busy_since: None,
+            stopped: None,
             limit_until: None,
             limit_at: 0,
             limit_met: false,
@@ -414,6 +421,7 @@ impl Machine {
     /// The session file was written by a step: `idle` at `now`, or busy.
     pub(crate) fn file(&mut self, idle: bool, now: u64) {
         self.idle_since = idle.then_some(now);
+        self.busy_since = (!idle).then_some(now);
         if !idle {
             self.newest = self.newest.max(now);
             // A busy status newer than the line is a turn begun after it.
@@ -421,6 +429,24 @@ impl Machine {
                 self.release();
             }
         }
+    }
+
+    /// Claude Code turns a busy file idle when a turn's `Stop` hooks are done. True when that
+    /// write is made: the screen may then show the turn running until the app has read it.
+    pub(crate) fn stop_file(&mut self, now: u64) -> bool {
+        let writes = self.busy_since.is_some();
+        if writes {
+            self.file(true, now);
+            self.stopped = (self.state != State::Limit).then_some(now);
+        }
+        writes
+    }
+
+    /// Whether the app may still hold a `Stop` at `now`: what comes meanwhile may drop it
+    /// (decision 0197), which the screen then shows or not by the moment of the read.
+    pub(crate) fn stop_unread(&self, now: u64) -> bool {
+        self.stopped
+            .is_some_and(|at| now > at && now < at.saturating_add(READ_LAG_MS))
     }
 
     /// Whether an event landed while a transcript line's effect was still on its way to the

@@ -7,6 +7,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
 use ccworld::app::run::TICK_MS;
+use ccworld::claude::sessions::{SessionStatus, parse_session};
 use ccworld_term::Input;
 
 use super::Case;
@@ -152,6 +153,9 @@ impl Case {
             let text = self.session_text(slot, "busy", self.now);
             Case::put(&self.session_path(slot), text.as_bytes(), false);
         }
+        if ev == Ev::Stop && self.names[usize::from(slot)].is_some() {
+            self.stop_file(slot);
+        }
         let transcript = self
             .paths
             .projects_dir()
@@ -165,6 +169,20 @@ impl Case {
             &format!("toolu_{slot}_{}", self.asking[usize::from(slot)]),
         );
         self.hook(&bytes);
+    }
+
+    /// Claude Code turns a session file from busy to idle once a turn's `Stop` hooks are done.
+    /// A file that is gone, damaged or not busy is left alone.
+    fn stop_file(&self, slot: u8) {
+        let path = self.session_path(slot);
+        let busy = fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| parse_session(&text))
+            .is_some_and(|f| f.status == Some(SessionStatus::Busy));
+        if busy {
+            let text = self.session_text(slot, "idle", self.now);
+            Case::put(&path, text.as_bytes(), false);
+        }
     }
 
     fn rewrite_file(&self, slot: u8, kind: FileKind) {

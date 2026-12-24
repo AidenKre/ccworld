@@ -14,6 +14,8 @@ mod tests_edges;
 #[cfg(test)]
 mod tests_error;
 #[cfg(test)]
+mod tests_hold;
+#[cfg(test)]
 mod tests_interrupt;
 #[cfg(test)]
 mod tests_late;
@@ -152,6 +154,9 @@ pub struct Tracker {
     agents: BTreeSet<String>,
     doing: Option<String>,
     turn_start: Option<u64>,
+    /// Time of a `Stop` not yet shown as `Done`, because the session file still said busy and
+    /// the turn's own `Stop` hooks may send the agent back to work (decision 0197).
+    held_stop_ms: Option<u64>,
     /// When the newest event that shows the main agent working came: its own tool result, a
     /// subagent it started or a compaction. A transcript error older than it is stale (R16).
     worked_ms: Option<u64>,
@@ -197,6 +202,7 @@ impl Tracker {
             agents: BTreeSet::new(),
             doing: None,
             turn_start: None,
+            held_stop_ms: None,
             worked_ms: None,
             saw_hooks: false,
             interrupted_ms: None,
@@ -223,7 +229,7 @@ impl Tracker {
             _ => None,
         };
         for ev in s.events {
-            hooks::apply(self, ev, &mut out);
+            hooks::apply(self, s.file, ev, &mut out);
         }
         fallback::apply(self, s, &mut out);
         if let Some(since_ms) = blocked_ms
@@ -338,6 +344,7 @@ impl Tracker {
         {
             return;
         }
+        self.held_stop_ms = None;
         // A waiting block already notified, so a prompt that arrives late does not repeat it.
         let first = !matches!(self.activity, Activity::Blocked { .. });
         let call = Call::of(ev);
@@ -393,6 +400,8 @@ impl Tracker {
             self.show_blocks();
             return false;
         }
+        // Whatever moves the session, work going on included, leaves a held `Stop` behind.
+        self.held_stop_ms = None;
         if matches!(self.activity, Activity::Blocked { .. }) || next != Activity::Working {
             self.doing = None;
         }
