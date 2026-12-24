@@ -335,7 +335,11 @@ fn choosing_the_seven_day_limit_changes_the_next_frames_ice() {
 
 #[test]
 fn a_window_too_small_for_the_picture_shows_only_the_size_message_with_settings_open() {
-    for size in [(50, 20), (100, 30)] {
+    let notice = "window too small: need 136 x 40";
+    for (size, rest) in [
+        ((50, 20), String::new()),
+        ((100, 30), ", have 100 x 30; use a smaller font".to_string()),
+    ] {
         let r = rig("set-small");
         r.hooks();
         let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
@@ -344,10 +348,7 @@ fn a_window_too_small_for_the_picture_shows_only_the_size_message_with_settings_
         term.fake.size = size;
         app.tick(&mut src, &mut term, START).unwrap();
         let shown = last(&term);
-        let want = format!(
-            "window too small: need 136 x 40, have {} x {}",
-            size.0, size.1
-        );
+        let want = format!("{notice}{rest}; q quits");
         let line = shown.lines().nth(usize::from(size.1 / 2)).unwrap();
         assert_eq!(line.trim(), want);
         assert!(!shown.contains("settings"), "{shown}");
