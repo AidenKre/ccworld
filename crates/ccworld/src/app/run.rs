@@ -51,6 +51,10 @@ pub const PREFS_CHECK_MS: u64 = 5_000;
 const PRUNE_MS: u64 = 60_000;
 /// Most notices held at once; past it the oldest is sent without waiting.
 const HELD_MAX: usize = 64;
+/// Shown while a settings file that was read before cannot be read now.
+pub const SETTINGS_KEPT: &str = "settings.json cannot be read: using the last good settings";
+/// Shown while the settings file has never been read.
+pub const SETTINGS_UNREAD: &str = "settings.json cannot be read: using the defaults";
 /// Shown when Claude Code runs no ccworld hooks, so blocked sessions go unseen.
 pub const NO_HOOKS: &str = "no hooks: run ccworld setup";
 
@@ -231,7 +235,9 @@ impl App {
 
     /// Reads the settings file again if it changed, whenever it was last looked at.
     pub(crate) fn take_prefs_change(&mut self) {
-        if self.prefs_file.reload_if_changed() {
+        // What is in force stays so while the file cannot be read, a choice that could not be
+        // saved included.
+        if self.prefs_file.reload_if_changed() && self.prefs_file.problem().is_none() {
             let was = self.prefs.snow;
             self.prefs = self.prefs_file.prefs();
             if self.prefs.snow != was {
@@ -241,6 +247,16 @@ impl App {
                 screen.set_prefs(&self.prefs);
             }
         }
+    }
+
+    /// The top bar's words about a settings file that cannot be read.
+    fn settings_notice(&self) -> Option<&'static str> {
+        self.prefs_file.problem()?;
+        Some(if self.prefs_file.has_read() {
+            SETTINGS_KEPT
+        } else {
+            SETTINGS_UNREAD
+        })
     }
 
     /// Persists renames `/clear` carried to a new id, marks the live sessions' renames seen on

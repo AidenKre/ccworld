@@ -125,7 +125,8 @@ impl Prefs {
 /// What a stat said about the file: modification time and size, `None` for no file.
 type Stamp = Option<(SystemTime, u64)>;
 
-/// The settings file: its parsed content, kept whole, and why it could not be read, if so.
+/// The settings file: its content as last read, kept whole, and why it cannot be read now, if
+/// so (docs/decisions/0191).
 pub struct PrefsFile {
     path: PathBuf,
     raw: Option<Value>,
@@ -220,7 +221,8 @@ fn link_target_within(path: &Path, max_hops: usize) -> io::Result<PathBuf> {
 
 impl PrefsFile {
     /// Reads `path`; never fails. A missing file is all defaults and creates nothing; a
-    /// damaged one is all defaults with a [`problem`](Self::problem) and refuses writes.
+    /// damaged one is all defaults with a [`problem`](Self::problem) and refuses writes. One
+    /// damaged later keeps what was last read from it.
     pub fn load(path: PathBuf) -> PrefsFile {
         let mut file = PrefsFile {
             path,
@@ -242,14 +244,15 @@ impl PrefsFile {
 
     fn read_again(&mut self) {
         self.stamp = stamp(&self.path);
-        (self.raw, self.problem) = match read(&self.path) {
-            Found::Missing => (Some(Value::Object(Vec::new())), None),
-            Found::Object(v) => (Some(v), None),
-            Found::Problem(p) => (None, Some(truncate(&clean(&p), MAX_PROBLEM))),
-        };
+        self.problem = None;
+        match read(&self.path) {
+            Found::Missing => self.raw = Some(Value::Object(Vec::new())),
+            Found::Object(v) => self.raw = Some(v),
+            Found::Problem(p) => self.problem = Some(truncate(&clean(&p), MAX_PROBLEM)),
+        }
     }
 
-    /// The settings in the file; a missing key or a bad value gives its default.
+    /// The settings in the file as last read; a missing key or a bad value gives its default.
     pub fn prefs(&self) -> Prefs {
         let default = Prefs {
             keeper: self.builtin.clone(),
@@ -290,12 +293,18 @@ impl PrefsFile {
 
     /// The keeper's launch profile: `builtin`, with every field the file's `keeper` object
     /// gives a usable value for laid over it. Another directory from the file drops the notes
-    /// file of `builtin`. A missing or damaged file is `builtin`.
+    /// file of `builtin`. A missing file, or one never read, is `builtin`.
     pub fn keeper(&self, builtin: &Profile) -> Profile {
         keeper::read(self.raw.as_ref(), builtin)
     }
 
-    /// Why the file could not be read, in plain words of at most 60 cells.
+    /// Whether [`prefs`](Self::prefs) gives what was once read, not only the defaults for want
+    /// of it.
+    pub fn has_read(&self) -> bool {
+        self.raw.is_some()
+    }
+
+    /// Why the file cannot be read, in plain words of at most 60 cells.
     pub fn problem(&self) -> Option<&str> {
         self.problem.as_deref()
     }
@@ -316,7 +325,7 @@ impl PrefsFile {
         // A same-size edit within one timestamp tick would slip past `reload_if_changed`, so
         // read unconditionally.
         self.read_again();
-        let Some(raw) = &self.raw else {
+        let (Some(raw), None) = (&self.raw, &self.problem) else {
             return Err(io::Error::new(
                 ErrorKind::InvalidData,
                 "the settings file could not be read",
@@ -354,16 +363,22 @@ impl PrefsFile {
         Ok(())
     }
 
-    /// Re-reads the file if its modification time or size changed; true if it did.
+    /// Re-reads the file if its modification time or size changed, or if it could not be read
+    /// last time; true if it changed or now reads differently.
     pub fn reload_if_changed(&mut self) -> bool {
-        if stamp(&self.path) == self.stamp {
+        let same = stamp(&self.path) == self.stamp;
+        // Permissions given back move neither the time nor the size.
+        if same && self.problem.is_none() {
             return false;
         }
+        let was = (self.raw.clone(), self.problem.clone());
         self.read_again();
-        true
+        !same || was != (self.raw.clone(), self.problem.clone())
     }
 }
 
+#[cfg(test)]
+mod broken_tests;
 #[cfg(test)]
 mod snow_tests;
 #[cfg(test)]

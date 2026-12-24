@@ -52,6 +52,13 @@ impl App {
         }
         // The keeper's safety is in that file, so an edit counts at once.
         self.take_prefs_change();
+        // What the file asks of the keeper is unknown, so none is opened on a guess.
+        if self.prefs_file.problem().is_some() {
+            let line = "keeper not opened: settings.json cannot be read".to_owned();
+            self.keeper_said = Some(line.clone());
+            self.raise(line, now_ms);
+            return;
+        }
         self.composer.press_lighthouse(self.anim_ms);
         self.keeper_wait = Some((self.keeper_start)(&self.prefs.keeper, now_ms));
     }
