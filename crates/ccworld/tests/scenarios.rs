@@ -264,6 +264,31 @@ fn with_hooks_an_idle_file_and_no_event_for_5_s_anchors_the_ship() {
     w.sees(0, "usage unknown · 1 session · 0/min · 0 need you");
 }
 
+/// Decision 0197: a `Stop` while the file still says busy is not yet the turn's end, since the
+/// person's own `Stop` hooks may send the agent back to work.
+#[test]
+fn a_stop_is_done_only_once_the_file_stops_saying_busy() {
+    let mut w = World::new("busy", start() - 5_000, true);
+    w.tick_at(start());
+    let prompt = format!(
+        r#"{{{},"prompt":"coil the ropes"}}"#,
+        w.common("UserPromptSubmit")
+    );
+    w.hook(&prompt);
+    w.advance(2_000);
+    let stop = format!("{{{}}}", w.common("Stop"));
+    w.hook(&stop);
+    w.advance(30_000);
+    w.is(State::Working);
+    w.sees(PANEL_ROW, "harbour ── working");
+    w.is_unknown();
+    w.session("idle", w.now.get());
+    w.advance(1_200);
+    w.is(State::Done);
+    w.sees(PANEL_ROW, "harbour ── finished 31s ago");
+    w.sees(0, "usage unknown · 1 session · 0/min · 1 need you");
+}
+
 /// A transcript `assistant` error line in Claude Code's key order, decoys first.
 fn rate_limit_line(sec: u64, resets_at_s: u64) -> String {
     let decoy = r#""parentUuid":"p \"type\":\"user\",\"timestamp\":\"2001-01-01T00:00:00Z\",\"error\":\"server_error\"""#;
