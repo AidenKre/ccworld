@@ -406,6 +406,10 @@ pub fn run(
         for input in term.poll_input(Duration::from_millis(wait)) {
             keys.note(&input);
             app.handle_polled(&input, sources, term, clock());
+            // What was typed shows without waiting for the next tick.
+            if app.take_echo() {
+                keys.owe();
+            }
         }
         if app.quit_requested() || term.signalled().is_some() {
             return Ok(());

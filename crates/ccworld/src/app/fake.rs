@@ -7,7 +7,7 @@ use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::time::Duration;
 
-use ccworld_term::{Caps, Frame, Input, Notification, Sprite, Terminal};
+use ccworld_term::{Caps, Frame, Input, Notification, Sprite, Terminal, Typed};
 
 /// A terminal that answers nothing on its own: a test pushes each answer (`Input::Switched`,
 /// `Input::Focused`) into `inputs`, so it decides when and what arrives.
@@ -44,6 +44,10 @@ pub struct FakeTerminal {
     pub screens: bool,
     /// The pid of every `request_screen` call, oldest first.
     pub screen_asks: Vec<u32>,
+    /// Every `send_typed` call as (pid, window, what), oldest first.
+    pub typed: Vec<(u32, u64, Typed)>,
+    /// What the last `set_typing` said.
+    pub typing: bool,
     /// How many `close_screen` calls were made.
     pub screen_closes: usize,
 }
@@ -127,6 +131,14 @@ impl Terminal for FakeTerminal {
 
     fn request_screen(&mut self, pid: u32) {
         self.screen_asks.push(pid);
+    }
+
+    fn send_typed(&mut self, pid: u32, window: u64, what: Typed) {
+        self.typed.push((pid, window, what));
+    }
+
+    fn set_typing(&mut self, typing: bool) {
+        self.typing = typing;
     }
 
     fn close_screen(&mut self) {

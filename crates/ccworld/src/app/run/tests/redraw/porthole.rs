@@ -53,6 +53,28 @@ fn the_hint_names_the_porthole_only_where_one_can_be_opened() {
 }
 
 #[test]
+fn a_typed_keys_effect_is_on_screen_before_the_next_tick() {
+    let keys = [
+        (210, key(Key::Char('p'))),
+        (300, screen(12, "Run it?\r\n")),
+        (610, key(Key::Char('i'))),
+        (810, key(Key::Char('y'))),
+        (900, screen(12, "Run it? y\r\n")),
+    ];
+    let term = looked("porthole-echo", &keys, 6);
+    assert_eq!(term.term.fake.screen_asks.first(), Some(&12));
+    assert_eq!(term.term.fake.typed, [(12, 1, Typed::Key(Key::Char('y')))]);
+    assert!(term.shown_at().contains(&900), "{:?}", term.shown_at());
+    // Looking alone, an answer waits for the tick.
+    assert!(!term.shown_at().contains(&300), "{:?}", term.shown_at());
+    let echo = text_of(term.frame_at(900));
+    assert!(
+        echo.contains("Run it? y") && echo.contains("TYPING INTO"),
+        "{echo}"
+    );
+}
+
+#[test]
 fn a_closed_porthole_asks_for_no_screen() {
     let term = looked("porthole-closed", &[], 8);
     assert_eq!(term.term.fake.screen_asks, Vec::<u32>::new());

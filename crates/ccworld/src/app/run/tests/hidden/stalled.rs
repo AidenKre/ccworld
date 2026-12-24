@@ -99,6 +99,12 @@ impl Terminal for Stall {
     fn request_screen(&mut self, pid: u32) {
         self.term.fake.request_screen(pid);
     }
+    fn send_typed(&mut self, pid: u32, window: u64, what: ccworld_term::Typed) {
+        self.term.fake.send_typed(pid, window, what);
+    }
+    fn set_typing(&mut self, typing: bool) {
+        self.term.fake.set_typing(typing);
+    }
     fn close_screen(&mut self) {
         self.term.fake.close_screen();
     }

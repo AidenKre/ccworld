@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use ccworld_json::{Value, parse, write::quote};
 
+use crate::graphics::base64;
 use crate::ls::{OsWindow, parse_ls};
 
 #[cfg(test)]
@@ -331,6 +332,33 @@ impl Remote {
             Some(Value::String(text)) => Ok(text),
             _ => Err("kitty sent no text".to_string()),
         }
+    }
+
+    /// Types `text` into window `id`; as one paste when `paste`, bracketed if the program
+    /// there has asked for that.
+    pub(crate) fn send_text(
+        &self,
+        id: u64,
+        text: &str,
+        paste: bool,
+        deadline: Duration,
+    ) -> Result<(), String> {
+        let bracketed = if paste { "auto" } else { "disable" };
+        let payload = about(
+            id,
+            vec![
+                ("data", format!("base64:{}", base64(text.as_bytes())).into()),
+                ("bracketed_paste", bracketed.into()),
+            ],
+        );
+        self.call("send-text", &payload, deadline).map(|_| ())
+    }
+
+    /// Presses `key`, named as in `kitty.conf`, in window `id`; kitty encodes it as the
+    /// program there has asked keys to be.
+    pub(crate) fn send_key(&self, id: u64, key: &str, deadline: Duration) -> Result<(), String> {
+        let payload = about(id, vec![("keys", Value::Array(vec![key.into()]))]);
+        self.call("send-key", &payload, deadline).map(|_| ())
     }
 }
 

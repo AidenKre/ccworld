@@ -10,6 +10,7 @@ use std::sync::Arc;
 use super::*;
 use crate::app::run::redraw::{KEY_FRAME_MIN_MS as KEY_FRAME_MS, key_frame_ms};
 use crate::profile::Counters;
+use ccworld_term::Typed;
 
 /// A [`Term`] whose keys arrive at set times: a poll returns at the next one if it falls within
 /// the wait, and otherwise takes the whole wait.
@@ -82,6 +83,12 @@ impl Terminal for Timed {
     }
     fn request_screen(&mut self, pid: u32) {
         self.term.fake.request_screen(pid);
+    }
+    fn send_typed(&mut self, pid: u32, window: u64, what: Typed) {
+        self.term.fake.send_typed(pid, window, what);
+    }
+    fn set_typing(&mut self, typing: bool) {
+        self.term.fake.set_typing(typing);
     }
     fn close_screen(&mut self) {
         self.term.fake.close_screen();

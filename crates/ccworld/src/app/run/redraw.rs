@@ -55,6 +55,11 @@ impl KeyFrames {
         self.owed |= matches!(input, Input::Key(_) | Input::Paste(_));
     }
 
+    /// Something a key did has arrived from elsewhere, and is owed a frame.
+    pub(super) fn owe(&mut self) {
+        self.owed = true;
+    }
+
     /// A tick has drawn everything.
     pub(super) fn shown(&mut self) {
         self.owed = false;

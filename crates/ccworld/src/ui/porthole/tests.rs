@@ -18,12 +18,13 @@ fn under() -> Frame {
     Frame::new(COLS, ROWS, Cell::Glyph { ch: '.', style })
 }
 
-fn view(screen: Option<&ScreenText>) -> PortholeView<'_> {
+fn view<'a>(screen: Option<&'a ScreenText>, keys: Keys<'a>) -> PortholeView<'a> {
     PortholeView {
         name: "api",
         state: "permission 2m",
         screen,
         problem: None,
+        keys,
     }
 }
 
@@ -71,12 +72,12 @@ fn numbered_rows(n: usize) -> ScreenText {
 #[test]
 fn a_screen_that_fits_is_shown_whole_under_the_name_and_state() {
     let screen = parse_screen("Do you want to run it?\r\n> 1. Yes\r\n\r\n\r\n", 1);
-    let frame = drawn(&view(Some(&screen)));
+    let frame = drawn(&view(Some(&screen), Keys::Look));
     assert!(row(&frame, AREA.1).contains("┌─ api · permission 2m ─"));
     assert_eq!(line(&frame, 0), "Do you want to run it?");
     assert_eq!(line(&frame, 1), "> 1. Yes");
     assert_eq!(line(&frame, 2), "");
-    assert!(keys_line(&frame).contains(" p/Esc close"));
+    assert!(keys_line(&frame).contains("i type here · p/Esc close"));
     assert!(!keys_line(&frame).contains("cut"));
     // The harbour is left around the box.
     assert_eq!(row(&frame, 0), ".".repeat(usize::from(COLS)));
@@ -85,7 +86,7 @@ fn a_screen_that_fits_is_shown_whole_under_the_name_and_state() {
 #[test]
 fn a_taller_screen_keeps_its_bottom_and_says_what_is_cut() {
     let screen = numbered_rows(SHOWN + 5);
-    let frame = drawn(&view(Some(&screen)));
+    let frame = drawn(&view(Some(&screen), Keys::Look));
     assert_eq!(line(&frame, 0), "line 6");
     assert_eq!(line(&frame, 30), "line 36");
     assert!(keys_line(&frame).contains("close · cut: 5 rows above "));
@@ -110,7 +111,7 @@ fn blank_rows_at_the_bottom_are_not_the_bottom_but_the_cursors_row_is() {
 fn a_wider_screen_is_cut_on_the_right_and_says_so() {
     let long = format!("{}END\r\n", "a".repeat(130));
     let screen = parse_screen(&long, 1);
-    let frame = drawn(&view(Some(&screen)));
+    let frame = drawn(&view(Some(&screen), Keys::Look));
     assert_eq!(line(&frame, 0), "a".repeat(124));
     assert!(keys_line(&frame).contains(" · cut: the right side"));
     let right = row(&frame, AREA.1 + 1);
@@ -118,29 +119,29 @@ fn a_wider_screen_is_cut_on_the_right_and_says_so() {
 
     let both = [long.clone(), "x\r\n".repeat(SHOWN)].concat();
     let screen = parse_screen(&both, 1);
-    let frame = drawn(&view(Some(&screen)));
+    let frame = drawn(&view(Some(&screen), Keys::Look));
     assert!(
         !keys_line(&frame).contains("right"),
         "the long row is above"
     );
     let both = ["x\r\n".repeat(SHOWN), long].concat();
     let screen = parse_screen(&both, 1);
-    let frame = drawn(&view(Some(&screen)));
+    let frame = drawn(&view(Some(&screen), Keys::Look));
     assert!(keys_line(&frame).contains("cut: 1 rows above and the right side"));
     // Trailing spaces past the edge are not a cut.
     let spaces = format!("x{}\r\n", " ".repeat(200));
     let screen = parse_screen(&spaces, 1);
-    assert!(!keys_line(&drawn(&view(Some(&screen)))).contains("cut"));
+    assert!(!keys_line(&drawn(&view(Some(&screen), Keys::Look))).contains("cut"));
 }
 
 #[test]
 fn a_wide_character_at_the_edge_is_never_halved() {
     // 123 cells, then a two-cell character that would take cells 124 and 125.
     let screen = parse_screen(&format!("{}港\r\n", "a".repeat(123)), 1);
-    let frame = drawn(&view(Some(&screen)));
+    let frame = drawn(&view(Some(&screen), Keys::Look));
     assert_eq!(line(&frame, 0), "a".repeat(123));
     let screen = parse_screen("港x\r\n", 1);
-    let frame = drawn(&view(Some(&screen)));
+    let frame = drawn(&view(Some(&screen), Keys::Look));
     assert_eq!(
         frame.get(AREA.0 + INSET + 1, AREA.1 + 1),
         Some(Cell::Covered)
@@ -156,7 +157,7 @@ fn colours_attributes_and_the_cursor_are_drawn() {
          \x1b[?25h\x1b[1;10H",
         1,
     );
-    let frame = drawn(&view(Some(&screen)));
+    let frame = drawn(&view(Some(&screen), Keys::Look));
     let at = |col| style_at(&frame, col, 0);
     let text = tone_rgb(Tone::Text);
     assert_eq!((at(0).fg, at(0).bg), (NAMED[1], NAMED[4]));
@@ -173,11 +174,34 @@ fn colours_attributes_and_the_cursor_are_drawn() {
 }
 
 #[test]
+fn typing_changes_the_frame_and_says_where_the_keys_go() {
+    let screen = numbered_rows(1);
+    let frame = drawn(&view(Some(&screen), Keys::Type));
+    let top = row(&frame, AREA.1);
+    assert!(top.contains("╔═ TYPING INTO api · Ctrl-] stops ═"), "{top}");
+    assert!(row(&frame, AREA.1 + AREA.3 - 1).contains('╚'));
+    assert!(row(&frame, AREA.1 + 1).contains('║'));
+    assert!(
+        keys_line(&frame)
+            .contains("goes to this session, Esc, q and Ctrl-C too · Ctrl-] stops typing")
+    );
+}
+
+#[test]
+fn typing_that_stopped_says_why_and_what_to_press() {
+    let why = "the window is gone";
+    let frame = drawn(&view(None, Keys::Stopped(why)));
+    assert!(keys_line(&frame).contains("typing stopped: the window is gone · Esc to go on"));
+    assert!(!row(&frame, AREA.1).contains("TYPING"));
+}
+
+#[test]
 fn without_a_screen_it_says_why_or_that_it_is_reading() {
-    let frame = drawn(&view(None));
+    let frame = drawn(&view(None, Keys::Look));
     assert_eq!(line(&frame, 0), "reading the window…");
     assert!(keys_line(&frame).contains(" p/Esc close"));
-    let mut said = view(None);
+    assert!(!keys_line(&frame).contains("i type"));
+    let mut said = view(None, Keys::Look);
     (said.problem, said.state) = (Some("kitty remote control is off"), "");
     let frame = drawn(&said);
     assert!(row(&frame, AREA.1 + AREA.3 / 2).contains("kitty remote control is off"));
@@ -187,9 +211,9 @@ fn without_a_screen_it_says_why_or_that_it_is_reading() {
 
 #[test]
 fn a_name_with_control_characters_is_cleaned_and_a_small_frame_gets_nothing() {
-    let mut said = view(None);
+    let mut said = view(None, Keys::Type);
     said.name = "a\x1b]0;x\x07b";
-    assert!(row(&drawn(&said), AREA.1).contains("a]0;xb ·"));
+    assert!(row(&drawn(&said), AREA.1).contains("TYPING INTO a]0;xb ·"));
     let style = Style {
         fg: BG,
         bg: BG,

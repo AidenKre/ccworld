@@ -1,7 +1,7 @@
 //! Everything terminal-specific: escape sequences, kitty protocols, raw mode, the
 //! remote-control socket, a process's `KITTY_*` environment and the words of terminal notices.
 //! The app sees only `Terminal`, `Frame`, `Cell`, `Rgb`, `Input`, `Key`, `Caps`,
-//! `Notification`, `OpenArgs`, `ScreenText` for another session's window, `open()`, `find_program()`, `hide_from_children()` with
+//! `Notification`, `OpenArgs`, `ScreenText` with `Typed` for another session's window, `open()`, `find_program()`, `hide_from_children()` with
 //! `without_hidden()` for the processes it starts, `Sprite` and `Picture` for images over the cells,
 //! and for a tab of its own
 //! `open_or_focus()` and `focus_marked()` with `TabRequest`, `TabProgram`, `Outcome` and `Reason`.
@@ -30,6 +30,7 @@ pub use frame::{Cell, Frame, GlyphCode, MAX_SCALE, Rgb, Style, glyph_code};
 pub use graphics::{Picture, Sprite};
 pub use kitty::end_by_signal;
 pub use pane::{PaneCell, PaneColor, PaneStyle, ScreenText};
+pub use porthole::Typed;
 pub use tab::{Outcome, Reason, TabProgram, TabRequest, focus_marked, open_or_focus};
 pub use tty::{find_program, hide_from_children, without_hidden};
 
@@ -70,6 +71,9 @@ pub enum Key {
     Right,
     /// Control and C.
     CtrlC,
+    /// Control and a letter, in lower case, or `]`. Given only while the terminal is typing
+    /// into another window ([`Terminal::set_typing`]).
+    Ctrl(char),
 }
 
 /// Something that happened at the terminal, or the answer to a queued remote call.
@@ -82,12 +86,22 @@ pub enum Input {
     /// read and thrown away. Never empty, and never given for a paste whose end did not
     /// arrive.
     Paste(String),
-    /// The answer to `Terminal::request_screen`, one for each request.
+    /// A paste that began while typing into another window: `Typed::Paste` of the whole of
+    /// it, or `None` when it was too long or its end never came, and then none of it is given.
+    WholePaste(Option<Typed>),
+    /// The answer to `Terminal::request_screen`, also given after keys were sent.
     Screen {
         /// The session's pid.
         pid: u32,
         /// What its window shows, or plain words saying why that cannot be shown.
         result: Result<ScreenText, &'static str>,
+    },
+    /// Something given to `Terminal::send_typed` was not sent.
+    SendFailed {
+        /// The session's pid.
+        pid: u32,
+        /// Plain words saying why.
+        why: &'static str,
     },
     /// The window now has this many cells.
     Resize {
@@ -240,7 +254,7 @@ pub trait Terminal {
     fn request_visibility(&mut self) {}
 
     /// Whether another session's window can be read and typed into at all. The default says
-    /// it cannot, and then the next two calls do nothing.
+    /// it cannot, and then the next four calls do nothing.
     fn reaches_screens(&self) -> bool {
         false
     }
@@ -248,6 +262,17 @@ pub trait Terminal {
     /// Asks what the window of `pid` shows. Returns at once; one `Input::Screen` for `pid`
     /// answers from a later `poll_input`. The text is never kept by the terminal.
     fn request_screen(&mut self, _pid: u32) {}
+
+    /// Sends `what` to the window of `pid` that gave the screen numbered `window`
+    /// ([`ScreenText::window`]), and to no other, after making sure `pid` is still in its
+    /// foreground. Returns at once. What is sent keeps the order of the calls and is sent at
+    /// most once; an `Input::SendFailed` follows for what was not sent, and then nothing more
+    /// goes to that window number.
+    fn send_typed(&mut self, _pid: u32, _window: u64, _what: Typed) {}
+
+    /// Whether the keys that follow are for another window: every control key is then told
+    /// apart and a paste comes whole. Must be false again as soon as they are the app's.
+    fn set_typing(&mut self, _typing: bool) {}
 
     /// The screen is no longer shown: the window is forgotten.
     fn close_screen(&mut self) {}
