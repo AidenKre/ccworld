@@ -12,7 +12,7 @@ use crate::textsize::{PROBE, scale_supported};
 use crate::tty::outbox::Outbox;
 use crate::tty::{ENTER, MARK, Runner, save_and_raw, size, write_all_blocking};
 use crate::worker::Worker;
-use crate::{Caps, Frame, Input, Notification, PresentStats, Terminal};
+use crate::{Caps, Frame, Input, Notification, PresentStats, Terminal, WriteTimer};
 use leave::{EXIT_QUIET, EXIT_WAIT, put_back_after, read_out};
 pub use leave::{put_back, put_back_once};
 pub use signals::{end_by_signal, first_signal, register_signals};
@@ -422,6 +422,10 @@ impl Terminal for Kitty {
 
     fn last_present(&self) -> PresentStats {
         self.last
+    }
+
+    fn time_writes(&mut self, timer: WriteTimer) {
+        self.out.time_writes(timer);
     }
 
     fn notify(&mut self, n: &Notification) -> io::Result<()> {

@@ -62,6 +62,10 @@ impl Terminal for Quits {
     fn present(&mut self, _: &Frame) -> io::Result<()> {
         Ok(())
     }
+    /// Tells of one write of 7 microseconds as soon as it is asked.
+    fn time_writes(&mut self, timer: ccworld_term::WriteTimer) {
+        timer(Duration::from_micros(7));
+    }
     fn notify(&mut self, _: &Notification) -> io::Result<()> {
         Ok(())
     }
@@ -176,6 +180,11 @@ fn the_flag_leaves_a_private_run_file_named_by_the_start_with_a_header_and_a_fin
         assert_eq!(last.get("final").and_then(Value::as_bool), Some(true));
         assert!(last.get("self_rss_est").is_some());
         assert_eq!(last.get("log_busy_us"), None);
+        let of = |name| last.get(name).and_then(Value::as_u64);
+        assert_eq!(
+            (of("writes"), of("write_mean_us"), of("write_max_us")),
+            (Some(1), Some(7), Some(7))
+        );
     }
 }
 

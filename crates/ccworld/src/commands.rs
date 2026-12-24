@@ -270,6 +270,7 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
     #[cfg(any(test, feature = "dev"))]
     if let Some(profiler) = &profiler {
         app = app.with_profile(profiler.counters());
+        profile_record::time_writes(term.as_mut(), profiler.counters());
     }
     #[cfg(any(test, feature = "dev"))]
     if ctx
