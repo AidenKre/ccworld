@@ -12,7 +12,7 @@ pub(super) const IDLE: bool = false;
 pub(super) const Q: BlockReason = BlockReason::Question;
 pub(super) const PLAN: BlockReason = BlockReason::Plan;
 
-fn file(status: Option<SessionStatus>) -> SessionFile {
+pub(super) fn file(status: Option<SessionStatus>) -> SessionFile {
     SessionFile {
         pid: 42,
         session_id: ID.to_owned(),

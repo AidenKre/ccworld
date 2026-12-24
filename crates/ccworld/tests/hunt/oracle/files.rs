@@ -19,6 +19,9 @@ impl Oracle {
             return self.lose("a session beyond the sixteen had its file rewritten");
         };
         match (kind, s.m.as_mut()) {
+            (FileKind::Busy, Some(m)) if m.stop_unread(now) => {
+                self.lose("a busy status came before the app had read a finished turn's file");
+            }
             (FileKind::Busy | FileKind::Idle, Some(m)) => {
                 m.file(kind == FileKind::Idle, now);
             }
