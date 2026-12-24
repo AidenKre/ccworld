@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPT = fileURLToPath(new URL('./check-quiet.sh', import.meta.url));
-const STEPS = ['guard', 'fmt', 'lint', 'docs', 'test-changed', 'secrets'];
+const STEPS = ['guard', 'fmt', 'lint', 'docs', 'test-suite', 'secrets'];
 
 // The stub appends each step it is asked for to $STUB_LOG and prints a line that must never reach
 // the script's output. The step named by $FAIL_STEP prints $FAIL_LINES numbered lines, the last on
