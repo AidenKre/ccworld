@@ -431,3 +431,16 @@ fn a_new_span_marks_its_top_row_unless_one_was_chosen() {
         assert_eq!(screen.key(Key::Enter, &told.rows), go);
     }
 }
+
+#[test]
+fn an_ended_turn_is_working_done_or_idle() {
+    for (agents, seen, word) in [(1, false, "working"), (0, false, "done"), (0, true, "idle")] {
+        let activity = Activity::Background {
+            since_ms: 0,
+            agents,
+            tasks: 1,
+            seen,
+        };
+        assert_eq!(now_word(Some(&activity)).0, word);
+    }
+}

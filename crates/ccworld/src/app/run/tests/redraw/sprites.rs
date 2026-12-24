@@ -16,7 +16,7 @@ fn crewed(r: &Rig) -> (App, Sources) {
         for agent in ["one", "two"] {
             r.event(&EventLine {
                 ts_ms: START,
-                event: "SubagentStart".to_owned(),
+                event: "SubagentStart".into(),
                 session_id: id.to_owned(),
                 agent_id: Some(agent.to_owned()),
                 ..EventLine::default()

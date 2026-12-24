@@ -17,7 +17,7 @@ fn states_of(pairs: &[(&str, &'static str)]) -> States {
 fn ended(id: &str) -> EventLine {
     EventLine {
         session_id: id.to_string(),
-        event: "SessionEnd".to_string(),
+        event: "SessionEnd".into(),
         ..EventLine::default()
     }
 }
@@ -131,7 +131,7 @@ fn a_state_change_names_both_states_and_the_hook_event_that_came_last() {
         let after = states_of(&[("stexk4m1", "done"), ("stexk4m2", "working")]);
         let stop = |id: &str, event: &str| EventLine {
             session_id: id.to_string(),
-            event: event.to_string(),
+            event: event.into(),
             ..EventLine::default()
         };
         let snap = Snapshot {
@@ -170,7 +170,7 @@ fn nothing_a_session_carries_but_its_short_id_and_state_is_written() {
     let got = capture(Level::Trace, || {
         let secret = EventLine {
             session_id: "prvxk5m1-full".to_string(),
-            event: "UserPromptSubmit".to_string(),
+            event: "UserPromptSubmit".into(),
             detail: Some("delete the production database".to_string()),
             error: Some("boom at /work/ada/private".to_string()),
             transcript_path: Some("/work/ada/.claude/projects/p/prvxk5m1.jsonl".to_string()),
@@ -329,4 +329,15 @@ fn a_timer_for_nobody_with_the_log_off_reads_no_clock() {
     assert!(t.since.is_none());
     t.end(Phase::Poll);
     assert_eq!(t.phases(), [0; 4]);
+}
+
+#[test]
+fn an_ended_turn_is_named_for_its_background_work() {
+    let ended = Activity::Background {
+        since_ms: 1,
+        agents: 1,
+        tasks: 0,
+        seen: false,
+    };
+    assert_eq!(activity_name(&ended), "background");
 }

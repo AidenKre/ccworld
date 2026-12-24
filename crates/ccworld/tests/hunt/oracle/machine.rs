@@ -17,103 +17,10 @@ const READ_LAG_MS: u64 = 1_400;
 /// How long a working session whose file says idle waits before it is anchored (R15).
 const IDLE_FALLBACK_MS: u64 = 5_000;
 
-/// Who an event is about: the main agent, or the one subagent the run has.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Agent {
-    /// No `agent_id`.
-    Main,
-    /// `agent_id` `a1`.
-    Sub,
-}
-
-/// The tools a prompt or its answer names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Tool {
-    /// A shell command.
-    Bash,
-    /// `AskUserQuestion`.
-    Ask,
-    /// `ExitPlanMode`.
-    Plan,
-}
-
-/// One tool call as an event line names it: the tool, what it does (the line's detail), and
-/// its `tool_use_id` when it has one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Call {
-    /// The tool; none for a notice.
-    pub(crate) tool: Option<Tool>,
-    /// Which input the call has, standing for the detail text.
-    pub(crate) detail: u8,
-    /// The `tool_use_id`, as a number.
-    pub(crate) id: Option<u32>,
-}
-
-impl Call {
-    /// Two lines name one call when their ids agree or, when either has none, their tool and
-    /// detail do (R12).
-    fn same(self, other: Call) -> bool {
-        match (self.id, other.id) {
-            (Some(a), Some(b)) => a == b,
-            _ => self.tool == other.tool && self.detail == other.detail,
-        }
-    }
-}
-
-/// What a `SessionStart` says it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Source {
-    /// A new session.
-    Startup,
-    /// `resume` or `clear`: a fresh, idle session.
-    Fresh,
-    /// A compaction: work in progress.
-    Compact,
-}
-
-/// The kinds of hook event the state follows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
-    /// `PermissionRequest` or a prompting `PreToolUse`.
-    Block(Call),
-    /// `Notification` `permission_prompt`.
-    Notice,
-    /// `PostToolUse` or `PostToolUseFailure`.
-    Post(Call),
-    /// `UserPromptSubmit`.
-    Prompt,
-    /// `SubagentStart`.
-    SubStart,
-    /// `SubagentStop`.
-    SubStop,
-    /// `PreCompact`.
-    Compact,
-    /// `SessionStart`.
-    Start(Source),
-    /// `Stop`; true when background tasks run.
-    Stop(bool),
-    /// `StopFailure` with a server error.
-    Fail,
-    /// `StopFailure` with `rate_limit`.
-    FailRate,
-    /// `Notification` `idle_prompt`.
-    Idle,
-    /// An event that changes nothing (`SessionEnd`).
-    Nop,
-}
-
-/// A hook event with the time it is stamped.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Event {
-    /// When the hook ran, in milliseconds.
-    pub(crate) ts: u64,
-    /// Whose it is.
-    pub(crate) agent: Agent,
-    /// What it says.
-    pub(crate) kind: Kind,
-}
-
 mod lines;
+mod types;
+
+pub(crate) use types::{Agent, Call, Event, Kind, Source, Tool};
 
 /// A prompt open on one call.
 #[derive(Clone, Copy, Debug)]
@@ -167,6 +74,14 @@ pub(crate) struct Machine {
     error_line_at: Option<u64>,
     /// When the session file was last written as idle by a step, if it still says so.
     idle_since: Option<u64>,
+    /// When the session file was written as busy, if it still says so.
+    busy_since: Option<u64>,
+    /// When a `Stop` turned the busy file idle: until the app has read that, it holds the
+    /// turn as running (decision 0197).
+    stopped: Option<u64>,
+    /// When the turn ended with agents still running, until the main agent works again
+    /// (decision 0198).
+    ended: Option<u64>,
     /// When the plan limit lifts, while the session is held by it, when its line was written,
     /// and whether one was met.
     limit_until: Option<u64>,
@@ -195,6 +110,9 @@ impl Machine {
             since: 0,
             error_line_at: None,
             idle_since: None,
+            busy_since: None,
+            stopped: None,
+            ended: None,
             limit_until: None,
             limit_at: 0,
             limit_met: false,
@@ -240,7 +158,14 @@ impl Machine {
     /// Moves to `next` once no prompt is open; with one open the session stays blocked.
     fn settle(&mut self, next: State) -> bool {
         self.error_line_at = None;
+        let next = match next {
+            State::Working if self.ended.is_some() => State::Ended,
+            next => next,
+        };
         if self.blocks.is_empty() {
+            if !matches!(next, State::Ended | State::Working) {
+                self.ended = None;
+            }
             self.state = next;
             true
         } else {
@@ -268,6 +193,9 @@ impl Machine {
             return;
         }
         let first = self.blocks.is_empty();
+        if agent == Agent::Main {
+            self.ended = None;
+        }
         match self
             .blocks
             .iter_mut()
@@ -311,6 +239,7 @@ impl Machine {
                 self.close(ev.ts, |a| a == Agent::Main);
                 if !self.blocks.iter().any(|b| b.agent == Agent::Main) {
                     self.pending_rate = None;
+                    self.ended = None;
                     // A turn that began after the limit line ends the hold (R14).
                     if ev.ts > self.limit_at {
                         self.release();
@@ -318,7 +247,11 @@ impl Machine {
                     self.settle(State::Working);
                 }
             }
-            Kind::SubStart | Kind::Compact | Kind::Start(Source::Compact) => {
+            Kind::SubStart => {
+                self.settle(State::Working);
+            }
+            Kind::Compact | Kind::Start(Source::Compact) => {
+                self.ended = None;
                 self.settle(State::Working);
             }
             Kind::SubStop => {
@@ -342,7 +275,10 @@ impl Machine {
                 self.answered[0].ended = Some(self.answered[0].ended.unwrap_or(0).max(ev.ts));
                 if background {
                     self.close(ev.ts, |a| a == Agent::Main);
-                    self.settle(State::Working);
+                    self.ended = Some(ev.ts);
+                    if self.settle(State::Working) {
+                        self.moved_on(ev.ts);
+                    }
                 } else {
                     self.close(ev.ts, |_| true);
                     if self.settle(State::Done) {
@@ -364,6 +300,7 @@ impl Machine {
             Kind::FailRate => {
                 self.pending_rate = Some(ev.ts);
                 self.clear_at = None;
+                self.woke();
             }
             Kind::Idle => {
                 self.raced |= self.pending_rate.is_some() && self.clear_at.is_some();
@@ -379,6 +316,7 @@ impl Machine {
         // A plan limit holds until its reset: the line is read again at every poll and settles the
         // session back into it, unless a prompt is open on the person (R12, R14).
         if self.limit_until.is_some() && self.blocks.is_empty() {
+            self.ended = None;
             self.state = State::Limit;
         }
     }
@@ -393,7 +331,9 @@ impl Machine {
         a.results.push((call, ev.ts));
         // Events go in time order (R12): a result older than the Done or Error it lands
         // after cannot undo it, which clears only by a visit or new work (R16).
-        if matches!(self.state, State::Done | State::Error) && ev.ts < self.since {
+        if matches!(self.state, State::Done | State::Error) && ev.ts < self.since
+            || self.state == State::Ended && self.ended.is_some_and(|end| ev.ts < end)
+        {
             return;
         }
         let resolves = |b: &Block| b.agent == ev.agent && b.since <= ev.ts;
@@ -408,12 +348,29 @@ impl Machine {
         if let Some(i) = own.or(any) {
             self.blocks.remove(i);
         }
+        if ev.agent == Agent::Main {
+            self.ended = None;
+        }
         self.settle(State::Working);
+    }
+
+    /// The main agent works again: the ended turn is past.
+    fn woke(&mut self) {
+        self.ended = None;
+        if self.state == State::Ended {
+            self.state = State::Working;
+        }
+    }
+
+    /// Whether the screen shows an ended turn with its agents out.
+    pub(crate) fn is_ended(&self) -> bool {
+        self.state == State::Ended
     }
 
     /// The session file was written by a step: `idle` at `now`, or busy.
     pub(crate) fn file(&mut self, idle: bool, now: u64) {
         self.idle_since = idle.then_some(now);
+        self.busy_since = (!idle).then_some(now);
         if !idle {
             self.newest = self.newest.max(now);
             // A busy status newer than the line is a turn begun after it.
@@ -421,6 +378,24 @@ impl Machine {
                 self.release();
             }
         }
+    }
+
+    /// Claude Code turns a busy file idle when a turn's `Stop` hooks are done. True when that
+    /// write is made: the screen may then show the turn running until the app has read it.
+    pub(crate) fn stop_file(&mut self, now: u64) -> bool {
+        let writes = self.busy_since.is_some();
+        if writes {
+            self.file(true, now);
+            self.stopped = (self.state != State::Limit).then_some(now);
+        }
+        writes
+    }
+
+    /// Whether the app may still hold a `Stop` at `now`: what comes meanwhile may drop it
+    /// (decision 0197), which the screen then shows or not by the moment of the read.
+    pub(crate) fn stop_unread(&self, now: u64) -> bool {
+        self.stopped
+            .is_some_and(|at| now > at && now < at.saturating_add(READ_LAG_MS))
     }
 
     /// Whether an event landed while a transcript line's effect was still on its way to the
@@ -446,6 +421,9 @@ impl Machine {
             self.close(p, |_| true);
             self.settle(State::Error);
         }
+        if self.state == State::Ended {
+            self.tick_ended(now);
+        }
         if self.state == State::Working
             && self.pending_rate.is_none()
             && let Some(u) = self.idle_since
@@ -467,5 +445,21 @@ impl Machine {
             return Err("the clock went back to before a plan limit lifted");
         }
         Ok(())
+    }
+
+    /// A busy status newer than the end is the session going on; an idle one that stays says
+    /// the agents are gone (decision 0198).
+    fn tick_ended(&mut self, now: u64) {
+        let Some(end) = self.ended else { return };
+        if self.busy_since.is_some_and(|busy| busy > end) {
+            self.woke();
+        } else if let Some(u) = self.idle_since.filter(|u| *u > end)
+            && self.last_event.is_none_or(|e| e <= u)
+            && now >= u.saturating_add(IDLE_FALLBACK_MS)
+        {
+            self.ended = None;
+            self.state = State::Done;
+            self.since = u;
+        }
     }
 }

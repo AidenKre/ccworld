@@ -53,7 +53,7 @@ pub(super) fn transcript_text(session: &str, bytes: u64) -> String {
 fn event_line(event: &str, id: &str, now_ms: u64) -> String {
     encode(&EventLine {
         ts_ms: now_ms,
-        event: event.to_string(),
+        event: event.into(),
         session_id: id.to_string(),
         ..EventLine::default()
     })

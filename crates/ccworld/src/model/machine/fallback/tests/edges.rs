@@ -94,7 +94,7 @@ fn an_idle_prompt_does_not_turn_an_error_into_done() {
     let (mut t, _) = run("busy", &polls);
     let note = crate::events::EventLine {
         ts_ms: 2500,
-        event: "Notification".to_owned(),
+        event: "Notification".into(),
         session_id: "s1".to_owned(),
         note: Some("idle_prompt".to_owned()),
         ..crate::events::EventLine::default()

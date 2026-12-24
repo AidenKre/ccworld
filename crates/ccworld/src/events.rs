@@ -5,6 +5,7 @@
 //! Must not know: Claude Code's hook JSON, or where the state directory is.
 
 pub mod ledger;
+pub mod name;
 pub mod reader;
 
 use std::fs::{self, File, OpenOptions};
@@ -17,6 +18,7 @@ use ccworld_json::Value;
 use ccworld_json::write::quote;
 
 use crate::sys;
+use name::HookEvent;
 
 /// One line of ccworld's event files. `seq` is the append order, set by the reader.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -25,8 +27,8 @@ pub struct EventLine {
     pub ts_ms: u64,
     /// Append order.
     pub seq: u64,
-    /// Event name.
-    pub event: String,
+    /// Which event.
+    pub event: HookEvent,
     /// Session id.
     pub session_id: String,
     /// Subagent id, when the event came from a subagent.
@@ -47,6 +49,8 @@ pub struct EventLine {
     pub source: Option<String>,
     /// Background tasks running.
     pub background_tasks: u32,
+    /// Of those, the ones that are not agents: shells, monitors, servers.
+    pub background_jobs: u32,
     /// Path of the transcript file.
     pub transcript_path: Option<String>,
     /// For an edit, the hash of the whole path of the file (docs/decisions/0184).
@@ -80,7 +84,7 @@ pub const MAX_TRANSCRIPT: usize = 4096;
 const MAX_TEXT: usize = 128;
 
 /// Keys given up, in this order, when a line would reach [`MAX_LINE`]. Without both, the
-/// widest line possible is 3775 bytes, so nothing else is ever dropped.
+/// widest line possible is 3792 bytes, so nothing else is ever dropped.
 const DROP_ORDER: [&str; 2] = ["detail", "transcript"];
 
 /// True if `s` is 1 to 128 bytes of `A-Z`, `a-z`, `0-9`, `_` and `-`: the shape of session,
@@ -107,7 +111,7 @@ pub fn rotated_name(id: &str) -> String {
 /// `e` as one line of format v1: a JSON object and a newline, shorter than [`MAX_LINE`] bytes.
 ///
 /// Keys come in the order `v ts event session agent tool tuid detail note error source bg
-/// file place transcript`; a `None` or a zero `bg` is left out and `seq` is never written.
+/// bgj file place transcript`; a `None` or a zero `bg` or `bgj` is left out and `seq` is never written.
 /// `file` and `place` are 16 lower-case hex digits. `agent`,
 /// `tool` and `tuid` are written as they are when they pass [`is_token`] and left out when
 /// not; a `session` that fails it is written as `""`. The free text is cut to 200 chars
@@ -134,7 +138,7 @@ fn fields(e: &EventLine) -> Vec<(&'static str, String)> {
     let mut out = vec![
         ("v", VERSION.to_string()),
         ("ts", e.ts_ms.to_string()),
-        ("event", string(&e.event, MAX_TEXT)),
+        ("event", string(e.event.name(), MAX_TEXT)),
         ("session", quote(token(Some(&e.session_id)).unwrap_or(""))),
     ];
     let tokens = [
@@ -160,6 +164,9 @@ fn fields(e: &EventLine) -> Vec<(&'static str, String)> {
     }
     if e.background_tasks != 0 {
         out.push(("bg", e.background_tasks.to_string()));
+    }
+    if e.background_jobs != 0 {
+        out.push(("bgj", e.background_jobs.to_string()));
     }
     for (key, hash) in [("file", e.file), ("place", e.place)] {
         if let Some(hash) = hash {
@@ -213,7 +220,7 @@ fn render(fields: &[(&str, String)]) -> String {
 /// whole non-negative `ts` and string `event` and `session`.
 ///
 /// Unknown keys are ignored, so a later writer may add some without a new version; an
-/// optional key of the wrong type reads as absent, and a `bg` over `u32::MAX` as 0. `seq` is
+/// optional key of the wrong type reads as absent, and a `bg` or `bgj` over `u32::MAX` as 0. `seq` is
 /// always 0, for the reader to set.
 #[must_use]
 pub fn decode(line: &str) -> Option<EventLine> {
@@ -222,10 +229,16 @@ pub fn decode(line: &str) -> Option<EventLine> {
         return None;
     }
     let s = |key: &str| v.get(key).and_then(Value::as_str).map(str::to_string);
+    let n = |key: &str| {
+        v.get(key)
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+            .unwrap_or(0)
+    };
     Some(EventLine {
         ts_ms: v.get("ts")?.as_u64()?,
         seq: 0,
-        event: s("event")?,
+        event: s("event")?.as_str().into(),
         session_id: s("session")?,
         agent_id: s("agent"),
         tool: s("tool"),
@@ -234,11 +247,8 @@ pub fn decode(line: &str) -> Option<EventLine> {
         note: s("note"),
         error: s("error"),
         source: s("source"),
-        background_tasks: v
-            .get("bg")
-            .and_then(Value::as_u64)
-            .and_then(|n| u32::try_from(n).ok())
-            .unwrap_or(0),
+        background_tasks: n("bg"),
+        background_jobs: n("bgj"),
         transcript_path: s("transcript"),
         file: s("file").as_deref().and_then(hash),
         place: s("place").as_deref().and_then(hash),

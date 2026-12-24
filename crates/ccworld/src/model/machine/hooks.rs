@@ -12,8 +12,11 @@
 //!
 //! Must not know: files, pixels, the terminal, the UI.
 
+use super::ended::Ended;
 use super::{Answers, Tracker};
+use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::events::EventLine;
+use crate::events::name::HookEvent;
 use crate::model::types::{Activity, BlockReason, Transition};
 
 /// How close before its `Interrupt` a prompt is taken as the next one, queued behind the turn
@@ -26,41 +29,46 @@ const QUEUED_PROMPT_MS: u64 = 500;
 const INTERRUPT_WINDOW_MS: u64 = 60_000;
 
 /// Applies one event to the tracker, pushing any transition it causes onto `out`.
-pub(super) fn apply(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
+pub(super) fn apply(
+    t: &mut Tracker,
+    file: &SessionFile,
+    ev: &EventLine,
+    out: &mut Vec<Transition>,
+) {
     t.saw_hooks = true;
     // The idle fallback waits for a status no older than the newest line. Counted here, an
     // interrupt that rests nothing would hold the fallback off for good.
-    if ev.event != "Interrupt" {
+    if ev.event != HookEvent::Interrupt {
         t.last_event_ms = Some(t.last_event_ms.unwrap_or(0).max(ev.ts_ms));
     }
     if shows_main_working(ev) {
         t.worked_ms = t.worked_ms.max(Some(ev.ts_ms));
     }
-    match ev.event.as_str() {
-        "PermissionRequest" => permission_request(t, ev, out),
-        "PreToolUse" => {
+    match ev.event {
+        HookEvent::PermissionRequest => permission_request(t, ev, out),
+        HookEvent::PreToolUse => {
             if let Some(reason) = prompt_reason(ev.tool.as_deref()) {
                 t.enter_block(reason, ev, out);
             }
         }
-        "Notification" => notification(t, ev, out),
-        "PostToolUse" | "PostToolUseFailure" => post_tool_use(t, ev, out),
-        "UserPromptSubmit" => user_prompt(t, ev, out),
-        "SubagentStart" | "SubagentStop" => subagent(t, ev, out),
-        "PreCompact" | "SessionStart" => session(t, ev, out),
-        "Stop" | "StopFailure" => stop(t, ev, out),
-        "Interrupt" => interrupt(t, ev, out),
-        _ => {}
+        HookEvent::Notification => notification(t, ev, out),
+        HookEvent::PostToolUse | HookEvent::PostToolUseFailure => post_tool_use(t, ev, out),
+        HookEvent::UserPromptSubmit => user_prompt(t, ev, out),
+        HookEvent::SubagentStart | HookEvent::SubagentStop => subagent(t, ev, out),
+        HookEvent::PreCompact | HookEvent::SessionStart => session(t, ev, out),
+        HookEvent::Stop | HookEvent::StopFailure => stop(t, file, ev, out),
+        HookEvent::Interrupt => interrupt(t, ev, out),
+        HookEvent::SessionEnd | HookEvent::PostCompact | HookEvent::Other(_) => {}
     }
 }
 
 /// Owner decision 2026-12-07 (R16): an event that shows the main agent at work. A subagent's
 /// own results do not: one can run on in the background after the main turn failed.
 fn shows_main_working(ev: &EventLine) -> bool {
-    match ev.event.as_str() {
-        "PostToolUse" | "PostToolUseFailure" => ev.agent_id.is_none(),
-        "SubagentStart" | "PreCompact" => true,
-        "SessionStart" => ev.source.as_deref() == Some("compact"),
+    match ev.event {
+        HookEvent::PostToolUse | HookEvent::PostToolUseFailure => ev.agent_id.is_none(),
+        HookEvent::SubagentStart | HookEvent::PreCompact => true,
+        HookEvent::SessionStart => ev.source.as_deref() == Some("compact"),
         _ => false,
     }
 }
@@ -92,9 +100,12 @@ fn notification(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
             t.enter_block(reason, ev, out);
         }
         Some("idle_prompt")
-            if t.activity == Activity::Working && t.pending_rate_limit.is_none() =>
+            if t.activity == Activity::Working
+                && t.pending_rate_limit.is_none()
+                && !predates_end(t, ev) =>
         {
-            t.settle(Activity::Done { since_ms: ev.ts_ms }, out);
+            let since_ms = t.held_stop_ms.unwrap_or(ev.ts_ms);
+            t.settle(Activity::Done { since_ms }, out);
         }
         _ => {}
     }
@@ -125,7 +136,10 @@ fn post_tool_use(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     {
         t.blocks.remove(i);
     }
-    if t.settle(Activity::Working, out) {
+    if ev.agent_id.is_none() {
+        t.ended = None;
+    }
+    if t.settle(Activity::Working, out) && t.activity == Activity::Working {
         t.doing = ev.tool.as_ref().map(|tool| match &ev.detail {
             Some(d) => format!("{tool} {d}"),
             None => tool.clone(),
@@ -136,10 +150,14 @@ fn post_tool_use(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
 /// R12 orders events by time: a line stamped before the turn's end or the error came before
 /// it, so it is no sign the session works again (R16).
 fn predates_end(t: &Tracker, ev: &EventLine) -> bool {
-    matches!(
-        t.activity,
-        Activity::Done { since_ms } | Activity::Error { since_ms, .. } if ev.ts_ms < since_ms
-    )
+    t.held_stop_ms.is_some_and(|stop| ev.ts_ms < stop)
+        || matches!(
+            t.activity,
+            Activity::Done { since_ms }
+                | Activity::Background { since_ms, .. }
+                | Activity::Error { since_ms, .. }
+                if ev.ts_ms < since_ms
+        )
 }
 
 /// Stamped just before the interrupt that ended a turn, so no sign the session works again. A
@@ -160,6 +178,7 @@ fn user_prompt(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     if t.has_block(&None) {
         return;
     }
+    t.ended = None;
     t.turn_start = Some(ev.ts_ms);
     t.pending_rate_limit = None;
     if t.settle(Activity::Working, out) {
@@ -170,7 +189,7 @@ fn user_prompt(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
 /// A stopped subagent waits on nothing, whether or not its prompt was answered.
 fn subagent(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     let Some(agent) = &ev.agent_id else { return };
-    if ev.event == "SubagentStart" {
+    if ev.event == HookEvent::SubagentStart {
         // A start older than the stop of the same subagent came after it, in time order.
         let stopped_later = t
             .answered
@@ -202,8 +221,11 @@ fn session(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     if predates_end(t, ev) {
         return;
     }
-    if ev.event == "PreCompact" || ev.source.as_deref() == Some("compact") {
+    if ev.event == HookEvent::PreCompact || ev.source.as_deref() == Some("compact") {
         if !predates_interrupt(t, ev.ts_ms) {
+            if ev.agent_id.is_none() {
+                t.ended = None;
+            }
             t.settle(Activity::Working, out);
         }
         return;
@@ -215,8 +237,12 @@ fn session(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     }
 }
 
-fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
-    if ev.event == "StopFailure" && ev.error.as_deref() == Some("rate_limit") {
+fn stop(t: &mut Tracker, file: &SessionFile, ev: &EventLine, out: &mut Vec<Transition>) {
+    if ev.event == HookEvent::StopFailure && ev.error.as_deref() == Some("rate_limit") {
+        if !predates_end(t, ev) {
+            t.held_stop_ms = None;
+            t.wake(out);
+        }
         t.pending_rate_limit = Some(ev.ts_ms);
         t.rate_limit_hooked = true;
         return;
@@ -224,14 +250,14 @@ fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     // The poll's transcript rules put the plan limit back at once only while the session is
     // Limited; after a newer turn the quota is old and a real error must show. An error here
     // would be notified (R50) for a state that is never shown.
-    if ev.event == "StopFailure" && matches!(t.activity(), Activity::Limited { .. }) {
+    if ev.event == HookEvent::StopFailure && matches!(t.activity(), Activity::Limited { .. }) {
         return;
     }
     t.answers(&None).end(ev.ts_ms);
     if predates_end(t, ev) {
         return;
     }
-    if ev.event == "StopFailure" {
+    if ev.event == HookEvent::StopFailure {
         let message = ev
             .error
             .clone()
@@ -248,10 +274,32 @@ fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     } else if ev.background_tasks > 0 {
         // Background subagents outlive the turn, so their prompts can outlive it too.
         t.close_blocks(ev.ts_ms, Option::is_none);
+        let tasks = ev.background_jobs.min(ev.background_tasks);
+        let agents = ev.background_tasks - tasks;
+        if agents == 0 {
+            t.agents.clear();
+        }
+        t.ended = Some(Ended {
+            since_ms: ev.ts_ms,
+            agents,
+            tasks,
+            seen: false,
+        });
         t.settle(Activity::Working, out);
     } else {
         t.close_blocks(ev.ts_ms, |_| true);
-        if t.settle(Activity::Done { since_ms: ev.ts_ms }, out) {
+        // Busy since before the `Stop`: the turn's `Stop` hooks may still be running. A plan
+        // limit holds however the turn ends, so there is nothing to wait for.
+        let hold = file.status == Some(SessionStatus::Busy)
+            && file.status_updated_at_ms.is_some_and(|u| u <= ev.ts_ms)
+            && !matches!(t.activity, Activity::Limited { .. });
+        let next = if hold {
+            Activity::Working
+        } else {
+            Activity::Done { since_ms: ev.ts_ms }
+        };
+        if t.settle(next, out) {
+            t.held_stop_ms = hold.then_some(ev.ts_ms);
             t.agents.clear();
             // The turn's end covers every older line, so its calls need no remembering.
             t.answered.clear();
@@ -282,6 +330,7 @@ fn interrupt(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     let later = t
         .turn_start
         .max(t.worked_ms)
+        .max(t.held_stop_ms)
         .is_some_and(|ms| ms > ev.ts_ms);
     if later || !matches!(t.activity, Activity::Working | Activity::Blocked { .. }) {
         return;

@@ -3,6 +3,7 @@
 //!
 //! Must not know: files, pixels, the terminal, the UI.
 
+mod ended;
 mod fallback;
 mod hooks;
 #[cfg(test)]
@@ -12,7 +13,11 @@ mod tests_clear;
 #[cfg(test)]
 mod tests_edges;
 #[cfg(test)]
+mod tests_ended;
+#[cfg(test)]
 mod tests_error;
+#[cfg(test)]
+mod tests_hold;
 #[cfg(test)]
 mod tests_interrupt;
 #[cfg(test)]
@@ -23,6 +28,8 @@ mod tests_parallel;
 mod tests_sign;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use self::ended::Ended;
 
 use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::claude::transcript::TranscriptFacts;
@@ -152,6 +159,11 @@ pub struct Tracker {
     agents: BTreeSet<String>,
     doing: Option<String>,
     turn_start: Option<u64>,
+    /// Time of a `Stop` not yet shown as `Done`, because the session file still said busy and
+    /// the turn's own `Stop` hooks may send the agent back to work (decision 0197).
+    held_stop_ms: Option<u64>,
+    /// A turn that ended with background work running, until the main agent works again.
+    ended: Option<Ended>,
     /// When the newest event that shows the main agent working came: its own tool result, a
     /// subagent it started or a compaction. A transcript error older than it is stale (R16).
     worked_ms: Option<u64>,
@@ -197,6 +209,8 @@ impl Tracker {
             agents: BTreeSet::new(),
             doing: None,
             turn_start: None,
+            held_stop_ms: None,
+            ended: None,
             worked_ms: None,
             saw_hooks: false,
             interrupted_ms: None,
@@ -223,7 +237,7 @@ impl Tracker {
             _ => None,
         };
         for ev in s.events {
-            hooks::apply(self, ev, &mut out);
+            hooks::apply(self, s.file, ev, &mut out);
         }
         fallback::apply(self, s, &mut out);
         if let Some(since_ms) = blocked_ms
@@ -252,29 +266,38 @@ impl Tracker {
         &self.activity
     }
 
-    /// The person looked at the session: `Done` becomes `Anchored` from `now_ms`; any other
-    /// state is left alone.
+    /// The person looked at the session: `Done` becomes `Anchored` from `now_ms`, and a
+    /// `Background` with no agent left is seen; any other state is left alone.
     pub fn visit(&mut self, now_ms: u64) {
         if matches!(self.activity, Activity::Done { .. }) {
             self.activity = Activity::Anchored { since_ms: now_ms };
         }
+        self.see_ended();
     }
 
     /// After replaying old events on startup: a `Done` that began before `cutoff_ms` becomes
     /// `Anchored` from the time the turn ended, so old turns do not ask for attention again
-    /// and the ship cap still sees how long each has been idle.
+    /// and the ship cap still sees how long each has been idle. A `Background` that old is
+    /// seen.
     pub fn settle_replayed(&mut self, cutoff_ms: u64) {
         if let Activity::Done { since_ms } = self.activity
             && since_ms < cutoff_ms
         {
             self.activity = Activity::Anchored { since_ms };
         }
+        if self.shown_ended().is_some_and(|e| e.since_ms < cutoff_ms) {
+            self.see_ended();
+        }
     }
 
-    /// Subagents running now.
+    /// Subagents running now: those that said they started, or, after a turn that left more
+    /// running, as many as its end named.
     #[must_use]
     pub fn subagents(&self) -> u32 {
-        u32::try_from(self.agents.len()).unwrap_or(u32::MAX)
+        let named = self.ended.map_or(0, |e| e.agents);
+        u32::try_from(self.agents.len())
+            .unwrap_or(u32::MAX)
+            .max(named)
     }
 
     /// Short text of what the session does or waits on.
@@ -338,6 +361,10 @@ impl Tracker {
         {
             return;
         }
+        self.held_stop_ms = None;
+        if ev.agent_id.is_none() {
+            self.ended = None;
+        }
         // A waiting block already notified, so a prompt that arrives late does not repeat it.
         let first = !matches!(self.activity, Activity::Blocked { .. });
         let call = Call::of(ev);
@@ -387,12 +414,24 @@ impl Tracker {
     }
 
     /// Moves to `next` once no prompt is open; while one is, stays `Blocked` on the earliest.
+    /// `Working` is an ended turn's `Background` while the main agent has not worked since.
     /// Returns whether the move happened.
     fn settle(&mut self, next: Activity, out: &mut Vec<Transition>) -> bool {
         if !self.blocks.is_empty() {
             self.show_blocks();
             return false;
         }
+        // Whatever moves the session, work going on included, leaves a held `Stop` behind.
+        self.held_stop_ms = None;
+        let next = match self.ended {
+            Some(ended) if next == Activity::Working => ended.activity(),
+            _ => {
+                if next != Activity::Working {
+                    self.ended = None;
+                }
+                next
+            }
+        };
         if matches!(self.activity, Activity::Blocked { .. }) || next != Activity::Working {
             self.doing = None;
         }

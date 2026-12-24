@@ -7,6 +7,7 @@ use crate::app::marks::{Job, Marks, mark};
 use crate::app::slow::{PointQuery, Slow};
 use crate::claude::sessions::{SessionFile, SessionReader, transcript_candidates};
 use crate::claude::transcript::{TranscriptFacts, TranscriptReader};
+use crate::events::name::HookEvent;
 use crate::events::reader::EventReader;
 use crate::events::{EventLine, valid_session_id};
 use crate::keeper_adopt;
@@ -242,7 +243,7 @@ impl Sources {
         let live = self.live_ids();
         let events = self.events.poll(now_ms, &live);
         drop(marked);
-        if events.iter().any(|e| e.event == "SessionEnd") {
+        if events.iter().any(|e| e.event == HookEvent::SessionEnd) {
             // The ended session's pid file goes with its process, which outlives the hook, so
             // the probe below finds it alive; the file's absence is what ends it sooner.
             let _mark = mark(self.marks.as_ref(), Job::SessionFiles);

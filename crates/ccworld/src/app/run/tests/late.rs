@@ -157,3 +157,17 @@ fn a_backward_step_of_hours_neither_repaints_nor_freezes_the_sea() {
     // The sea moves on within one step of the sea's own clock.
     assert!(later > 0, "the sea froze");
 }
+
+#[test]
+fn only_a_finished_turn_not_yet_looked_at_is_asked_about() {
+    let ended = |agents, seen| Activity::Background {
+        since_ms: 1,
+        agents,
+        tasks: 1,
+        seen,
+    };
+    assert!(crate::app::run::is_over(&Activity::Done { since_ms: 1 }));
+    assert!(crate::app::run::is_over(&ended(0, false)));
+    assert!(!crate::app::run::is_over(&ended(1, false)));
+    assert!(!crate::app::run::is_over(&ended(0, true)));
+}

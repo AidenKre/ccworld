@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use crate::debug::redact::short_id;
 use crate::debug::{self, Level, Value, field};
+use crate::events::name::HookEvent;
 use crate::model::fleet::Fleet;
 use crate::model::types::{Activity, Snapshot};
 
@@ -24,6 +25,7 @@ pub(super) fn activity_name(activity: &Activity) -> &'static str {
         Activity::Working => "working",
         Activity::Blocked { .. } => "blocked",
         Activity::Done { .. } => "done",
+        Activity::Background { .. } => "background",
         Activity::Anchored { .. } => "anchored",
         Activity::Limited { .. } => "limited",
         Activity::Error { .. } => "error",
@@ -50,7 +52,7 @@ fn removal_reason(id: &str, snap: &Snapshot, restarted: &[(String, String)]) -> 
     } else if snap
         .events
         .iter()
-        .any(|e| e.session_id == id && e.event == "SessionEnd")
+        .any(|e| e.session_id == id && e.event == HookEvent::SessionEnd)
     {
         "session_end"
     } else if snap.dead.contains(id) {
@@ -66,7 +68,7 @@ fn change_reason<'a>(id: &str, snap: &'a Snapshot) -> &'a str {
         .iter()
         .rev()
         .find(|e| e.session_id == id)
-        .map_or("session file", |e| e.event.as_str())
+        .map_or("session file", |e| e.event.name())
 }
 
 /// Writes one line for each session that appeared, went or changed what it is doing between

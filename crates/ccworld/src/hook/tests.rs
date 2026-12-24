@@ -40,7 +40,7 @@ const NOW: u64 = 1_800_000_000_000;
 fn base(event: &str) -> EventLine {
     EventLine {
         ts_ms: NOW,
-        event: event.to_string(),
+        event: event.into(),
         session_id: "s1".to_string(),
         transcript_path: Some("/srv/a/s1.jsonl".to_string()),
         ..EventLine::default()
@@ -183,6 +183,27 @@ fn notification_keeps_its_type_verbatim_in_note_and_its_message_as_detail() {
 }
 
 #[test]
+fn only_a_background_task_of_a_known_other_type_is_a_job() {
+    let kinds = [
+        "subagent",
+        "teammate",
+        "workflow",
+        "cloud session",
+        "shell",
+        "monitor",
+        "dream",
+    ];
+    let mut tasks: Vec<String> = kinds.map(|k| format!(r#"{{"type":"{k}"}}"#)).to_vec();
+    tasks.push(r#"{"id":"no type"}"#.to_string());
+    let text = format!(
+        r#"{{"session_id":"s1","hook_event_name":"Stop","background_tasks":[{}]}}"#,
+        tasks.join(",")
+    );
+    let line = read(&text);
+    assert_eq!((line.background_tasks, line.background_jobs), (8, 3));
+}
+
+#[test]
 fn stop_counts_two_background_tasks_and_drops_the_last_message() {
     let text = concat!(
         "{",
@@ -195,6 +216,7 @@ fn stop_counts_two_background_tasks_and_drops_the_last_message() {
     );
     let want = EventLine {
         background_tasks: 2,
+        background_jobs: 2,
         ..base("Stop")
     };
     assert_eq!(read(text), want);
@@ -243,6 +265,7 @@ fn subagent_stop_keeps_the_agent_and_its_background_tasks() {
     let want = EventLine {
         agent_id: Some("ag1".to_string()),
         background_tasks: 1,
+        background_jobs: 1,
         ..base("SubagentStop")
     };
     assert_eq!(read(text), want);

@@ -65,8 +65,9 @@ const BURST_KB: u32 = 1_000;
 /// reset with its own clock a few ticks after the line is written, and lifts the limit then.
 const RESET_SLACK_MS: u64 = 2_000;
 /// The states a session that just left may show, whatever events the app still gave it.
-const ANY: [State; 6] = [
+const ANY: [State; 7] = [
     State::Working,
+    State::Ended,
     State::Idle,
     State::Blocked,
     State::Done,
@@ -233,6 +234,9 @@ impl Oracle {
         if matches!(line, Line::Huge(kb) if kb >= BURST_KB) && s.unread > 0 {
             return self.lose("a transcript burst may have hidden a line not yet read");
         }
+        if matches!(line, Line::Tool | Line::Huge(_)) && m.stop_unread(now) {
+            return self.lose("a line came before the app had read a finished turn's file");
+        }
         let result = match line {
             Line::Error | Line::Limit | Line::User if glued => {
                 Err("a torn transcript line swallowed the next one")
@@ -244,6 +248,10 @@ impl Oracle {
             Line::Limit => m.limit_line(now, now, resets_ms()),
             Line::User => m.user_line(now),
             Line::Tool | Line::Huge(_) if !glued => m.reply_line(now),
+            Line::Model(_) if !glued => {
+                m.replied(now);
+                Ok(())
+            }
             _ => Ok(()),
         };
         if matches!(line, Line::Error | Line::Limit) {
@@ -383,6 +391,10 @@ impl Oracle {
         if rewrites {
             m.file(false, now);
         }
+        if ev == Ev::Stop && m.stop_file(now) {
+            s.want = TRANSCRIPT_TICKS;
+            s.seen.push(State::Working);
+        }
         if std::mem::take(&mut s.torn) {
             return;
         }
@@ -403,6 +415,9 @@ impl Oracle {
         if m.rate_pending() && agent != Agent::Main && matches!(kind, Kind::Block(_)) {
             return self
                 .lose("R14 does not say whether a subagent's prompt ends a rate limit's minute");
+        }
+        if m.stop_unread(now) && kind == Kind::FailRate {
+            return self.lose("a rate limit came before the app had read a finished turn's file");
         }
         if m.sub_result_races_error_line(event) {
             return self.lose("R16: a subagent's result read with an error line leaves the error, read after it clears it; which came first is not said");

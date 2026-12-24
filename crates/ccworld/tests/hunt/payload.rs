@@ -212,7 +212,7 @@ pub(crate) fn hook(
         Ev::CompactStart => r#","source":"compact","model":"claude-x""#.to_string(),
         Ev::PermissionB => format!(r#","tool_name":"Bash","tool_input":{BASH_B},"permission_suggestions":[]"#),
         Ev::PermNote => r#","notification_type":"permission_prompt","message":"needs permission""#.to_string(),
-        Ev::StopBg => r#","stop_hook_active":false,"last_assistant_message":"done","background_tasks":[{"id":"b1"}]"#.to_string(),
+        Ev::StopBg => r#","stop_hook_active":false,"last_assistant_message":"done","background_tasks":[{"id":"b1","type":"subagent"}]"#.to_string(),
         Ev::FailRate => r#","error":"rate_limit","error_details":"429","last_assistant_message":"slow down""#.to_string(),
         Ev::ResolveB | Ev::ResolveSub | Ev::ResolveFail => {
             let input = if ev == Ev::ResolveB { BASH_B } else { BASH };

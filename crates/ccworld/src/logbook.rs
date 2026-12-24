@@ -85,10 +85,15 @@ pub struct Logbook {
 /// The kind of entry `activity` is logged as.
 fn kind_of(activity: &Activity) -> Kind {
     match activity {
-        Activity::Working => Kind::Working,
         Activity::Blocked { .. } => Kind::Blocked,
-        Activity::Done { .. } => Kind::Finished,
-        Activity::Anchored { .. } => Kind::Idle,
+        Activity::Done { .. }
+        | Activity::Background {
+            agents: 0,
+            seen: false,
+            ..
+        } => Kind::Finished,
+        Activity::Background { agents: 0, .. } | Activity::Anchored { .. } => Kind::Idle,
+        Activity::Working | Activity::Background { .. } => Kind::Working,
         Activity::Limited { .. } => Kind::Limited,
         Activity::Error { .. } => Kind::Failed,
     }

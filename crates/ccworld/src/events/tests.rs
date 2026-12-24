@@ -7,7 +7,7 @@ mod append;
 fn minimal() -> EventLine {
     EventLine {
         ts_ms: 5,
-        event: "Stop".to_string(),
+        event: "Stop".into(),
         session_id: "s1".to_string(),
         ..EventLine::default()
     }
@@ -17,7 +17,7 @@ fn full() -> EventLine {
     EventLine {
         ts_ms: 1_700_000_000_123,
         seq: 7,
-        event: "PreToolUse".to_string(),
+        event: "PreToolUse".into(),
         session_id: "abc-123".to_string(),
         agent_id: Some("ag1".to_string()),
         tool: Some("Bash".to_string()),
@@ -27,6 +27,7 @@ fn full() -> EventLine {
         error: Some("boom".to_string()),
         source: Some("startup".to_string()),
         background_tasks: 2,
+        background_jobs: 1,
         transcript_path: Some("/srv/a/t.jsonl".to_string()),
         file: Some(0x0123_4567_89ab_cdef),
         place: Some(u64::MAX),
@@ -41,7 +42,7 @@ fn a_full_line_has_every_key_in_order_and_no_seq() {
         concat!(
             r#"{"v":1,"ts":1700000000123,"event":"PreToolUse","session":"abc-123","agent":"ag1","#,
             r#""tool":"Bash","tuid":"toolu_01","detail":"ls \"a b\"\\","note":"permission_prompt","#,
-            r#""error":"boom","source":"startup","bg":2,"file":"0123456789abcdef","#,
+            r#""error":"boom","source":"startup","bg":2,"bgj":1,"file":"0123456789abcdef","#,
             r#""place":"ffffffffffffffff","transcript":"/srv/a/t.jsonl"}"#,
             "\n"
         )
@@ -114,7 +115,7 @@ fn decode_ignores_unknown_keys_and_wrongly_typed_optional_ones() {
         decode(line),
         Some(EventLine {
             ts_ms: 9,
-            event: "x".to_string(),
+            event: "x".into(),
             session_id: "s".to_string(),
             ..EventLine::default()
         })
@@ -195,7 +196,11 @@ type Getter = fn(&EventLine) -> String;
 #[test]
 fn event_note_error_and_source_keep_128_chars_and_cut_129() {
     let setters: [(&str, Setter, Getter); 4] = [
-        ("event", |e, s| e.event = s, |e| e.event.clone()),
+        (
+            "event",
+            |e, s| e.event = s.as_str().into(),
+            |e| e.event.name().to_string(),
+        ),
         ("note", |e, s| e.note = Some(s), |e| e.note.clone().unwrap()),
         (
             "error",
@@ -251,7 +256,7 @@ fn worst() -> EventLine {
     EventLine {
         ts_ms: u64::MAX,
         seq: 0,
-        event: ctl(128),
+        event: ctl(128).as_str().into(),
         session_id: tok("s"),
         agent_id: Some(tok("a")),
         tool: Some(tok("t")),
@@ -261,6 +266,7 @@ fn worst() -> EventLine {
         error: Some(ctl(128)),
         source: Some(ctl(128)),
         background_tasks: u32::MAX,
+        background_jobs: u32::MAX,
         transcript_path: Some(ctl(4096)),
         file: Some(u64::MAX),
         place: Some(u64::MAX),
@@ -268,9 +274,9 @@ fn worst() -> EventLine {
 }
 
 #[test]
-fn the_worst_line_drops_detail_and_transcript_and_is_3775_bytes() {
+fn the_worst_line_drops_detail_and_transcript_and_is_3792_bytes() {
     let line = encode(&worst());
-    assert_eq!(line.len(), 3775);
+    assert_eq!(line.len(), 3792);
     assert!(line.len() < MAX_LINE);
     assert_eq!(
         decode(&line),

@@ -185,3 +185,21 @@ fn a_working_ship_with_no_turn_start_goes_before_one_with_a_start() {
     ships.push(ship("none", Activity::Working));
     assert_eq!(hidden_ids(&ships), set(&["none"]));
 }
+
+#[test]
+fn an_ended_turn_ranks_as_working_done_or_resting() {
+    let rank = |agents, seen| {
+        keep_rank(&Activity::Background {
+            since_ms: 1,
+            agents,
+            tasks: 1,
+            seen,
+        })
+    };
+    assert_eq!(rank(1, false), keep_rank(&Activity::Working));
+    assert_eq!(rank(0, false), keep_rank(&Activity::Done { since_ms: 1 }));
+    assert_eq!(
+        rank(0, true),
+        keep_rank(&Activity::Anchored { since_ms: 1 })
+    );
+}

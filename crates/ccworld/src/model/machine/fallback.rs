@@ -17,6 +17,7 @@
 #[cfg(test)]
 mod tests;
 
+use super::ended::Ended;
 use super::{Step, Tracker};
 use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::claude::transcript::{ApiError, QuotaHit, TranscriptFacts};
@@ -29,6 +30,11 @@ pub const RATE_LIMIT_SILENCE_MS: u64 = 60_000;
 /// interrupt fires no `Stop`.
 pub const IDLE_FALLBACK_MS: u64 = 5_000;
 
+/// The longest a `Stop` is held while the file never stops saying busy: 600 s, Claude Code's
+/// default timeout for a command hook (code.claude.com/docs/en/hooks, Timeouts), past which a
+/// `Stop` hook left at the default has been cancelled.
+pub const STOP_HOLD_MS: u64 = 600_000;
+
 /// The error kind Claude Code names a rate limit with.
 const RATE_LIMIT: &str = "rate_limit";
 
@@ -38,6 +44,8 @@ pub(super) fn apply(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
     if let Some(facts) = s.transcript {
         apply_transcript(t, s, facts, out);
     }
+    apply_held_stop(t, s, out);
+    apply_ended(t, s, out);
     apply_pending_rate_limit(t, s, out);
     if !t.saw_hooks {
         apply_no_hooks(t, s, out);
@@ -107,13 +115,15 @@ fn is_current(t: &Tracker, file: &SessionFile, facts: &TranscriptFacts, err: &Ap
     // Without hooks `Anchored` is ccworld's start, which only outlasts a plain rate limit:
     // that one is retried, and errs only after a silent minute.
     let rested = err.quota.is_none()
-        && match t.activity {
-            Activity::Done { since_ms } => t.saw_hooks && after(since_ms),
-            Activity::Anchored { since_ms } => {
-                (t.saw_hooks || err.kind == RATE_LIMIT) && after(since_ms)
-            }
-            _ => false,
-        };
+        && (t.held_stop_ms.is_some_and(after)
+            || match t.activity {
+                Activity::Done { since_ms } => t.saw_hooks && after(since_ms),
+                Activity::Background { since_ms, .. } => after(since_ms),
+                Activity::Anchored { since_ms } => {
+                    (t.saw_hooks || err.kind == RATE_LIMIT) && after(since_ms)
+                }
+                _ => false,
+            });
     !rested
         && !facts.last_unblock_ms.is_some_and(after)
         && !t.turn_start.is_some_and(after)
@@ -155,6 +165,66 @@ fn hit_limit(
     t.settle(next, out);
 }
 
+/// Decision 0197: a held `Stop` is dropped when the transcript or the file shows the turn go
+/// on or a new one, and becomes `Done`, dated at the `Stop`, once the file says anything but
+/// busy or [`STOP_HOLD_MS`] has passed.
+fn apply_held_stop(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
+    let Some(stop_ms) = t.held_stop_ms else {
+        return;
+    };
+    if went_on(s, stop_ms) {
+        t.held_stop_ms = None;
+    } else if s.file.status != Some(SessionStatus::Busy)
+        || s.now_ms >= stop_ms.saturating_add(STOP_HOLD_MS)
+    {
+        t.settle(Activity::Done { since_ms: stop_ms }, out);
+    }
+}
+
+/// Whether the transcript or the file shows the turn that ended at `end_ms` go on, or a new
+/// one. Only a reply counts in the transcript: Claude Code writes bookkeeping lines after a
+/// turn's end, and a new prompt is told by its hook and the busy status.
+fn went_on(s: &Step, end_ms: u64) -> bool {
+    let after = |ms: u64| ms > end_ms;
+    let spoke = s
+        .transcript
+        .is_some_and(|f| f.output.last().is_some_and(|(ts, _)| after(*ts)));
+    let began = matches!(
+        s.file.status,
+        Some(SessionStatus::Busy | SessionStatus::Waiting)
+    ) && s.file.status_updated_at_ms.is_some_and(after);
+    spoke || began
+}
+
+/// Decision 0198: a turn that ended with background work is over once the session goes on. The
+/// file stays busy while agents run, so one that turns idle after the end and stays so says
+/// they are gone without having woken the session. It says nothing about a shell.
+fn apply_ended(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
+    let Some(ended) = t.shown_ended() else {
+        return;
+    };
+    if went_on(s, ended.since_ms) {
+        t.wake(out);
+        return;
+    }
+    let idle_ms = s.file.status_updated_at_ms.filter(|updated| {
+        s.file.status == Some(SessionStatus::Idle)
+            && *updated > ended.since_ms
+            && t.last_event_ms.is_none_or(|e| e <= *updated)
+            && s.now_ms >= updated.saturating_add(IDLE_FALLBACK_MS)
+    });
+    let Some(idle_ms) = idle_ms.filter(|_| ended.agents > 0) else {
+        return;
+    };
+    t.agents.clear();
+    if ended.tasks > 0 {
+        t.ended = Some(Ended { agents: 0, ..ended });
+        t.settle(Activity::Working, out);
+    } else {
+        t.settle(Activity::Done { since_ms: idle_ms }, out);
+    }
+}
+
 /// Spec R14: a rate limit without a quota is an error only once a minute passes with no newer
 /// reply (the retry went on) or prompt (the person moved on). System lines do not count.
 fn apply_pending_rate_limit(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
@@ -167,7 +237,8 @@ fn apply_pending_rate_limit(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>
     });
     // Any state that began after the rate limit and is not Working (a turn end, a newer error,
     // a restarted session) means the person or the session moved on.
-    let settled = t.activity.since_ms().is_some_and(|since| since > ts_ms);
+    let since = t.activity.since_ms().max(t.held_stop_ms);
+    let settled = since.is_some_and(|since| since > ts_ms);
     if moved_on || settled || matches!(t.activity, Activity::Limited { .. }) {
         t.pending_rate_limit = None;
     } else if s.now_ms >= ts_ms.saturating_add(RATE_LIMIT_SILENCE_MS) {

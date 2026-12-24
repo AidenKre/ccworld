@@ -117,10 +117,19 @@ pub(super) fn limit(story: &Story, local: LocalTime) -> Option<String> {
 pub(super) fn now_word(activity: Option<&Activity>) -> (&'static str, Tone) {
     match activity {
         None => ("ended", Tone::Quiet),
-        Some(Activity::Working) => ("working", Tone::Text),
         Some(Activity::Blocked { reason, .. }) => (block_word(reason), Tone::Alert),
-        Some(Activity::Done { .. }) => ("done", Tone::Good),
-        Some(Activity::Anchored { .. }) => ("idle", Tone::Quiet),
+        Some(
+            Activity::Done { .. }
+            | Activity::Background {
+                agents: 0,
+                seen: false,
+                ..
+            },
+        ) => ("done", Tone::Good),
+        Some(Activity::Background { agents: 0, .. } | Activity::Anchored { .. }) => {
+            ("idle", Tone::Quiet)
+        }
+        Some(Activity::Working | Activity::Background { .. }) => ("working", Tone::Text),
         Some(Activity::Limited { .. }) => ("limit", Tone::Quiet),
         Some(Activity::Error { .. }) => ("error", Tone::Danger),
     }

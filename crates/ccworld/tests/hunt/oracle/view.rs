@@ -151,7 +151,7 @@ impl Oracle {
         let states: Vec<State> = self.slots.iter().filter_map(Slot::state).collect();
         let of = |f: fn(State) -> bool| states.iter().filter(|s| f(**s)).count();
         Crowd {
-            working: of(|s| s == State::Working),
+            working: of(|s| matches!(s, State::Working | State::Ended)),
             blocked: of(|s| s == State::Blocked),
             anchorage: of(|s| matches!(s, State::Idle | State::Done | State::Limit)) + strays,
         }
@@ -224,7 +224,7 @@ impl Crowd {
     fn may_drop(&self, state: State) -> bool {
         let full = self.anchorage > MAX_SHIPS;
         match state {
-            State::Working => self.working > MAX_SHIPS,
+            State::Working | State::Ended => self.working > MAX_SHIPS,
             State::Blocked => self.blocked > BERTHS,
             State::Idle | State::Limit | State::Done => full,
             State::Error => full || self.working > MAX_SHIPS || self.blocked > BERTHS,

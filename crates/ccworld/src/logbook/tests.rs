@@ -478,3 +478,18 @@ fn a_directory_that_cannot_be_written_is_tried_again_later() {
     assert_eq!(lines.len(), 1, "{}", said.text());
     assert_eq!(kinds(&paths), [Kind::Arrived]);
 }
+
+#[test]
+fn an_ended_turn_is_logged_as_working_finished_or_idle() {
+    let kind = |agents, seen| {
+        kind_of(&Activity::Background {
+            since_ms: 1,
+            agents,
+            tasks: 1,
+            seen,
+        })
+    };
+    assert_eq!(kind(1, false), Kind::Working);
+    assert_eq!(kind(0, false), Kind::Finished);
+    assert_eq!(kind(0, true), Kind::Idle);
+}

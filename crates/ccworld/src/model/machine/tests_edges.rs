@@ -2,6 +2,7 @@
 //! unicode and extreme timestamps, and hook lines that land a poll after a newer one.
 
 use super::tests::{BUSY, Q, W, blk, blocked, done, perm, run_polls};
+use super::tests_ended::agents_out;
 use crate::model::types::{Activity, BlockReason, Transition};
 
 const IDLE: bool = false;
@@ -212,5 +213,5 @@ fn stop_with_background_tasks_keeps_only_subagent_prompts() {
     assert_eq!(t.activity(), &blocked(perm("Edit"), 110));
     assert_eq!(t.doing(), Some("Edit: f"));
     let (t, _) = run_polls(BUSY, &[&events, &["400 PostToolUse t=Edit d=f a=a1"]]);
-    assert_eq!(t.activity(), &W);
+    assert_eq!(t.activity(), &agents_out(300, 3));
 }

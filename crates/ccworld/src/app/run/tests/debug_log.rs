@@ -20,7 +20,7 @@ fn a_session_that_comes_changes_and_goes_is_written_in_that_order_with_no_privat
         app.tick(&mut src, &mut term, START + 200).unwrap();
         r.event(&EventLine {
             ts_ms: START + 300,
-            event: "Stop".to_owned(),
+            event: "Stop".into(),
             session_id: id.to_owned(),
             detail: Some(prompt.to_owned()),
             ..EventLine::default()
