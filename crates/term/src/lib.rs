@@ -27,6 +27,7 @@ pub mod worker;
 pub use frame::{Cell, Frame, GlyphCode, MAX_SCALE, Rgb, Style, glyph_code};
 pub use graphics::{Picture, Sprite};
 pub use kitty::end_by_signal;
+pub use rc::NO_REMOTE;
 pub use tab::{Outcome, Reason, TabProgram, TabRequest, focus_marked, open_or_focus};
 pub use tty::{find_program, hide_from_children, without_hidden};
 

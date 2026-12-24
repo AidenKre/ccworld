@@ -29,7 +29,7 @@ pub fn restart_wanted(
     }
     match parse(args) {
         // Without both terminals a run only prints the usage text.
-        Ok(Command::Run { .. }) => stdin_tty && stdout_tty,
+        Ok(Command::Run { .. } | Command::Demo) => stdin_tty && stdout_tty,
         #[cfg(any(test, feature = "dev"))]
         Ok(Command::Bench { live_secs, .. }) => live_secs.is_some(),
         _ => false,
@@ -66,6 +66,7 @@ mod tests {
             &["--debug"],
             &["--profile"],
             &["run", "--debug", "--profile"],
+            &["demo"],
         ] {
             assert!(wanted(words), "{words:?}");
         }

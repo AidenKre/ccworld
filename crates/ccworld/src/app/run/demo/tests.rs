@@ -1,0 +1,306 @@
+//! Tests for the demo: its story, and its loop over fake terminals.
+
+use std::cell::Cell as Clock;
+use std::time::Duration;
+
+use ccworld_term::{Cell, Frame, Input, Key, Notification, Terminal};
+
+use super::*;
+use crate::app::fake::FakeTerminal;
+use crate::model::types::Activity;
+
+const NOW: u64 = 1_700_000_000_000;
+
+/// What each ship is at, `t_ms` into the demo, in the order they are listed.
+fn story(t_ms: u64) -> Vec<&'static str> {
+    fleet(t_ms, NOW)
+        .ships
+        .iter()
+        .map(|s| match s.activity {
+            Activity::Working if s.subagents > 0 => "crew",
+            Activity::Working => "works",
+            Activity::Done { .. } => "done",
+            Activity::Blocked { .. } => "asks",
+            Activity::Error { .. } => "burns",
+            Activity::Anchored { .. } => "rests",
+            Activity::Limited { .. } => "frozen",
+        })
+        .collect()
+}
+
+#[test]
+fn the_story_takes_each_ship_through_its_states_and_back() {
+    let start = ["works", "works", "works", "works", "rests"];
+    for (at, want) in [
+        (0, start),
+        (4_000, ["crew", "works", "works", "works", "rests"]),
+        (8_000, ["crew", "done", "works", "works", "rests"]),
+        (13_000, ["crew", "done", "asks", "works", "rests"]),
+        (19_000, ["crew", "done", "asks", "burns", "rests"]),
+        (24_000, ["crew", "works", "asks", "burns", "rests"]),
+        (29_000, ["crew", "works", "works", "burns", "rests"]),
+        (31_000, ["works", "works", "works", "burns", "rests"]),
+        (34_000, start),
+        (LOOP_MS - 1, start),
+        (LOOP_MS + 13_000, ["crew", "done", "asks", "works", "rests"]),
+    ] {
+        assert_eq!(story(at), want, "at {at}");
+    }
+}
+
+#[test]
+fn the_plan_windows_reset_at_one_time_however_long_the_demo_has_run() {
+    let resets = |t_ms| {
+        let usage = fleet(t_ms, NOW + t_ms).usage.unwrap();
+        let (five, seven) = (usage.five_hour.unwrap(), usage.seven_day.unwrap());
+        (
+            five.used_pct,
+            five.resets_at_s,
+            seven.used_pct,
+            seven.resets_at_s,
+        )
+    };
+    let now_s = NOW / 1000;
+    let want = (31, now_s + 10_800, 44, now_s + 259_200);
+    assert_eq!([resets(0), resets(LOOP_MS + 1_234)], [want, want]);
+}
+
+#[test]
+fn a_state_has_lasted_since_the_story_reached_it() {
+    let view = fleet(LOOP_MS + 20_500, NOW);
+    let since = |i: usize| view.ships[i].activity.since_ms().unwrap();
+    assert_eq!(
+        [since(1), since(2), since(3)],
+        [NOW - 12_500, NOW - 7_500, NOW - 1_500]
+    );
+    assert_eq!(view.total, 5);
+    assert!(view.hooks_installed);
+}
+
+/// A terminal whose waits pass on a clock the test reads, a key cutting one short after
+/// 10 ms, and which can stop reading.
+struct Timed<'a> {
+    fake: FakeTerminal,
+    clock: &'a Clock<u64>,
+    /// The clock times between which it does not read.
+    stalled: (u64, u64),
+    /// When each whole frame was presented.
+    shown_at: Vec<u64>,
+}
+
+impl<'a> Timed<'a> {
+    fn new(clock: &'a Clock<u64>, size: (u16, u16)) -> Timed<'a> {
+        let fake = FakeTerminal {
+            size,
+            ..FakeTerminal::default()
+        };
+        Timed {
+            fake,
+            clock,
+            stalled: (0, 0),
+            shown_at: Vec::new(),
+        }
+    }
+}
+
+impl Terminal for Timed<'_> {
+    fn size(&self) -> (u16, u16) {
+        self.fake.size
+    }
+    fn caps(&self) -> ccworld_term::Caps {
+        self.fake.caps
+    }
+    fn poll_input(&mut self, wait: Duration) -> Vec<Input> {
+        let waited = u64::try_from(wait.as_millis()).unwrap();
+        let inputs = self.fake.poll_input(wait);
+        let waited = if inputs.is_empty() {
+            waited
+        } else {
+            waited.min(10)
+        };
+        self.clock.set(self.clock.get() + waited);
+        inputs
+    }
+    fn present(&mut self, frame: &Frame) -> io::Result<()> {
+        self.shown_at.push(self.clock.get() - NOW);
+        self.fake.present(frame)
+    }
+    fn present_touched(&mut self, frame: &Frame, cells: &[(u16, u16)]) -> io::Result<()> {
+        self.fake.present_touched(frame, cells)
+    }
+    fn keeping_up(&mut self) -> bool {
+        let (from, to) = self.stalled;
+        !(from..to).contains(&(self.clock.get() - NOW))
+    }
+    fn notify(&mut self, n: &Notification) -> io::Result<()> {
+        self.fake.notify(n)
+    }
+    fn focus_session(&mut self, pid: u32) {
+        self.fake.focus_session(pid);
+    }
+    fn request_focused(&mut self, pids: &[u32]) {
+        self.fake.request_focused(pids);
+    }
+    fn remote_status(&self) -> Option<String> {
+        None
+    }
+    fn signalled(&self) -> Option<i32> {
+        None
+    }
+}
+
+fn text(frame: &Frame) -> String {
+    let mut out = String::new();
+    for row in 0..frame.rows() {
+        for col in 0..frame.cols() {
+            if let Some(Cell::Glyph { ch, .. } | Cell::Scaled { ch, .. }) = frame.get(col, row) {
+                out.push(ch);
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Plays `ticks` ticks on a window of `size`, pressing each key of `keys` in turn, one a wait.
+fn play(size: (u16, u16), keys: &[Key], ticks: u64) -> (FakeTerminal, Vec<u64>) {
+    let clock = Clock::new(NOW);
+    let mut term = Timed::new(&clock, size);
+    term.fake.inputs = keys.iter().map(|k| vec![Input::Key(*k)]).collect();
+    run(&mut term, &|| clock.get(), 0, Some(ticks)).unwrap();
+    (term.fake, term.shown_at)
+}
+
+#[test]
+fn the_picture_says_it_is_a_demo_and_what_to_run_next() {
+    let clock = Clock::new(NOW);
+    let mut term = Timed::new(&clock, (136, 40));
+    // Two hours east: the reset shows as the person's clock will have it.
+    run(&mut term, &|| clock.get(), 7_200, Some(2)).unwrap();
+    let shown = text(term.fake.frames.last().unwrap());
+    // NOW is 22:13:20 UTC, and the five-hour window resets three hours later.
+    assert!(
+        shown.contains("31%") && shown.contains("resets 03:13"),
+        "{shown}"
+    );
+    assert!(shown.contains(BANNER), "{shown}");
+    assert!(shown.contains("recipe-box"), "{shown}");
+}
+
+#[test]
+fn enter_says_there_is_no_window_and_the_session_screens_say_they_are_not_here() {
+    for (key, said) in [
+        (Key::Enter, NO_WINDOW),
+        (Key::Char('s'), NOT_HERE),
+        (Key::Char('u'), NOT_HERE),
+        (Key::Char('w'), NOT_HERE),
+        (Key::Char('r'), NOT_HERE),
+    ] {
+        let (term, _) = play((136, 40), &[key], 2);
+        let shown = text(term.frames.last().unwrap());
+        assert!(shown.contains(said), "{key:?}: {shown}");
+        assert_eq!(term.switches, [] as [u32; 0]);
+    }
+    // What was said goes after its time.
+    let ticks = FLASH_MS / TICK_MS + 2;
+    let (term, _) = play((136, 40), &[Key::Enter], ticks);
+    assert!(!text(term.frames.last().unwrap()).contains(NO_WINDOW));
+}
+
+/// The name of the ship in the panel after `keys`.
+fn panel(keys: &[Key]) -> String {
+    let clock = Clock::new(NOW);
+    let mut term = Timed::new(&clock, (136, 40));
+    // Six seconds of empty waits, so that the ships have sailed in when the keys arrive.
+    term.fake.inputs = std::iter::repeat_n(vec![], 60)
+        .chain(keys.iter().map(|k| vec![Input::Key(*k)]))
+        .collect();
+    run(&mut term, &|| clock.get(), 0, Some(35)).unwrap();
+    let term = term.fake;
+    let shown = text(term.frames.last().unwrap());
+    let rows: Vec<&str> = shown.lines().collect();
+    rows[rows.len() - 3].to_string()
+}
+
+#[test]
+fn the_selection_moves_by_tab_by_direction_and_to_the_lighthouse() {
+    let first = panel(&[]);
+    assert!(first.contains("recipe-box"), "{first}");
+    assert!(panel(&[Key::Char('L')]).contains("lighthouse"));
+    let moved = [Key::Left, Key::Right, Key::Up, Key::Down]
+        .iter()
+        .any(|k| !panel(&[*k]).contains("recipe-box"));
+    assert!(moved);
+    // Nothing needs attention yet, so Tab has nowhere to go.
+    assert_eq!(panel(&[Key::Tab]), first);
+}
+
+#[test]
+fn a_key_is_drawn_before_the_next_tick() {
+    let clock = Clock::new(NOW);
+    let mut term = Timed::new(&clock, (136, 40));
+    term.fake.inputs = [vec![], vec![Input::Key(Key::Enter)]].into();
+    run(&mut term, &|| clock.get(), 0, Some(2)).unwrap();
+    assert_eq!(term.shown_at, [0, 10, 200]);
+}
+
+#[test]
+fn q_escape_and_control_c_quit_even_in_a_window_too_small() {
+    for size in [(136, 40), (80, 24)] {
+        for key in [Key::Char('q'), Key::Esc, Key::CtrlC] {
+            let (term, _) = play(size, &[key], 50);
+            assert_eq!(term.frames.len(), 0, "{key:?} {size:?}");
+        }
+    }
+    // Every other key leaves a small window's message as it was.
+    let (term, _) = play((80, 24), &[Key::Enter, Key::Tab], 4);
+    assert!(term.frames.len() >= 4);
+    let first = &term.frames[0];
+    assert!(text(first).contains("window too small"));
+    assert!(term.frames.iter().all(|f| f == first));
+}
+
+#[test]
+fn ticks_fall_a_fifth_of_a_second_apart_and_the_snow_moves_between_them() {
+    let (term, shown_at) = play((136, 40), &[], 5);
+    assert_eq!(shown_at, [0, 200, 400, 600, 800]);
+    assert_eq!(term.touched.len(), 4);
+}
+
+#[test]
+fn nothing_is_drawn_while_the_terminal_does_not_read() {
+    let clock = Clock::new(NOW);
+    let mut term = Timed::new(&clock, (136, 40));
+    term.stalled = (300, 2_000);
+    run(&mut term, &|| clock.get(), 0, Some(12)).unwrap();
+    assert_eq!(term.shown_at, [0, 200, 2_000, 2_200]);
+    // One snow frame before the stall, and none during it.
+    assert_eq!(term.fake.touched.len(), 2);
+}
+
+#[test]
+fn a_clock_stepped_back_does_not_turn_the_story_back() {
+    let mut term = FakeTerminal {
+        size: (136, 40),
+        ..FakeTerminal::default()
+    };
+    let mut demo = Demo::new(0);
+    for now in [NOW, NOW + 200, NOW - 60_000, NOW - 59_800] {
+        demo.tick(&mut term, now).unwrap();
+    }
+    assert_eq!(demo.anim_ms, 400);
+}
+
+#[test]
+fn a_resized_window_is_drawn_at_its_new_size() {
+    let mut term = FakeTerminal {
+        size: (136, 40),
+        ..FakeTerminal::default()
+    };
+    let mut demo = Demo::new(0);
+    demo.tick(&mut term, NOW).unwrap();
+    term.size = (200, 60);
+    demo.tick(&mut term, NOW + 200).unwrap();
+    let frame = term.frames.last().unwrap();
+    assert_eq!((frame.cols(), frame.rows()), (200, 60));
+}

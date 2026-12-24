@@ -6,6 +6,7 @@
 pub const USAGE: &str = "\
 usage: ccworld [command]
   ccworld, ccworld run          show the fleet of Claude sessions
+  ccworld demo                  a made-up harbour to look at; needs no setup
   ccworld [run] --debug         the same, writing a debug log (CCWORLD_DEBUG=1 or trace does too)
   ccworld [run] --profile       the same, sampling CPU and memory (CCWORLD_PROFILE=1 does too)
   ccworld profile report [--last N | --since 7d] [--json]   what the stored profile runs add up to
