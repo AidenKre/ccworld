@@ -34,6 +34,7 @@ use crate::names_file::NamesFile;
 use crate::prefs::{Prefs, PrefsFile};
 use crate::tokens::worker::{Feed, Snapshot};
 use crate::ui::compose::{Composer, Fit, fit};
+use crate::ui::legend;
 use crate::ui::rename::{RenameOutcome, RenameState};
 use crate::ui::select::Selection;
 use crate::ui::settings::SettingsScreen;
@@ -171,6 +172,8 @@ pub struct App {
     pub(crate) usage: Option<tokens::UsageBox>,
     /// The watch while it is open; keys go to it instead of the map.
     pub(crate) watch: Option<watch::WatchBox>,
+    /// Whether the legend is open; keys go to it instead of the map.
+    pub(crate) legend: Option<legend::Open>,
     /// Whether the picture is out of sight, and so not drawn.
     pub(crate) sight: Sight,
     /// Where each session's changes of state are logged, if anywhere.
@@ -230,6 +233,7 @@ impl App {
             token_live: None,
             usage: None,
             watch: None,
+            legend: None,
             sight: Sight::default(),
             logbook: None,
         }
@@ -277,6 +281,9 @@ impl App {
                 None if self.settings.is_some() => self.handle_settings(*key, now_ms),
                 None if self.usage.is_some() => self.handle_usage(*key, term, now_ms),
                 None if self.watch.is_some() => self.handle_watch(*key, term, now_ms),
+                None if self.legend.is_some() => {
+                    self.legend = self.legend.filter(|_| !legend::closes(*key));
+                }
                 None => self.handle_key(*key, term, now_ms),
             },
             // Only the rename editor takes pasted text; anywhere else it is dropped so that a

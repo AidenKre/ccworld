@@ -3,7 +3,7 @@
 use ccworld::events::EventLine;
 use ccworld::model::fleet::Fleet;
 use ccworld::model::types::Context;
-use ccworld::ui::hud::KEYS_HINT;
+use ccworld::ui::keys;
 use ccworld::ui::text::LocalTime;
 use ccworld::ui::text::detail_lines;
 
@@ -265,6 +265,9 @@ fn the_bottom_border_names_the_settings_key_and_cuts_nothing() {
         bottom.contains(" · L lighthouse · s settings · u usage · w watch · q quit "),
         "{bottom}"
     );
-    assert!(bottom.contains(&format!("─ {KEYS_HINT} ─")), "{bottom}");
+    assert!(
+        bottom.contains(&format!("─ {} ─", keys::hint())),
+        "{bottom}"
+    );
     assert!(!bottom.contains('…'), "{bottom}");
 }

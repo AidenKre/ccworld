@@ -83,7 +83,7 @@ A second line makes one key take you, from any tab, straight to a session that n
 map cmd+shift+n remote_control !send-text --match var:^ccworld$ n
 ```
 
-kitty types an `n` into ccworld's window, and ccworld does what `n` does there. It acts as any key typed in that window does: with the rename editor open the `n` goes into the name (nothing is saved until `Enter`, and `Esc` drops it), with the settings screen, the token table or the watch open it does nothing, and so it does in a window too small for the picture. With no session waiting, ccworld says so in its own window, which you are not looking at, so where you are nothing happens. Keep the pattern anchored here too: without `^` and `$` the key would also type into the keeper. A ccworld that was killed outright leaves the variable behind, and then the key types an `n` into that window, so close it or clear the variable.
+kitty types an `n` into ccworld's window, and ccworld does what `n` does there. It acts as any key typed in that window does: with the rename editor open the `n` goes into the name (nothing is saved until `Enter`, and `Esc` drops it), with the settings screen, the token table, the watch or the legend open it does nothing, and so it does in a window too small for the picture. With no session waiting, ccworld says so in its own window, which you are not looking at, so where you are nothing happens. Keep the pattern anchored here too: without `^` and `$` the key would also type into the keeper. A ccworld that was killed outright leaves the variable behind, and then the key types an `n` into that window, so close it or clear the variable.
 
 ## Use
 
@@ -104,6 +104,7 @@ ccworld's window title, which kitty shows on the tab, says who waits for you whi
 | `s` | Open the settings screen |
 | `u` | Open the token usage table; `u` or `Esc` closes it |
 | `w` | Open the watch: what happened in the last hours; `w`, `q` or `Esc` closes it |
+| `?` | Open the legend: what the signs of the picture mean, and the keys; `?`, `q` or `Esc` closes it |
 | `q` or `Ctrl-C` | Quit |
 
 The settings screen has six rows: which limit the sea ice follows (auto, 5-hour or 7-day), the share of that limit at which the ice starts to form (0% to 95% in steps of 5, 75% by default; below it there is no ice, and from it to 100% the ice grows from none to full), whether notifications are sent, the clock, the snow, and the keeper's safety. The clock row writes every time of day as 24-hour (`13:05`, the default) or 12-hour (`1:05 PM`): the reset times in the top bar, on a ship's label and in the panel, in notifications, in the token usage hours and in the time the keeper's `usage.md` was written. It is the `clock` setting in the settings file, `"24h"` or `"12h"`; the days and dates around the times do not change. The snow row sets how much snow falls: off, light, normal (the default), heavy or extra heavy. It is the `snow` setting in the settings file, `"off"`, `"light"`, `"normal"`, `"heavy"` or `"extra"`, and takes effect on the next tick. Use `j` `k` to pick a row, `h` `l` to change it and `Esc` to close. Changes are saved to `~/.config/ccworld/settings.json`.
@@ -129,7 +130,7 @@ The events, by area (`--debug` writes info, warn and error; `CCWORLD_DEBUG=trace
 | Area and event | Level | Fields |
 |---|---|---|
 | `app` `resize` | info | `cols`, `rows` |
-| `keys` `key` | trace | `key` (a name such as `Tab`, `Enter`, `Esc`; a command letter as itself; any other character just `char`), `mode` (`fleet`, `rename`, `settings`, `usage` for the token table, `watch`, `small`). Characters typed into the rename editor are always `char`. |
+| `keys` `key` | trace | `key` (a name such as `Tab`, `Enter`, `Esc`; a command letter as itself; any other character just `char`), `mode` (`fleet`, `rename`, `settings`, `usage` for the token table, `watch`, `legend`, `small`). Characters typed into the rename editor are always `char`. |
 | `keys` `paste` | trace | `mode`, `text` (only `<N chars>`) |
 | `app` `rename` | info | `id`, `action` (`set` or `clear`), `name` (only `<N chars>`), `saved` |
 | `sessions` `added`, `removed`, `state` | info | `id`, `state` or `from` and `to`, `reason` (a hook event name such as `Stop`, `found`, `restarted`, `session_end`, `process_gone`, `file_gone`, `session file`) |

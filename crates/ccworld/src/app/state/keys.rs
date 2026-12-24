@@ -6,6 +6,7 @@ use ccworld_term::{Key, Terminal};
 
 use super::App;
 use crate::model::types::FleetView;
+use crate::ui::legend;
 use crate::ui::rename::RenameState;
 use crate::ui::select::Dir;
 use crate::ui::settings::{ScreenAction, SettingsScreen};
@@ -43,6 +44,7 @@ impl App {
             Key::Char('s') => self.settings = Some(SettingsScreen::open(&self.prefs)),
             Key::Char('u') => self.open_usage(now_ms),
             Key::Char('w') => self.open_watch(now_ms),
+            Key::Char('?') => self.legend = Some(legend::Open),
             Key::Char('r') => {
                 if let Some(id) = selected
                     && let Some(name) = self.fleet.edit_name_of(&id)

@@ -227,3 +227,19 @@ fn n_is_text_in_the_rename_editor_and_does_not_reach_the_map_under_a_box() {
     assert_eq!(term.switches, Vec::<u32>::new());
     assert_eq!(app.flash(NOW), None);
 }
+
+#[test]
+fn the_question_mark_opens_the_legend_which_takes_the_keys_until_closed() {
+    let dir = TempDir::new("app-legend");
+    let mut app = app(&dir.path().join("names.json"));
+    let mut term = term();
+    press(
+        &mut app,
+        &mut term,
+        &[Key::Char('?'), Key::Char('n'), Key::Char('s')],
+    );
+    assert!(app.legend.is_some() && !app.settings_open());
+    assert_eq!(term.switches, Vec::<u32>::new());
+    press(&mut app, &mut term, &[Key::Char('q')]);
+    assert!(app.legend.is_none() && !app.quit);
+}

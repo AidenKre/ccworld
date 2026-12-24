@@ -54,10 +54,10 @@ impl SnowFrames {
 }
 
 impl App {
-    /// Whether a box, the settings screen, the token table or the watch, is open over the
+    /// Whether a box, the settings screen, the token table, the watch or the legend, is open over the
     /// picture.
     pub(super) fn boxed(&self) -> bool {
-        self.settings.is_some() || self.usage_open() || self.watch_open()
+        self.settings.is_some() || self.usage_open() || self.watch_open() || self.legend.is_some()
     }
 
     /// Whether the frame drawn on a tick is followed by one that moves the snow: the snow has
