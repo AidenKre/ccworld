@@ -91,7 +91,7 @@ fn a_broken_worktree_pointer_keeps_the_event_and_the_file() {
     let (_tmp, _, linked) = repository("hash-broken");
     fs::write(linked.join(".git"), "gitdir: nowhere").unwrap();
     let line = edit(&linked, "src/routes.rs");
-    assert_eq!(line.event, "PostToolUse");
+    assert_eq!(line.event, "PostToolUse".into());
     assert!(line.file.is_some());
     assert_eq!(line.place, None);
 }

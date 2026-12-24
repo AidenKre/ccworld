@@ -29,7 +29,7 @@ fn file(id: &str, pid: u32) -> SessionFile {
 fn edit(id: &str, ts_ms: u64, file: u64, place: u64, name: &str) -> EventLine {
     EventLine {
         ts_ms,
-        event: "PostToolUse".to_owned(),
+        event: "PostToolUse".into(),
         session_id: id.to_owned(),
         tool: Some("Edit".to_owned()),
         detail: Some(name.to_owned()),
@@ -254,7 +254,7 @@ fn a_line_that_arrives_late_does_not_turn_the_time_back() {
 fn only_a_finished_edit_is_kept() {
     let mut w = World::new(&["a", "b"]);
     let other = EventLine {
-        event: "PreToolUse".to_owned(),
+        event: "PreToolUse".into(),
         ..edit("b", START, 1, 0, "x")
     };
     assert!(

@@ -5,6 +5,7 @@
 //! Must not know: Claude Code's hook JSON, or where the state directory is.
 
 pub mod ledger;
+pub mod name;
 pub mod reader;
 
 use std::fs::{self, File, OpenOptions};
@@ -17,6 +18,7 @@ use ccworld_json::Value;
 use ccworld_json::write::quote;
 
 use crate::sys;
+use name::HookEvent;
 
 /// One line of ccworld's event files. `seq` is the append order, set by the reader.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -25,8 +27,8 @@ pub struct EventLine {
     pub ts_ms: u64,
     /// Append order.
     pub seq: u64,
-    /// Event name.
-    pub event: String,
+    /// Which event.
+    pub event: HookEvent,
     /// Session id.
     pub session_id: String,
     /// Subagent id, when the event came from a subagent.
@@ -134,7 +136,7 @@ fn fields(e: &EventLine) -> Vec<(&'static str, String)> {
     let mut out = vec![
         ("v", VERSION.to_string()),
         ("ts", e.ts_ms.to_string()),
-        ("event", string(&e.event, MAX_TEXT)),
+        ("event", string(e.event.name(), MAX_TEXT)),
         ("session", quote(token(Some(&e.session_id)).unwrap_or(""))),
     ];
     let tokens = [
@@ -225,7 +227,7 @@ pub fn decode(line: &str) -> Option<EventLine> {
     Some(EventLine {
         ts_ms: v.get("ts")?.as_u64()?,
         seq: 0,
-        event: s("event")?,
+        event: s("event")?.as_str().into(),
         session_id: s("session")?,
         agent_id: s("agent"),
         tool: s("tool"),

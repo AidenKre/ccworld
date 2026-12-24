@@ -36,7 +36,8 @@ impl Dir {
 }
 
 /// Indices into `view.ships` of the ships needing attention, in visiting order: blocked, then
-/// errored, then done, each longest waiting first. Limited ships are not attention cases.
+/// errored, then done, then cut off, each longest waiting first. Limited ships are not attention
+/// cases.
 pub fn attention_queue(view: &FleetView) -> Vec<usize> {
     stops(view).into_iter().flatten().collect()
 }
@@ -408,6 +409,16 @@ mod tests {
         let mut s = sel("w");
         s.step_queue(false, &v);
         assert_eq!(s.get(), Some("d1"));
+    }
+
+    #[test]
+    fn step_queue_comes_to_a_cut_off_ship_after_every_other_that_needs_the_person() {
+        let mut v = fixture();
+        v.ships
+            .insert(0, ship("c", Activity::CutOff { since_ms: 1 }));
+        let order = attention_queue(&v);
+        let ids: Vec<&str> = order.iter().map(|&i| v.ships[i].id.as_str()).collect();
+        assert_eq!(ids, ["b1", "b2", "e", "d0", "d1", "c"]);
     }
 
     #[test]

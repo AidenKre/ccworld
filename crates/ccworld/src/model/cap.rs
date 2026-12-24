@@ -17,13 +17,14 @@ use crate::model::types::{Activity, Session};
 pub const MAX_SHIPS: usize = 12;
 
 /// How much a ship is worth keeping: lower is kept longer. Blocked and Error come first, then
-/// Working, then Done, then Anchored and Limited.
+/// Working, then Done, then cut off, then Anchored and Limited.
 fn keep_rank(a: &Activity) -> u8 {
     match a {
         Activity::Blocked { .. } | Activity::Error { .. } => 0,
         Activity::Working => 1,
         Activity::Done { .. } => 2,
-        Activity::Anchored { .. } | Activity::Limited { .. } => 3,
+        Activity::CutOff { .. } => 3,
+        Activity::Anchored { .. } | Activity::Limited { .. } => 4,
     }
 }
 

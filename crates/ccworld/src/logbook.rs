@@ -90,6 +90,7 @@ fn kind_of(activity: &Activity) -> Kind {
         Activity::Done { .. } => Kind::Finished,
         Activity::Anchored { .. } => Kind::Idle,
         Activity::Limited { .. } => Kind::Limited,
+        Activity::CutOff { .. } => Kind::CutOff,
         Activity::Error { .. } => Kind::Failed,
     }
 }

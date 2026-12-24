@@ -40,7 +40,7 @@ const NOW: u64 = 1_800_000_000_000;
 fn base(event: &str) -> EventLine {
     EventLine {
         ts_ms: NOW,
-        event: event.to_string(),
+        event: event.into(),
         session_id: "s1".to_string(),
         transcript_path: Some("/srv/a/s1.jsonl".to_string()),
         ..EventLine::default()

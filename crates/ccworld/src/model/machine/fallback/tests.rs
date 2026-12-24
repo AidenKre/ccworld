@@ -1,5 +1,6 @@
 mod approval;
 mod busy;
+mod cut_off;
 mod edges;
 mod grouping;
 mod lifted;
@@ -55,7 +56,7 @@ fn ev(spec: &str, seq: usize) -> EventLine {
     let mut e = EventLine {
         ts_ms: num(words.next().unwrap()),
         seq: seq as u64,
-        event: words.next().unwrap().to_owned(),
+        event: words.next().unwrap().into(),
         session_id: ID.to_owned(),
         ..EventLine::default()
     };

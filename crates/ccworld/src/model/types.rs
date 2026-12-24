@@ -50,6 +50,12 @@ pub enum Activity {
         /// When it became idle, in milliseconds since the epoch.
         since_ms: u64,
     },
+    /// Stopped mid-work by a plan limit that has since lifted, and neither gone on nor been
+    /// looked at.
+    CutOff {
+        /// When the limit lifted, in milliseconds since the epoch.
+        since_ms: u64,
+    },
     /// Stopped by a plan limit; not an attention case.
     Limited {
         /// When the limit lifts, in seconds since the epoch.
@@ -84,19 +90,23 @@ impl Activity {
         match self {
             Activity::Working => Some(Zone::Fishing),
             Activity::Blocked { .. } => Some(Zone::Pier),
-            Activity::Done { .. } | Activity::Anchored { .. } | Activity::Limited { .. } => {
-                Some(Zone::Anchorage)
-            }
+            Activity::Done { .. }
+            | Activity::Anchored { .. }
+            | Activity::CutOff { .. }
+            | Activity::Limited { .. } => Some(Zone::Anchorage),
             Activity::Error { .. } => None,
         }
     }
 
-    /// True for the states that ask the person to act: `Blocked`, `Error` and `Done`.
+    /// True for the states that ask the person to act: `Blocked`, `Error`, `Done` and `CutOff`.
     #[must_use]
     pub fn needs_attention(&self) -> bool {
         matches!(
             self,
-            Activity::Blocked { .. } | Activity::Error { .. } | Activity::Done { .. }
+            Activity::Blocked { .. }
+                | Activity::Error { .. }
+                | Activity::Done { .. }
+                | Activity::CutOff { .. }
         )
     }
 
@@ -108,6 +118,7 @@ impl Activity {
             Activity::Blocked { since_ms, .. }
             | Activity::Done { since_ms }
             | Activity::Anchored { since_ms }
+            | Activity::CutOff { since_ms }
             | Activity::Limited { since_ms, .. }
             | Activity::Error { since_ms, .. } => Some(*since_ms),
         }

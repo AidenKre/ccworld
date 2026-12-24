@@ -91,6 +91,7 @@ impl Track {
             Kind::Finished => (What::Finished, &mut self.finished),
             Kind::Failed => (What::Failed, &mut self.failed),
             Kind::Limited => (What::Limited, &mut self.limited),
+            Kind::CutOff => (What::CutOff, &mut self.limited),
             Kind::Left => {
                 if !self.has_left() {
                     self.before_left = self.latest;

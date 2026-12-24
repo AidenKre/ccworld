@@ -179,7 +179,7 @@ impl Rig {
     fn ev(&self, id: &str, ts_ms: u64, event: &str) {
         self.event(&EventLine {
             ts_ms,
-            event: event.to_owned(),
+            event: event.into(),
             session_id: id.to_owned(),
             tool: Some("Bash".to_owned()),
             ..EventLine::default()

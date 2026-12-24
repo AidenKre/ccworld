@@ -31,7 +31,7 @@ fn a_bad_event_line_is_written_with_its_place_and_never_its_text() {
     let prompt = "please delete the production database";
     let good = EventLine {
         ts_ms: 5,
-        event: "Stop".to_string(),
+        event: "Stop".into(),
         session_id: id.to_string(),
         detail: Some(prompt.to_string()),
         ..EventLine::default()

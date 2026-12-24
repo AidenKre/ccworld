@@ -109,7 +109,7 @@ fn is_current(t: &Tracker, file: &SessionFile, facts: &TranscriptFacts, err: &Ap
     let rested = err.quota.is_none()
         && match t.activity {
             Activity::Done { since_ms } => t.saw_hooks && after(since_ms),
-            Activity::Anchored { since_ms } => {
+            Activity::Anchored { since_ms } | Activity::CutOff { since_ms } => {
                 (t.saw_hooks || err.kind == RATE_LIMIT) && after(since_ms)
             }
             _ => false,
@@ -232,7 +232,10 @@ fn apply_waiting(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
         Some(SessionStatus::Waiting)
             if matches!(
                 t.activity,
-                Activity::Working | Activity::Anchored { .. } | Activity::Done { .. }
+                Activity::Working
+                    | Activity::Anchored { .. }
+                    | Activity::CutOff { .. }
+                    | Activity::Done { .. }
             ) && is_new_status(t, updated) =>
         {
             t.enter_waiting(updated.unwrap_or(s.now_ms), out);
@@ -262,7 +265,9 @@ fn is_new_status(t: &Tracker, updated_ms: Option<u64>) -> bool {
 /// typing a prompt and the status read that shows it.
 fn is_new_busy(t: &Tracker, updated_ms: u64) -> bool {
     match &t.activity {
-        Activity::Anchored { .. } => t.status_seen_ms.is_none_or(|seen| updated_ms > seen),
+        Activity::Anchored { .. } | Activity::CutOff { .. } => {
+            t.status_seen_ms.is_none_or(|seen| updated_ms > seen)
+        }
         a => a.since_ms().is_some_and(|since| updated_ms > since),
     }
 }
@@ -332,8 +337,9 @@ fn apply_limit_expiry(t: &mut Tracker, now_ms: u64, out: &mut Vec<Transition>) {
     }
     if let Activity::Limited { resets_at_s, .. } = t.activity
         && now_ms >= reset_ms(resets_at_s)
+        && t.settle(Activity::Anchored { since_ms: now_ms }, out)
     {
-        t.settle(Activity::Anchored { since_ms: now_ms }, out);
+        t.lifted_ms = Some(reset_ms(resets_at_s));
     }
 }
 
