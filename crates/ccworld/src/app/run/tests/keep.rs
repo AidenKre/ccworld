@@ -8,7 +8,7 @@ fn clear_to(r: &Rig, pid: u32, id: &str, ts_ms: u64) {
     r.session(pid, id);
     r.event(&EventLine {
         ts_ms,
-        event: "SessionStart".to_owned(),
+        event: "SessionStart".into(),
         session_id: id.to_owned(),
         source: Some("clear".to_owned()),
         ..EventLine::default()

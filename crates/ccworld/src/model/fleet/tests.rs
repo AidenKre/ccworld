@@ -28,7 +28,7 @@ pub(super) fn file(id: &str, pid: u32, busy: bool, started: u64) -> SessionFile 
 pub(super) fn ev(id: &str, ts_ms: u64, event: &str) -> EventLine {
     EventLine {
         ts_ms,
-        event: event.to_owned(),
+        event: event.into(),
         session_id: id.to_owned(),
         ..EventLine::default()
     }

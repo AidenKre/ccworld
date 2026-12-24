@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use ccworld_json::{Value, parse};
 
 use crate::claude::repo::place_of;
+use crate::events::name::HookEvent;
 use crate::events::{EventLine, MAX_TRANSCRIPT, is_token, valid_session_id};
 use crate::paths::fnv1a;
 use crate::text::clean;
@@ -55,7 +56,7 @@ pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
     let mut line = EventLine {
         ts_ms: now_ms,
         seq: 0,
-        event,
+        event: event.as_str().into(),
         session_id: session_id.to_string(),
         agent_id: s("agent_id"),
         tool,
@@ -77,10 +78,10 @@ pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
         file: None,
         place: None,
     };
-    if line.event == "PostToolUse" {
+    if line.event == HookEvent::PostToolUse {
         (line.file, line.place) = edited(&root).unwrap_or_default();
     }
-    let peer = (line.event == "UserPromptSubmit")
+    let peer = (line.event == HookEvent::UserPromptSubmit)
         .then(|| root.get("prompt").and_then(Value::as_str))
         .flatten()
         .and_then(peer_sender);

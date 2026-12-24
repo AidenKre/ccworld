@@ -12,6 +12,7 @@ use std::path::Path;
 
 use crate::claude::hook_input::{event_from_hook_json, is_json, scan_agent_id, scan_header};
 use crate::claude::sessions::session_ids;
+use crate::events::name::HookEvent;
 use crate::events::reader::{PruneRule, prune_dir};
 use crate::events::{self, EventLine};
 use crate::sys;
@@ -68,7 +69,7 @@ pub fn run_hook(stdin: &mut dyn Read, dirs: &HookDirs, now_ms: u64) {
     let Some(event) = read_event(stdin, now_ms) else {
         return;
     };
-    if event.event == "SessionStart" && event.source.as_deref() == Some("startup") {
+    if event.event == HookEvent::SessionStart && event.source.as_deref() == Some("startup") {
         prune(dirs, &event.session_id, now_ms);
     }
     // The hook has nowhere to report a failure: stdout is Claude Code's, and an exit status
@@ -109,7 +110,7 @@ fn header_event(buf: &[u8], now_ms: u64) -> Option<EventLine> {
     let (event, session_id) = scan_header(buf)?;
     Some(EventLine {
         ts_ms: now_ms,
-        event,
+        event: event.as_str().into(),
         session_id,
         agent_id: scan_agent_id(buf),
         ..EventLine::default()

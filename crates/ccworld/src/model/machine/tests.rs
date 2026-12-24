@@ -12,7 +12,7 @@ pub(super) const IDLE: bool = false;
 pub(super) const Q: BlockReason = BlockReason::Question;
 pub(super) const PLAN: BlockReason = BlockReason::Plan;
 
-fn file(status: Option<SessionStatus>) -> SessionFile {
+pub(super) fn file(status: Option<SessionStatus>) -> SessionFile {
     SessionFile {
         pid: 42,
         session_id: ID.to_owned(),
@@ -41,7 +41,7 @@ fn ev(spec: &str, seq: usize) -> EventLine {
     let mut e = EventLine {
         ts_ms: words.next().unwrap().parse().unwrap(),
         seq: seq as u64,
-        event: words.next().unwrap().to_owned(),
+        event: words.next().unwrap().into(),
         session_id: ID.to_owned(),
         ..EventLine::default()
     };

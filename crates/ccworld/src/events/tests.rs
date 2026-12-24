@@ -7,7 +7,7 @@ mod append;
 fn minimal() -> EventLine {
     EventLine {
         ts_ms: 5,
-        event: "Stop".to_string(),
+        event: "Stop".into(),
         session_id: "s1".to_string(),
         ..EventLine::default()
     }
@@ -17,7 +17,7 @@ fn full() -> EventLine {
     EventLine {
         ts_ms: 1_700_000_000_123,
         seq: 7,
-        event: "PreToolUse".to_string(),
+        event: "PreToolUse".into(),
         session_id: "abc-123".to_string(),
         agent_id: Some("ag1".to_string()),
         tool: Some("Bash".to_string()),
@@ -114,7 +114,7 @@ fn decode_ignores_unknown_keys_and_wrongly_typed_optional_ones() {
         decode(line),
         Some(EventLine {
             ts_ms: 9,
-            event: "x".to_string(),
+            event: "x".into(),
             session_id: "s".to_string(),
             ..EventLine::default()
         })
@@ -195,7 +195,11 @@ type Getter = fn(&EventLine) -> String;
 #[test]
 fn event_note_error_and_source_keep_128_chars_and_cut_129() {
     let setters: [(&str, Setter, Getter); 4] = [
-        ("event", |e, s| e.event = s, |e| e.event.clone()),
+        (
+            "event",
+            |e, s| e.event = s.as_str().into(),
+            |e| e.event.name().to_string(),
+        ),
         ("note", |e, s| e.note = Some(s), |e| e.note.clone().unwrap()),
         (
             "error",
@@ -251,7 +255,7 @@ fn worst() -> EventLine {
     EventLine {
         ts_ms: u64::MAX,
         seq: 0,
-        event: ctl(128),
+        event: ctl(128).as_str().into(),
         session_id: tok("s"),
         agent_id: Some(tok("a")),
         tool: Some(tok("t")),
