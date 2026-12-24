@@ -439,3 +439,14 @@ fn rows_past_the_last_that_fits_scroll_with_the_chosen_one() {
     assert_eq!(names(&f)[0], "n04");
     assert_eq!(cells(&f, 4, 6, 1), "›");
 }
+
+#[test]
+fn the_first_row_shown_stays_marked_when_the_order_changes() {
+    let mut t = three();
+    let mut screen = TokensScreen::open();
+    let mut f = blank(136, 40);
+    screen.draw(&mut f, &view(&t, Progress::Ready));
+    let other = t.rows.iter_mut().find(|r| r.session == "b").unwrap();
+    other.tally.counts.output = 9_000_000;
+    assert_eq!(screen.key(Key::Enter, &t), TokensAction::Go("a".into()));
+}

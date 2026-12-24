@@ -126,6 +126,8 @@ pub struct WatchScreen {
     span: usize,
     /// The chosen session, by id so that it stays chosen as the order changes.
     pick: Option<String>,
+    /// The person chose `pick` with `j` or `k`; else it is the row that was shown as marked.
+    by_hand: bool,
     /// The first row shown, as a position in the order.
     top: usize,
     /// A reason to show in place of the keys until the next key.
@@ -139,6 +141,7 @@ impl WatchScreen {
         WatchScreen {
             span: FIRST_SPAN,
             pick: None,
+            by_hand: false,
             top: 0,
             note: None,
         }
@@ -189,6 +192,10 @@ impl WatchScreen {
             return WatchAction::None;
         }
         self.span = to;
+        // A new span starts at its top row, unless the person chose one.
+        if !self.by_hand {
+            self.pick = None;
+        }
         WatchAction::Span
     }
 
@@ -197,6 +204,7 @@ impl WatchScreen {
         let to = self.at(rows).saturating_add_signed(by);
         if let Some(row) = rows.get(to.min(rows.len().saturating_sub(1))) {
             self.pick = Some(row.id.clone());
+            self.by_hand = true;
         }
     }
 }
