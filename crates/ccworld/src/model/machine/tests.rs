@@ -41,7 +41,7 @@ fn ev(spec: &str, seq: usize) -> EventLine {
     let mut e = EventLine {
         ts_ms: words.next().unwrap().parse().unwrap(),
         seq: seq as u64,
-        event: words.next().unwrap().to_owned(),
+        event: words.next().unwrap().into(),
         session_id: ID.to_owned(),
         ..EventLine::default()
     };

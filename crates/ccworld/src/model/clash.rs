@@ -8,6 +8,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use crate::events::EventLine;
+use crate::events::name::HookEvent;
 use crate::model::types::Clash;
 
 #[cfg(test)]
@@ -57,7 +58,7 @@ impl Clashes {
     /// Keeps the edits that `events`, all of session `id`, tell of, subagents' among them.
     pub(super) fn take(&mut self, id: &str, events: &[EventLine]) {
         for ev in events {
-            let Some(file) = ev.file.filter(|_| ev.event == "PostToolUse") else {
+            let Some(file) = ev.file.filter(|_| ev.event == HookEvent::PostToolUse) else {
                 continue;
             };
             let edits = self.edits.entry(id.to_owned()).or_default();

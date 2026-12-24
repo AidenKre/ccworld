@@ -114,7 +114,7 @@ fn a_session_starts_with_two_events_stamped_and_named() {
     let got: Vec<(u64, String, String)> = text
         .lines()
         .map(|l| crate::events::decode(l).unwrap())
-        .map(|e| (e.ts_ms, e.event, e.session_id))
+        .map(|e| (e.ts_ms, e.event.name().to_string(), e.session_id))
         .collect();
     let want = |event: &str| (123_456, event.to_string(), "s-1".to_string());
     assert_eq!(got, [want("SessionStart"), want("UserPromptSubmit")]);
@@ -322,7 +322,7 @@ fn a_busy_second_appends_lines_the_event_and_transcript_readers_accept() {
     assert_eq!(sizes(&transcript), [1536, 1536]);
     let new = events.poll(1_700_000_001_000, &live);
     assert_eq!(new.len(), 2);
-    assert_eq!(new[0].event, "PreToolUse");
+    assert_eq!(new[0].event, "PreToolUse".into());
     assert!(reader.poll(1_700_000_002_000));
     assert_ne!(reader.facts(), &before);
     // The next reply has its own number.

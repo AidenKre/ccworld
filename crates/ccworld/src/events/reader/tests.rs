@@ -17,7 +17,7 @@ const NOW: u64 = 1_700_000_000_000;
 fn line(session: &str, ts: u64, event: &str) -> String {
     encode(&EventLine {
         ts_ms: ts,
-        event: event.to_string(),
+        event: event.into(),
         session_id: session.to_string(),
         ..EventLine::default()
     })
@@ -46,7 +46,7 @@ fn live(ids: &[&str]) -> BTreeSet<String> {
 }
 
 fn names(events: &[EventLine]) -> Vec<String> {
-    events.iter().map(|e| e.event.clone()).collect()
+    events.iter().map(|e| e.event.name().to_string()).collect()
 }
 
 fn s(v: &[&str]) -> Vec<String> {

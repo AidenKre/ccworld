@@ -26,6 +26,7 @@ use std::sync::Arc;
 use crate::claude::sessions::SessionFile;
 use crate::claude::transcript::{TranscriptFacts, WINDOW_MS, output_since, tokens_per_min};
 use crate::events::EventLine;
+use crate::events::name::HookEvent;
 use crate::model::cap::hidden_ids;
 use crate::model::clash::Clashes;
 use crate::model::machine::{Step, Tracker};
@@ -353,7 +354,8 @@ impl Fleet {
     /// same process had before to the new id, unless the new id has one already.
     fn carry(&mut self, id: &str, pid: u32, evs: &[EventLine]) {
         let restarted = evs.iter().any(|e| {
-            e.event == "SessionStart" && matches!(e.source.as_deref(), Some("clear" | "resume"))
+            e.event == HookEvent::SessionStart
+                && matches!(e.source.as_deref(), Some("clear" | "resume"))
         });
         let Some(old) = self.previous.get(&pid).filter(|old| *old != id) else {
             return;
