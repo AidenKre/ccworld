@@ -2,9 +2,13 @@
 //! no worker has none, stopping an app with no worker does nothing, and the live sessions'
 //! labels go to the worker when they change.
 
+use std::cell::Cell;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
+use std::rc::Rc;
 use std::sync::Arc;
+
+use ccworld_term::Key;
 
 use super::*;
 use crate::app::slow::Slow;
@@ -13,6 +17,7 @@ use crate::claude::transcript::TranscriptFacts;
 use crate::model::types::{Activity, FleetView, Session};
 use crate::paths::Paths;
 use crate::tokens::ingest::Progress;
+use crate::tokens::range::Range;
 use crate::tokens::worker::{Feed, Snapshot};
 use crate::tokens::{Counts, History, Label, Labels, Tally};
 
@@ -324,4 +329,29 @@ fn the_live_sessions_and_their_transcripts_go_to_the_worker_only_when_they_chang
     app.send_token_watch(&sources);
     let ids: Vec<String> = watched.try_recv().unwrap().into_keys().collect();
     assert_eq!(ids, ["s2"]);
+}
+
+#[test]
+fn a_refresh_of_a_long_range_does_not_ask_date_again() {
+    let dir = TempDir::new("app-tokens-date");
+    let (send, feed) = Feed::from_sender();
+    let mut app = app(&dir.path().join("names.json")).with_tokens(feed);
+    let calls = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&calls);
+    app.date = Box::new(move |_| {
+        counted.set(counted.get() + 1);
+        Some("+0100".to_owned())
+    });
+    let mut term = term();
+    app.open_usage(NOW);
+    let mut range = Range::DEFAULT;
+    while range.label() != "2w" {
+        app.handle_usage(Key::Char(']'), &mut term, NOW);
+        range = range.next();
+    }
+    let before = calls.get();
+    send.send(snapshot(Progress::Ready, 20)).unwrap();
+    app.poll_tokens(NOW + 2_000);
+    app.refresh_usage(NOW + 2_000);
+    assert_eq!(calls.get(), before);
 }
