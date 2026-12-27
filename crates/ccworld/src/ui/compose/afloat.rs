@@ -16,7 +16,6 @@ use crate::render::octant::TextCell;
 use crate::text;
 use crate::world::dory::{Afloat, Look};
 use crate::world::fleet_draw::{HULL, Piece};
-use crate::world::geo::View;
 use crate::world::owl::{Aloft, Owls};
 use cut::{Area, Part};
 
@@ -41,7 +40,7 @@ pub(super) struct Shown {
     /// The flock, kept from frame to frame.
     pub(super) flock: Owls,
     /// The owls of the last frame that nothing covers.
-    owls: Vec<Aloft>,
+    pub(super) owls: Vec<Aloft>,
     /// The rack's picture and then the ships', the farthest ship's first.
     parts: Vec<Part>,
     /// For each row of cells, which of `parts` touch it.
@@ -82,12 +81,6 @@ impl Shown {
         self.dories.clear();
         self.parts.clear();
         self.owls.clear();
-    }
-
-    /// Flies the owls to `t_ms` over `view` and takes their pictures, all of them until
-    /// [`Shown::keep`].
-    pub(super) fn fly(&mut self, view: &View, t_ms: u64) {
-        self.owls = self.flock.fly(view, t_ms);
     }
 
     /// Takes the dories the scene has on the water and the pictures of its rack and its

@@ -1,7 +1,7 @@
 # 0221. The keeper's owls are pictures, flown by the composer and cut by the lighthouse
 
 Date: 2026-12-27
-Status: proposed; the owner judges the pictures
+Status: accepted; the owner approved the design and the 9 px size on 2026-12-27
 
 ## Context
 
@@ -17,7 +17,13 @@ picture.
 - A picture is painted without the pixels the lighthouse or its roof covers, so the terminal
   needs no notion of depth.
 - An owl is hidden whole under text, a bar or a box, as a dory is.
-- The number of owls comes only from `Composer::set_owls`. The app does not call it yet.
+- The number of owls is the keeper's own running subagents, at most six: the number its label
+  gives (`Session::subagents`, from its `SubagentStart` and `SubagentStop` hooks, or after a
+  turn that left agents running, the number that end named). The sessions it starts send none.
+  Without the hooks there is no count and no owl.
+- Owls of agents already running when ccworld starts come out of the lighthouse like any
+  other. No keeper, or a new one with no agents, calls them all home.
+- A resized window has them placed on the new track in the same frame.
 
 ## Alternatives
 
@@ -28,5 +34,5 @@ picture.
 
 ## Consequences
 
-An owl behind the tower is a new picture at each step, sent again each time. Anything else
+The longest keeper label hides an owl passing under it for up to 14 ticks. An owl behind the tower is a new picture at each step, sent again each time. Anything else
 that should hide an owl has to be taken out of its picture or given to the composer's `cover`.

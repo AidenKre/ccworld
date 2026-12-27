@@ -179,36 +179,45 @@ impl Site {
         s + hi
     }
 
-    /// The share of a lap, in 1/65536, that lies between the circle's right end and `angle`,
-    /// measured along the curve.
-    pub fn lap_share(&self, angle: i64) -> i64 {
-        const STEPS: i64 = 64;
-        let point = |i: i64| self.at(Leg::Circle, i * TURN / STEPS);
-        let step = |i: i64| {
-            let (a, b) = (point(i), point(i + 1));
-            let (dx, dy) = ((b.0 - a.0).unsigned_abs(), (b.1 - a.1).unsigned_abs());
-            i64::try_from((dx * dx + dy * dy).isqrt()).unwrap_or(0)
-        };
-        let total: i64 = (0..STEPS).map(step).sum::<i64>().max(1);
+    /// The circle measured along its curve.
+    pub fn lap(&self) -> Lap {
+        let mut before = [0; LAP_STEPS + 1];
+        let mut from = self.at(Leg::Circle, 0);
+        for (i, turn) in (1..=LAP_STEPS).zip(1..) {
+            let to = self.at(Leg::Circle, turn * TURN / LAP_STEPS as i64);
+            let (dx, dy) = (
+                (to.0 - from.0).unsigned_abs(),
+                (to.1 - from.1).unsigned_abs(),
+            );
+            before[i] = before[i - 1] + i64::try_from((dx * dx + dy * dy).isqrt()).unwrap_or(0);
+            from = to;
+        }
+        Lap { before }
+    }
+}
+
+/// The straight pieces a lap is measured in.
+const LAP_STEPS: usize = 64;
+
+/// The length of the circle up to each of its pieces, in 1/256 pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct Lap {
+    before: [i64; LAP_STEPS + 1],
+}
+
+impl Lap {
+    /// The share of a lap, in 1/65536, that lies between the circle's right end and `angle`.
+    pub fn share(&self, angle: i64) -> i64 {
+        let steps = LAP_STEPS as i64;
         let a = angle.rem_euclid(TURN);
-        let whole = a * STEPS / TURN;
-        let part = a * STEPS % TURN;
-        let before: i64 = (0..whole).map(step).sum();
-        (before + step(whole) * part / TURN) * 65536 / total
+        let whole = usize::try_from(a * steps / TURN).unwrap_or(0);
+        let part = a * steps % TURN;
+        let step = self.before[whole + 1] - self.before[whole];
+        (self.before[whole] + step * part / TURN) * 65536 / self.length().max(1)
     }
 
-    /// The length of a lap of the circle, in 1/256 pixels.
-    pub fn lap_length(&self) -> i64 {
-        const STEPS: i64 = 64;
-        (0..STEPS)
-            .map(|i| {
-                let (a, b) = (
-                    self.at(Leg::Circle, i * TURN / STEPS),
-                    self.at(Leg::Circle, (i + 1) * TURN / STEPS),
-                );
-                let (dx, dy) = ((b.0 - a.0).unsigned_abs(), (b.1 - a.1).unsigned_abs());
-                i64::try_from((dx * dx + dy * dy).isqrt()).unwrap_or(0)
-            })
-            .sum()
+    /// The length of a lap, in 1/256 pixels.
+    pub fn length(&self) -> i64 {
+        self.before[LAP_STEPS]
     }
 }

@@ -9,6 +9,8 @@
 //! Must not know: sessions, files, cells, where the number of owls comes from.
 
 mod flock;
+#[cfg(test)]
+mod golden_tests;
 mod grids;
 mod look;
 mod picture;
@@ -54,6 +56,8 @@ pub struct Owls {
     want: usize,
     /// `None` before the first frame.
     tick: Option<u64>,
+    /// The track the owls were last placed on.
+    site: Option<Site>,
     pictures: Pictures,
 }
 
@@ -74,9 +78,12 @@ impl Owls {
             return Vec::new();
         }
         let site = Site::of(view);
+        // A resized window moves the track: the owls are placed on it in this frame, not at
+        // the next tick, so none is drawn where the old window had it.
+        let moved = self.site.replace(site).is_some_and(|was| was != site);
         match last {
             Some(last) if last <= now => {
-                for _ in 0..(now - last).min(CATCH_UP) {
+                for _ in 0..(now - last).clamp(u64::from(moved), CATCH_UP) {
                     self.flock.step(&site, self.want);
                 }
             }

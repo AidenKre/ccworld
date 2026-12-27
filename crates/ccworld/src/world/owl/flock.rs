@@ -8,7 +8,7 @@
 //! Must not know: where the wanted number comes from, colours, cells.
 
 use super::look::{Heading, Look, Wings};
-use super::track::{DOWN, GATE, LIFT, Leg, Site, TURN, UP};
+use super::track::{DOWN, GATE, LIFT, Lap, Leg, Site, TURN, UP};
 use super::{MAX_OWLS, Pose};
 
 /// Pace on the circle, in 1/256 pixels a tick: a lap in 26 s.
@@ -168,7 +168,8 @@ impl Flock {
     /// home until `want` of them are working.
     pub fn step(&mut self, site: &Site, want: usize) {
         self.tick += 1;
-        let trims = self.trims(site);
+        let lap = site.lap();
+        let trims = self.trims(&lap);
         let mut may_leave = self.tick - self.left >= FILE_GAP;
         for (slot, (bird, trim)) in (0..).zip(self.birds.iter_mut().zip(trims)) {
             let (was, before) = (bird.stage, bird.at);
@@ -194,17 +195,17 @@ impl Flock {
                 bird.heading = Heading::S;
             }
         }
-        self.manage(site, want.min(MAX_OWLS));
+        self.manage(site, &lap, want.min(MAX_OWLS));
     }
 
     /// The pace of each owl on the circle, out of 256: faster with more room ahead than
     /// behind, slower with less.
-    fn trims(&self, site: &Site) -> [i64; MAX_OWLS] {
+    fn trims(&self, lap: &Lap) -> [i64; MAX_OWLS] {
         let shares: Vec<(usize, i64)> = self
             .birds
             .iter()
             .enumerate()
-            .filter_map(|(i, b)| b.lap_angle().map(|a| (i, site.lap_share(a))))
+            .filter_map(|(i, b)| b.lap_angle().map(|a| (i, lap.share(a))))
             .collect();
         let n = i64::try_from(shares.len()).unwrap_or(1);
         let mut out = [256; MAX_OWLS];
@@ -224,7 +225,7 @@ impl Flock {
     }
 
     /// Calls owls home or sends one out so that `want` are working.
-    fn manage(&mut self, site: &Site, want: usize) {
+    fn manage(&mut self, site: &Site, lap: &Lap, want: usize) {
         let working = self.working();
         if working > want {
             // The owl nearest the gate goes first; one still on its way down goes last.
@@ -254,7 +255,7 @@ impl Flock {
         }
         if short > 0
             && self.roof_is_free()
-            && self.circle_has_room(site)
+            && self.circle_has_room(lap)
             && let Some(b) = self.birds.iter_mut().find(|b| b.stage == Stage::Inside)
         {
             b.stage = Stage::Rising(0);
@@ -281,13 +282,13 @@ impl Flock {
     }
 
     /// Whether an owl that rises now will find room where it meets the circle.
-    fn circle_has_room(&self, site: &Site) -> bool {
-        let lap = site.lap_length().max(1);
+    fn circle_has_room(&self, lap: &Lap) -> bool {
+        let length = lap.length().max(1);
         // To `JOINED` the way down is 69 px along the path.
         let ticks = HATCH + WAKE + LIFT + 69 * 256 / GLIDE;
-        let joins = site.lap_share(Site::angle(Leg::Down, JOINED));
+        let joins = lap.share(Site::angle(Leg::Down, JOINED));
         self.birds.iter().filter_map(Bird::lap_angle).all(|a| {
-            let then = site.lap_share(a) + ticks * CRUISE * 65536 / lap;
+            let then = lap.share(a) + ticks * CRUISE * 65536 / length;
             let apart = (then - joins).rem_euclid(65536);
             apart.min(65536 - apart) >= ROOM
         })
