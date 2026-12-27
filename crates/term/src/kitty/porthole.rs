@@ -30,10 +30,9 @@ impl Slot {
     }
 
     /// [`Porthole::scroll`], or nothing without one.
-    pub(super) fn scroll(&mut self, pid: u32, window: u64, step: Scroll) {
-        if let Some(porthole) = self.0.as_mut() {
-            porthole.scroll(pid, window, step);
-        }
+    pub(super) fn scroll(&mut self, pid: u32, window: u64, step: Scroll) -> u64 {
+        let porthole = self.0.as_mut();
+        porthole.map_or(0, |porthole| porthole.scroll(pid, window, step))
     }
 
     /// [`Porthole::close`].

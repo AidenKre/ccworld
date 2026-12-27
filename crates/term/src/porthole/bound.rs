@@ -74,6 +74,10 @@ pub(super) struct State {
     pub(super) echo: Option<Instant>,
     /// Requests taken off the channel and not yet done.
     pub(super) waiting: VecDeque<Request>,
+    /// Scroll steps done but perhaps not yet drawn: when each was, and its ticket.
+    pub(super) settling: VecDeque<(Instant, u64)>,
+    /// The latest ticket whose step has had time to be drawn.
+    pub(super) seen: u64,
 }
 
 impl State {
@@ -95,11 +99,17 @@ impl State {
                     .send(pid, window, &what)
                     .err()
                     .map(|why| Input::SendFailed { pid, why }),
-                Ok(Request::Scroll { pid, window, step }) => {
-                    let steps = self.merged(requests, (pid, window), step);
-                    self.scroll(pid, window, steps)
-                        .err()
-                        .map(|why| Input::SendFailed { pid, why })
+                Ok(Request::Scroll {
+                    pid,
+                    window,
+                    step,
+                    ticket,
+                }) => {
+                    let (steps, last) = self.merged(requests, (pid, window), (step, ticket));
+                    // Timed from before the send, so that the read it brings on counts.
+                    self.settling.push_back((Instant::now(), last));
+                    let done = self.scroll(pid, window, steps);
+                    done.err().map(|why| Input::SendFailed { pid, why })
                 }
                 Ok(Request::Close) => {
                     self.let_go();
@@ -121,22 +131,40 @@ impl State {
         self.let_go();
     }
 
-    /// `first` and every step for the same window that waits right behind it, as one.
+    /// `first` and every step for the same window that waits right behind it, as one, with
+    /// the ticket of the last of them.
     pub(super) fn merged(
         &mut self,
         requests: &Receiver<Request>,
         to: (u32, u64),
-        first: Scroll,
-    ) -> Pending {
+        (first, mut last): (Scroll, u64),
+    ) -> (Pending, u64) {
         let mut steps = Pending::of(first);
         self.waiting.extend(requests.try_iter());
-        while let Some(&Request::Scroll { pid, window, step }) = self.waiting.front()
+        while let Some(&Request::Scroll {
+            pid,
+            window,
+            step,
+            ticket,
+        }) = self.waiting.front()
             && (pid, window) == to
             && steps.take(step)
         {
+            last = ticket;
             self.waiting.pop_front();
         }
-        steps
+        (steps, last)
+    }
+
+    /// The latest ticket whose step was done at least `settle` ago.
+    pub(super) fn drawn(&mut self) -> u64 {
+        while let Some(&(at, ticket)) = self.settling.front()
+            && at.elapsed() >= self.parts.settle
+        {
+            self.seen = ticket;
+            self.settling.pop_front();
+        }
+        self.seen
     }
 
     /// Forgets the window, first putting one this scrolled back to its live end, if it still
@@ -174,6 +202,8 @@ impl State {
             }
             None => self.find(pid)?,
         };
+        // Asked before the read, which must not count a step settling while it runs.
+        let after = self.drawn();
         let text = bound.remote.screen_text(bound.id, deadline);
         let text = text.map(|text| parse_screen(&text, bound.number));
         if let Ok(screen) = &text {
@@ -183,6 +213,7 @@ impl State {
         self.bound = Some(bound);
         let mut screen = text.map_err(|_| NO_ANSWER)?;
         screen.scrolls = alternate;
+        screen.after = after;
         Ok(screen)
     }
 

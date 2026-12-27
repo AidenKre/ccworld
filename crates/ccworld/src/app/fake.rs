@@ -139,8 +139,10 @@ impl Terminal for FakeTerminal {
         self.typed.push((pid, window, what));
     }
 
-    fn scroll_screen(&mut self, pid: u32, window: u64, step: Scroll) {
+    /// The ticket given is the number of steps so far.
+    fn scroll_screen(&mut self, pid: u32, window: u64, step: Scroll) -> u64 {
         self.scrolls.push((pid, window, step));
+        self.scrolls.len() as u64
     }
 
     fn set_typing(&mut self, typing: bool) {

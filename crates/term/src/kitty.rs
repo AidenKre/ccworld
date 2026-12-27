@@ -430,8 +430,8 @@ impl Terminal for Kitty {
         self.porthole.send(pid, window, what);
     }
 
-    fn scroll_screen(&mut self, pid: u32, window: u64, step: Scroll) {
-        self.porthole.scroll(pid, window, step);
+    fn scroll_screen(&mut self, pid: u32, window: u64, step: Scroll) -> u64 {
+        self.porthole.scroll(pid, window, step)
     }
 
     fn set_typing(&mut self, typing: bool) {

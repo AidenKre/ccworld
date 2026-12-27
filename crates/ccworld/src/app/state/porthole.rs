@@ -238,19 +238,23 @@ impl App {
                 } else {
                     QUIET_MS
                 };
-                let changed = open.screen.as_ref() != Some(screen);
-                // Another binding of the window never scrolled what this one shows.
-                if open
-                    .screen
-                    .as_ref()
-                    .is_some_and(|s| s.window != screen.window)
-                {
-                    open.view = scroll::View::default();
+                // The stamp alone does not make another picture.
+                let changed = open.screen.as_ref().is_none_or(|held| {
+                    (&held.rows, held.cursor, held.window, held.scrolls)
+                        != (&screen.rows, screen.cursor, screen.window, screen.scrolls)
+                });
+                match open.screen.as_ref() {
+                    // Another binding of the window never scrolled what this one shows.
+                    Some(held) if held.window != screen.window => {
+                        open.view = scroll::View::default();
+                    }
+                    Some(held) => open.view.read(held, screen),
+                    None => {}
                 }
+                open.screen = Some(screen.clone());
                 if changed {
                     open.every_ms = BUSY_MS;
-                    open.screen = Some(screen.clone());
-                    open.echo = matches!(open.typing, Typing::On(_)) || open.view.moved;
+                    open.echo = matches!(open.typing, Typing::On(_)) || open.view.moved();
                 } else {
                     open.every_ms = (open.every_ms * 2).min(quiet);
                 }
@@ -374,7 +378,7 @@ impl App {
             state: &state,
             screen: open.screen.as_ref(),
             up: open.view.up,
-            moved: open.view.moved || open.view.up > 0,
+            moved: open.view.moved() || open.view.up > 0,
             no_more: open.view.no_more,
             problem: open.problem,
             keys: match open.typing {

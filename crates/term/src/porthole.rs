@@ -109,6 +109,7 @@ enum Request {
         pid: u32,
         window: u64,
         step: Scroll,
+        ticket: u64,
     },
     /// Forget the window.
     Close,
@@ -124,6 +125,8 @@ pub struct Porthole {
     thread: Option<JoinHandle<()>>,
     /// Whether a window may have been scrolled, and so is owed its live end.
     scrolled: bool,
+    /// The ticket of the latest scroll step.
+    tickets: u64,
 }
 
 impl Drop for Porthole {
@@ -145,6 +148,7 @@ impl Porthole {
             reply,
             thread: None,
             scrolled: false,
+            tickets: 0,
         }
     }
 
@@ -169,13 +173,23 @@ impl Porthole {
 
     /// Queues `step` for the window of `pid` whose screen had the number `window`, under the
     /// rules of [`Porthole::send`]. Nothing is sent to a window that is not on the alternate
-    /// screen, nor a step towards the live end of one this never scrolled.
-    pub fn scroll(&mut self, pid: u32, window: u64, step: Scroll) {
+    /// screen, nor a step towards the live end of one this never scrolled. Gives the step's
+    /// ticket, as [`ScreenText::after`](crate::ScreenText::after) counts them.
+    pub fn scroll(&mut self, pid: u32, window: u64, step: Scroll) -> u64 {
         self.scrolled = true;
-        if !self.queue(Request::Scroll { pid, window, step }) {
+        self.tickets += 1;
+        let ticket = self.tickets;
+        let request = Request::Scroll {
+            pid,
+            window,
+            step,
+            ticket,
+        };
+        if !self.queue(request) {
             let why = STOPPED;
             self.answer(Input::SendFailed { pid, why });
         }
+        ticket
     }
 
     /// Forgets the window, if the thread was ever started.
@@ -199,6 +213,8 @@ impl Porthole {
                 last: 0,
                 echo: None,
                 waiting: VecDeque::new(),
+                settling: VecDeque::new(),
+                seen: 0,
             };
             let started = thread::Builder::new()
                 .name("ccworld-porthole".to_string())

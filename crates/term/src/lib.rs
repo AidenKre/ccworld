@@ -280,7 +280,12 @@ pub trait Terminal {
     /// rules of [`Terminal::send_typed`]; steps still waiting may go as one. Nothing is asked
     /// of a window that is not on the alternate screen. A window scrolled this way is put back
     /// to its live end before it is forgotten.
-    fn scroll_screen(&mut self, _pid: u32, _window: u64, _step: Scroll) {}
+    ///
+    /// Gives the step's ticket, above every one given before: a screen whose
+    /// [`ScreenText::after`] has reached it was read after the step.
+    fn scroll_screen(&mut self, _pid: u32, _window: u64, _step: Scroll) -> u64 {
+        0
+    }
 
     /// Whether the keys that follow are for another window: every control key is then told
     /// apart and a paste comes whole. Must be false again as soon as they are the app's.

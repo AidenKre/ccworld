@@ -61,6 +61,8 @@ fn state_of(rig: &Rig, window: u64) -> State {
         last: window,
         echo: None,
         waiting: VecDeque::new(),
+        settling: VecDeque::new(),
+        seen: 0,
     }
 }
 
@@ -227,18 +229,23 @@ fn waiting_steps_go_as_one_send_and_stop_at_what_cannot_join_them() {
     let (rig, window) = looking();
     let mut state = state_of(&rig, window);
     let (tx, rx) = mpsc::channel();
-    let step = |step| Request::Scroll {
+    let step = |step, ticket| Request::Scroll {
         pid: 100,
         window,
         step,
+        ticket,
     };
-    for next in [Scroll::LineUp, Scroll::LineUp, Scroll::LineDown] {
-        tx.send(step(next)).unwrap();
+    for (next, ticket) in [
+        (Scroll::LineUp, 2),
+        (Scroll::LineUp, 3),
+        (Scroll::LineDown, 4),
+        (Scroll::PageUp, 5),
+        (Scroll::LineUp, 6),
+    ] {
+        tx.send(step(next, ticket)).unwrap();
     }
-    tx.send(step(Scroll::PageUp)).unwrap();
-    tx.send(step(Scroll::LineUp)).unwrap();
-    let steps = state.merged(&rx, (100, window), Scroll::LineUp);
-    assert_eq!(steps, Pending::Lines(2));
+    let (steps, last) = state.merged(&rx, (100, window), (Scroll::LineUp, 1));
+    assert_eq!((steps, last), (Pending::Lines(2), 4));
     assert_eq!(state.waiting.len(), 2);
     state.scroll(100, window, steps).unwrap();
     assert_eq!(rig.kitty.sent(), [text(&"\x1b[<64;2;10M".repeat(2))]);
@@ -249,11 +256,12 @@ fn waiting_steps_go_as_one_send_and_stop_at_what_cannot_join_them() {
         pid: 100,
         window: window + 1,
         step: Scroll::LineUp,
+        ticket: 8,
     })
     .unwrap();
     assert_eq!(
-        state.merged(&rx, (100, window), Scroll::LineUp),
-        Pending::Lines(1)
+        state.merged(&rx, (100, window), (Scroll::LineUp, 7)),
+        (Pending::Lines(1), 7)
     );
     assert_eq!(state.waiting.len(), 1);
 }
@@ -296,4 +304,26 @@ fn a_count_is_sent_as_that_many_reports_or_keys() {
     let mut state = state_of(&rig, window);
     state.scroll(100, window, Pending::Pages(3)).unwrap();
     assert_eq!(rig.kitty.sent(), ["key id:3 page_up page_up page_up"]);
+}
+
+#[test]
+fn a_step_counts_as_drawn_only_after_the_settle_time() {
+    let (rig, window) = looking();
+    let mut state = state_of(&rig, window);
+    state.settling.push_back((Instant::now(), 4));
+    state.parts.settle = Duration::from_secs(600);
+    assert_eq!(state.drawn(), 0);
+    state.parts.settle = Duration::ZERO;
+    assert_eq!(state.drawn(), 4);
+    assert_eq!(state.drawn(), 4);
+}
+
+#[test]
+fn a_screen_says_which_step_it_was_read_after() {
+    let (mut rig, window) = looking();
+    let first = rig.porthole.scroll(100, window, Scroll::LineUp);
+    assert_eq!(rig.echo().after, first);
+    let second = rig.porthole.scroll(100, window, Scroll::LineDown);
+    assert!(second > first);
+    assert_eq!(rig.echo().after, second);
 }
