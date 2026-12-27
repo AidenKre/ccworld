@@ -1,9 +1,9 @@
 //! The pictures over a composed frame (docs/decisions/0180, 0183, 0186): the fish rack's and
-//! the ships' pictures with
-//! the cells each may show in, and the dories that nothing covers. A cell is taken from the
-//! pictures when it is in a bar, when the text layer writes it (the labels, and the cells the
-//! selection marker keeps), or when a box is drawn over it. A ship's picture is shown in the
-//! cells it has left, and so is the rack's; a dory whose picture loses any cell is not shown at all.
+//! the ships' pictures with the cells each may show in, and the dories and owls that nothing
+//! covers. A cell is taken from the pictures when it is in a bar, when the text layer writes
+//! it (the labels, and the cells the selection marker keeps), or when a box is drawn over it.
+//! A ship's picture is shown in the cells it has left, and so is the rack's; a dory or an owl
+//! whose picture loses any cell is not shown at all.
 //!
 //! Must not know: terminal bytes, what the labels say.
 
@@ -16,6 +16,8 @@ use crate::render::octant::TextCell;
 use crate::text;
 use crate::world::dory::{Afloat, Look};
 use crate::world::fleet_draw::{HULL, Piece};
+use crate::world::geo::View;
+use crate::world::owl::{Aloft, Owls};
 use cut::{Area, Part};
 
 mod cut;
@@ -29,13 +31,17 @@ const CELL: (i32, i32) = (2, 4);
 pub(crate) type Cells = (u16, u16, u16, u16);
 
 /// What is shown over the last frame: the ships' pictures, the dories and the dories'
-/// pictures.
+/// pictures, and the owls.
 #[derive(Debug, Default)]
 pub(super) struct Shown {
     /// Whether the ships are shown as pictures and left out of the cells.
     pub(super) on: bool,
     dories: Vec<Afloat>,
     pictures: [Option<Arc<Picture>>; Look::COUNT],
+    /// The flock, kept from frame to frame.
+    pub(super) flock: Owls,
+    /// The owls of the last frame that nothing covers.
+    owls: Vec<Aloft>,
     /// The rack's picture and then the ships', the farthest ship's first.
     parts: Vec<Part>,
     /// For each row of cells, which of `parts` touch it.
@@ -54,9 +60,19 @@ fn touched(dory: &Afloat) -> Area {
     )
 }
 
-/// Whether the picture of `dory` touches a cell of `(left, top, right, bottom)`.
-fn meets(dory: &Afloat, (left, top, right, bottom): Area) -> bool {
-    let (x0, y0, x1, y1) = touched(dory);
+/// The columns and rows the picture of `owl` touches, as `touched` gives a dory's.
+fn crossed(owl: &Aloft) -> Area {
+    let (x, y) = owl.at;
+    (
+        x.div_euclid(CELL.0),
+        y.div_euclid(CELL.1),
+        (x + i32::from(owl.picture.width) - 1).div_euclid(CELL.0),
+        (y + i32::from(owl.picture.height) - 1).div_euclid(CELL.1),
+    )
+}
+
+/// Whether two areas of cells have a cell in common.
+fn meets((x0, y0, x1, y1): Area, (left, top, right, bottom): Area) -> bool {
     x0 <= right && x1 >= left && y0 <= bottom && y1 >= top
 }
 
@@ -65,6 +81,13 @@ impl Shown {
     pub(super) fn clear(&mut self) {
         self.dories.clear();
         self.parts.clear();
+        self.owls.clear();
+    }
+
+    /// Flies the owls to `t_ms` over `view` and takes their pictures, all of them until
+    /// [`Shown::keep`].
+    pub(super) fn fly(&mut self, view: &View, t_ms: u64) {
+        self.owls = self.flock.fly(view, t_ms);
     }
 
     /// Takes the dories the scene has on the water and the pictures of its rack and its
@@ -78,13 +101,17 @@ impl Shown {
             .extend(pieces.map(|piece| Part::whole(piece, CELL)));
     }
 
-    /// Keeps the dories that stay in the pixel rows `interior`, between the bars, and off
-    /// every cell of `text`; and of the ships' pictures what lies in those rows, in the
+    /// Keeps the dories and owls that stay in the pixel rows `interior`, between the bars, and
+    /// off every cell of `text`; and of the ships' pictures what lies in those rows, in the
     /// `cols` columns of the frame and off those cells.
     pub(super) fn keep(&mut self, text: &[TextCell], interior: (i32, i32), cols: u16) {
         let rows = (interior.0 / CELL.1, interior.1 / CELL.1);
         self.dories.retain(|d| {
             let (_, y0, _, y1) = touched(d);
+            y0 >= rows.0 && y1 <= rows.1
+        });
+        self.owls.retain(|o| {
+            let (_, y0, _, y1) = crossed(o);
             y0 >= rows.0 && y1 <= rows.1
         });
         self.rows.iter_mut().for_each(Vec::clear);
@@ -98,13 +125,14 @@ impl Shown {
                 self.rows[row].push(i);
             }
         }
-        if self.dories.is_empty() && self.parts.is_empty() {
+        if self.dories.is_empty() && self.parts.is_empty() && self.owls.is_empty() {
             return;
         }
         for t in text {
             let (col, row) = (i32::from(t.col), i32::from(t.row));
             let cell = (col, row, col + i32::from(text::is_wide(t.ch)), row);
-            self.dories.retain(|d| !meets(d, cell));
+            self.dories.retain(|d| !meets(touched(d), cell));
+            self.owls.retain(|o| !meets(crossed(o), cell));
             for &i in self.rows.get(usize::from(t.row)).into_iter().flatten() {
                 if let Some(part) = self.parts.get_mut(i) {
                     part.lose(cell);
@@ -133,8 +161,8 @@ impl Composer {
         self.afloat.on = on;
     }
 
-    /// Takes `cells` from the pictures, and stops showing the dories that touch them: a box
-    /// has been drawn there over the last composed frame.
+    /// Takes `cells` from the pictures, and stops showing the dories and owls that touch them:
+    /// a box has been drawn there over the last composed frame.
     pub(crate) fn cover(&mut self, (col, row, cols, rows): Cells) {
         let (left, top) = (i32::from(col), i32::from(row));
         let area = (
@@ -143,16 +171,17 @@ impl Composer {
             left + i32::from(cols) - 1,
             top + i32::from(rows) - 1,
         );
-        self.afloat.dories.retain(|d| !meets(d, area));
+        self.afloat.dories.retain(|d| !meets(touched(d), area));
+        self.afloat.owls.retain(|o| !meets(crossed(o), area));
         self.afloat.parts.iter_mut().for_each(|p| p.lose(area));
     }
 
     /// The pictures to show over the last composed frame: each ship's in the cells it has
-    /// left, a ship that is nearer over one that is farther, and a dory over the ships whose
-    /// waterline it has passed.
+    /// left, a ship that is nearer over one that is farther, a dory over the ships whose
+    /// waterline it has passed, and the owls, which fly, over all of them.
     pub fn sprites(&mut self) -> Vec<Sprite> {
         let shown = &mut self.afloat;
-        let mut all = Vec::with_capacity(shown.parts.len() + shown.dories.len());
+        let mut all = Vec::with_capacity(shown.parts.len() + shown.dories.len() + shown.owls.len());
         for part in &shown.parts {
             let piece = &part.piece;
             let sprite = |n: u32, clip: Option<Cells>| Sprite {
@@ -184,6 +213,16 @@ impl Composer {
                 clip: None,
             });
         }
+        // Over the topmost order a dory can take.
+        let aloft = 8 * i32::try_from(hulls().count()).unwrap_or(0) + 2;
+        all.extend((0..).zip(&shown.owls).map(|(n, owl)| Sprite {
+            key: (u64::MAX, u32::try_from(owl.slot).unwrap_or(0)),
+            picture: Arc::clone(&owl.picture),
+            x: owl.at.0,
+            y: owl.at.1,
+            z: aloft + n,
+            clip: None,
+        }));
         all
     }
 }

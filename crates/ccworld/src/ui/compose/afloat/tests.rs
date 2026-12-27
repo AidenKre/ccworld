@@ -290,3 +290,56 @@ fn the_ships_are_cells_until_pictures_are_asked_for() {
     composer.set_pictures(false);
     assert!(!composer.afloat.on);
 }
+
+/// An owl's picture over columns 10 to 13 and rows 5 to 6.
+fn owl(slot: usize) -> Aloft {
+    Aloft {
+        slot,
+        at: (20, 21),
+        picture: Arc::new(Picture {
+            width: 8,
+            height: 7,
+            rgba: vec![255; 8 * 7 * 4],
+        }),
+    }
+}
+
+#[test]
+fn an_owl_under_text_a_bar_or_a_box_is_hidden_whole() {
+    let kept = |text: &[TextCell], interior| {
+        let mut shown = Shown {
+            owls: vec![owl(0)],
+            ..Shown::default()
+        };
+        shown.keep(text, interior, 136);
+        !shown.owls.is_empty()
+    };
+    assert_eq!(crossed(&owl(0)), (10, 5, 13, 6));
+    assert!(kept(&[glyph(9, 5, 'a'), glyph(14, 6, 'a')], (20, 27)));
+    for (col, row) in [(10, 5), (13, 6)] {
+        assert!(!kept(&[glyph(col, row, ' ')], (4, 159)), "{col} {row}");
+    }
+    for interior in [(24, 159), (4, 23)] {
+        assert!(!kept(&[], interior), "{interior:?}");
+    }
+    let mut composer = Composer::new();
+    composer.afloat.owls = vec![owl(0)];
+    composer.cover((14, 5, 3, 3));
+    assert_eq!(composer.afloat.owls.len(), 1);
+    composer.cover((13, 6, 1, 1));
+    assert_eq!(composer.afloat.owls.len(), 0);
+}
+
+#[test]
+fn an_owl_lies_over_the_dories_and_is_placed_by_its_slot() {
+    let mut composer = Composer::new();
+    composer.afloat.take(&[dory(0, (60, 24))], None, &[]);
+    composer.afloat.owls = vec![owl(4), owl(1)];
+    let all = composer.sprites();
+    assert_eq!((all[1].key, all[1].x, all[1].y), ((u64::MAX, 4), 20, 21));
+    assert_eq!((all[2].key, all[2].z), ((u64::MAX, 1), all[1].z + 1));
+    assert!(all[1].z > all[0].z);
+    assert_eq!(all[1].clip, None);
+    composer.afloat.clear();
+    assert_eq!(composer.sprites(), []);
+}

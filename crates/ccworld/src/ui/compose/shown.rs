@@ -1,5 +1,5 @@
 //! What the caller has the world show from frame to frame: which snow falls, what hangs on
-//! the fish rack, whether pictures are laid over the cells, what Enter does and whether the
+//! the fish rack, how many owls fly, whether pictures are laid over the cells, what Enter does and whether the
 //! porthole's key is named.
 //!
 //! Must not know: the fleet, or what either stands for.
@@ -17,6 +17,12 @@ impl Composer {
             self.snow = snow;
             self.snowing.stop();
         }
+    }
+
+    /// Wants `want` owls out round the lighthouse from the next frame on, at most six. They
+    /// are pictures over the cells ([`Composer::sprites`]); a new composer has none.
+    pub fn set_owls(&mut self, want: usize) {
+        self.afloat.flock.want(want);
     }
 
     /// Which snow falls.

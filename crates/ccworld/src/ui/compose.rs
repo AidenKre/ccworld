@@ -425,6 +425,7 @@ impl Composer {
             .begin(self.snow.is_fast(), scene.frame(), (snow_ms, size));
         self.afloat
             .take(scene.dories(), scene.rack(), scene.pieces());
+        self.afloat.fly(&pic, input.t_ms);
         let canvas = scene.frame_mut();
         let pulse = ring_age(self.pressed_ms, input.t_ms)
             .inspect(|&age| paint_pulse(canvas, &pic, lamp, age));
