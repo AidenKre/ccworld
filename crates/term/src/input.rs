@@ -278,7 +278,10 @@ fn escape(buf: &[u8]) -> Step {
         Some(b']' | b'P' | b'_' | b'^' | b'X') => string(buf),
         Some(b'O') => match buf.get(2) {
             None => Step::Wait,
-            Some(&b) if (0x40..=0x7e).contains(&b) => Step::Took(3, arrow(b).map(Input::Key)),
+            Some(&b) if (0x40..=0x7e).contains(&b) => {
+                let key = if b == b'F' { Some(Key::End) } else { arrow(b) };
+                Step::Took(3, key.map(Input::Key))
+            }
             Some(_) => key(Key::Esc),
         },
         // ESC and a printable byte both pending before the idle flush is Alt+key, which is
@@ -329,6 +332,13 @@ fn csi_input(params: &[u8], final_byte: u8) -> Option<Input> {
         b'I' if params.is_empty() => Some(Input::FocusGained),
         b'O' if params.is_empty() => Some(Input::FocusLost),
         b'A'..=b'D' => arrow(final_byte).map(Input::Key),
+        b'F' if params.is_empty() => Some(Input::Key(Key::End)),
+        b'~' => match params {
+            b"4" => Some(Input::Key(Key::End)),
+            b"5" => Some(Input::Key(Key::PageUp)),
+            b"6" => Some(Input::Key(Key::PageDown)),
+            _ => None,
+        },
         b'R' => match numbers(params)?.as_slice() {
             &[row, col] => Some(Input::CursorReport { row, col }),
             _ => None,

@@ -33,7 +33,7 @@ pub use frame::{Cell, Frame, GlyphCode, MAX_SCALE, Rgb, Style, glyph_code};
 pub use graphics::{Picture, Sprite};
 pub use kitty::end_by_signal;
 pub use pane::{PaneCell, PaneColor, PaneStyle, ScreenText};
-pub use porthole::Typed;
+pub use porthole::{Scroll, Typed};
 pub use switching::switching_step;
 pub use tab::{Outcome, Reason, TabProgram, TabRequest, focus_marked, open_or_focus};
 pub use tty::{find_program, hide_from_children, without_hidden};
@@ -73,6 +73,12 @@ pub enum Key {
     Left,
     /// Arrow right.
     Right,
+    /// Page Up.
+    PageUp,
+    /// Page Down.
+    PageDown,
+    /// End.
+    End,
     /// Control and C.
     CtrlC,
     /// Control and a letter, in lower case, or `]`. Given only while the terminal is typing
@@ -273,7 +279,7 @@ pub trait Terminal {
     fn request_visibility(&mut self) {}
 
     /// Whether another session's window can be read and typed into at all. The default says
-    /// it cannot, and then the next four calls do nothing.
+    /// it cannot, and then the next five calls do nothing.
     fn reaches_screens(&self) -> bool {
         false
     }
@@ -288,6 +294,17 @@ pub trait Terminal {
     /// most once; an `Input::SendFailed` follows for what was not sent, and then nothing more
     /// goes to that window number.
     fn send_typed(&mut self, _pid: u32, _window: u64, _what: Typed) {}
+
+    /// Asks the program in the window of `pid` to scroll its own view by `step`, under the
+    /// rules of [`Terminal::send_typed`]; steps still waiting may go as one. Nothing is asked
+    /// of a window that is not on the alternate screen. A window scrolled this way is put back
+    /// to its live end before it is forgotten.
+    ///
+    /// Gives the step's ticket, above every one given before: a screen whose
+    /// [`ScreenText::after`] has reached it was read after the step.
+    fn scroll_screen(&mut self, _pid: u32, _window: u64, _step: Scroll) -> u64 {
+        0
+    }
 
     /// Whether the keys that follow are for another window: every control key is then told
     /// apart and a paste comes whole. Must be false again as soon as they are the app's.

@@ -23,6 +23,9 @@ fn view<'a>(screen: Option<&'a ScreenText>, keys: Keys<'a>) -> PortholeView<'a> 
         name: "api",
         state: "permission 2m",
         screen,
+        up: 0,
+        moved: false,
+        no_more: false,
         problem: None,
         keys,
     }
@@ -224,4 +227,41 @@ fn a_name_with_control_characters_is_cleaned_and_a_small_frame_gets_nothing() {
     assert_eq!(draw(&mut Frame::new(96, 21, blank), &said), None);
     let least = draw(&mut Frame::new(96, 22, blank), &said);
     assert_eq!(least, Some((4, 3, 88, 16)));
+}
+
+#[test]
+fn a_view_moved_up_shows_the_rows_above_and_says_what_is_cut_below() {
+    let screen = numbered_rows(SHOWN + 5);
+    let mut said = view(Some(&screen), Keys::Look);
+    (said.up, said.moved) = (3, true);
+    let frame = drawn(&said);
+    assert_eq!(line(&frame, 0), "line 3");
+    assert_eq!(line(&frame, 30), "line 33");
+    assert!(keys_line(&frame).contains("· G end · p/Esc close · cut: 2 rows above, 3 below "));
+    // Past the top it stops at the top.
+    said.up = 50;
+    let frame = drawn(&said);
+    assert_eq!(line(&frame, 0), "line 1");
+    assert!(keys_line(&frame).contains("close · cut: 5 rows below "));
+}
+
+#[test]
+fn the_key_line_names_scrolling_only_where_there_is_somewhere_to_go() {
+    let mut screen = numbered_rows(1);
+    assert!(keys_line(&drawn(&view(Some(&screen), Keys::Look))).contains("here · p/Esc"));
+    screen.scrolls = true;
+    let frame = drawn(&view(Some(&screen), Keys::Look));
+    assert!(keys_line(&frame).contains("i type here · ↑↓ scroll · p/Esc close"));
+    let mut said = view(Some(&screen), Keys::Look);
+    said.no_more = true;
+    assert!(keys_line(&drawn(&said)).contains("here · no more to show · p/Esc"));
+}
+
+#[test]
+fn a_boxs_rows_follow_the_frame_and_what_is_hidden_follows_the_screen() {
+    assert_eq!(rows_shown(ROWS), SHOWN);
+    assert_eq!(rows_shown(200), 57);
+    assert_eq!(rows_shown(4), 0);
+    assert_eq!(hidden_rows(&numbered_rows(SHOWN + 5), SHOWN), 5);
+    assert_eq!(hidden_rows(&numbered_rows(3), SHOWN), 0);
 }

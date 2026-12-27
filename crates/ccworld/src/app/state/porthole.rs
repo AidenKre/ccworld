@@ -6,6 +6,9 @@
 //! swallowed: the rest of a sentence must not act as ccworld's commands. A closed porthole
 //! costs nothing: nothing is asked and nothing is held.
 //!
+//! A session scrolled from here is sent back to its live end when typing starts and when the
+//! box goes out of sight; the terminal does the same when the window is forgotten.
+//!
 //! What was on the screen is never logged, saved or put in a message.
 //!
 //! Must not know: how a window is read or typed into, how the box is drawn.
@@ -17,6 +20,8 @@ use crate::model::types::FleetView;
 use crate::ui::compose::{Fit, fit};
 use crate::ui::porthole::{self, Keys, PortholeView};
 use crate::ui::text::ship_label;
+
+mod scroll;
 
 /// Milliseconds between reads of a screen that is changing: 5 a second.
 const BUSY_MS: u64 = 200;
@@ -65,7 +70,9 @@ pub(crate) struct Porthole {
     /// How long to leave the screen before reading it again.
     every_ms: u64,
     typing: Typing,
-    /// What was typed has shown and is owed a frame.
+    /// Where the box looks.
+    view: scroll::View,
+    /// What was typed or scrolled has shown and is owed a frame.
     echo: bool,
 }
 
@@ -106,6 +113,7 @@ impl App {
             answered_ms: now_ms,
             every_ms: BUSY_MS,
             typing: Typing::Off,
+            view: scroll::View::default(),
             echo: false,
         });
     }
@@ -129,6 +137,7 @@ impl App {
 
     /// A key while the porthole is open and keys are not going to the session.
     pub(super) fn handle_porthole(&mut self, key: Key, term: &mut dyn Terminal) {
+        let shown = porthole::rows_shown(term.size().1);
         let unseen = self.sight.paused();
         let Some(open) = self.porthole.as_mut() else {
             return;
@@ -139,12 +148,19 @@ impl App {
             (_, Key::Esc | Key::Char('p' | 'q')) => self.close_porthole(term),
             (_, Key::CtrlC) => self.quit = true,
             (_, Key::Char('i')) => {
-                if let Some(screen) = open.screen.as_ref().filter(|_| !unseen) {
-                    open.typing = Typing::On(screen.window);
+                if let Some(window) = open.screen.as_ref().map(|s| s.window)
+                    && !unseen
+                {
+                    open.go_live(term);
+                    open.typing = Typing::On(window);
                     term.set_typing(true);
                 }
             }
-            _ => {}
+            (_, key) => {
+                if let Some(step) = scroll::step_of(key) {
+                    open.scroll(step, shown, term);
+                }
+            }
         }
     }
 
@@ -222,11 +238,23 @@ impl App {
                 } else {
                     QUIET_MS
                 };
-                let changed = open.screen.as_ref() != Some(screen);
+                // The stamp alone does not make another picture.
+                let changed = open.screen.as_ref().is_none_or(|held| {
+                    (&held.rows, held.cursor, held.window, held.scrolls)
+                        != (&screen.rows, screen.cursor, screen.window, screen.scrolls)
+                });
+                match open.screen.as_ref() {
+                    // Another binding of the window never scrolled what this one shows.
+                    Some(held) if held.window != screen.window => {
+                        open.view = scroll::View::default();
+                    }
+                    Some(held) => open.view.read(held, screen),
+                    None => {}
+                }
+                open.screen = Some(screen.clone());
                 if changed {
                     open.every_ms = BUSY_MS;
-                    open.screen = Some(screen.clone());
-                    open.echo = matches!(open.typing, Typing::On(_));
+                    open.echo = matches!(open.typing, Typing::On(_)) || open.view.moved();
                 } else {
                     open.every_ms = (open.every_ms * 2).min(quiet);
                 }
@@ -237,6 +265,7 @@ impl App {
             }
             Err(why) => {
                 open.screen = None;
+                open.view = scroll::View::default();
                 open.problem = Some(why);
                 open.every_ms = QUIET_MS;
                 Some(*why)
@@ -256,14 +285,19 @@ impl App {
         // The window is no longer bound, so what was shown cannot be typed at again.
         if let Some(open) = self.porthole.as_mut() {
             open.screen = None;
+            open.view = scroll::View::default();
             open.every_ms = BUSY_MS;
         }
     }
 
-    /// Ends typing when the picture has just gone out of sight.
+    /// Ends typing, and any scroll, when the picture has just gone out of sight: the person
+    /// may be on their way to the session's own window.
     pub(super) fn porthole_check_sight(&mut self, term: &mut dyn Terminal) {
         if self.sight.paused() {
             self.halt_typing(UNSEEN, term);
+            if let Some(open) = self.porthole.as_mut() {
+                open.go_live(term);
+            }
         }
     }
 
@@ -277,6 +311,9 @@ impl App {
         }
         if hidden(term) {
             self.halt_typing(TOO_SMALL, term);
+            if let Some(open) = self.porthole.as_mut() {
+                open.go_live(term);
+            }
         }
         let unseen = self.sight.paused() || hidden(term) || !term.keeping_up();
         let Some(open) = self.porthole.as_mut() else {
@@ -340,6 +377,9 @@ impl App {
             name: &name,
             state: &state,
             screen: open.screen.as_ref(),
+            up: open.view.up,
+            moved: open.view.moved() || open.view.up > 0,
+            no_more: open.view.no_more,
             problem: open.problem,
             keys: match open.typing {
                 Typing::Off => Keys::Look,
