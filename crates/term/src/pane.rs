@@ -73,6 +73,12 @@ pub struct ScreenText {
     /// Which window this is: a number that changes whenever the reader binds to a window
     /// anew. Keys are sent with the number of the screen the person sees, and reach no other.
     pub window: u64,
+    /// Whether the window is on the alternate screen, where the program in it, and not the
+    /// terminal, holds what has scrolled away and can be asked for it.
+    pub scrolls: bool,
+    /// The ticket of the latest scroll step ([`crate::Terminal::scroll_screen`]) that this was
+    /// read after, long enough after for the program to have drawn it; 0 before any.
+    pub after: u64,
 }
 
 impl fmt::Debug for ScreenText {
@@ -179,5 +185,7 @@ pub fn parse_screen(text: &str, window: u64) -> ScreenText {
         rows: grid.rows.into(),
         cursor,
         window,
+        scrolls: false,
+        after: 0,
     }
 }

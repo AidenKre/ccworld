@@ -9,6 +9,8 @@ use crate::app::state::trace::Mode;
 use crate::debug::Level;
 use crate::debug::capture::capture;
 
+mod scrolling;
+
 /// "c", blocked on a permission.
 const PID: u32 = 13;
 

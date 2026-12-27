@@ -12,6 +12,7 @@ mod leave;
 mod notify;
 mod panic_hook;
 mod plain;
+mod porthole;
 mod resize;
 mod signals;
 mod stalled;

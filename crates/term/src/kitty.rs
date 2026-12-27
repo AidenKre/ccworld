@@ -8,7 +8,7 @@
 use crate::graphics::{self, Sprite};
 use crate::input::Decoder;
 use crate::notify::notification_bytes;
-use crate::porthole::Typed;
+use crate::porthole::{Scroll, Typed};
 use crate::textsize::{PROBE, scale_supported};
 use crate::tty::outbox::Outbox;
 use crate::tty::{ENTER, MARK, Runner, save_and_raw, size, write_all_blocking};
@@ -411,6 +411,10 @@ impl Terminal for Kitty {
 
     fn send_typed(&mut self, pid: u32, window: u64, what: Typed) {
         self.porthole.send(pid, window, what);
+    }
+
+    fn scroll_screen(&mut self, pid: u32, window: u64, step: Scroll) -> u64 {
+        self.porthole.scroll(pid, window, step)
     }
 
     fn set_typing(&mut self, typing: bool) {

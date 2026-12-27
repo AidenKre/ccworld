@@ -16,7 +16,10 @@ use std::time::{Duration, Instant};
 use ccworld_json::{Value, parse};
 
 use super::*;
+use crate::pane::ScreenText;
 use crate::testutil::TempDir;
+
+mod scrolling;
 
 const WAIT: Duration = Duration::from_secs(5);
 const SHELL: u32 = 90;
@@ -30,6 +33,8 @@ struct Has {
     calls: Vec<(String, Value)>,
     /// A command of this name gets no answer.
     mute: Option<&'static str>,
+    /// What `ls` says of every window's screen; `None` leaves it unsaid.
+    alternate: Option<bool>,
     held: Vec<UnixStream>,
 }
 
@@ -87,7 +92,8 @@ impl Kitty {
                 )),
                 "send-key" => {
                     let keys = p.get("keys").and_then(Value::as_array).unwrap();
-                    let key = keys[0].as_str().unwrap();
+                    let keys: Vec<&str> = keys.iter().map(|k| k.as_str().unwrap()).collect();
+                    let key = keys.join(" ");
                     Some(format!("key {} {key}", text(&p, "match")))
                 }
                 _ => None,
@@ -133,7 +139,10 @@ fn answer(mut stream: UnixStream, has: &Arc<Mutex<Has>>) {
                         let pids: Vec<String> =
                             pids.iter().map(|p| format!(r#"{{"pid":{p}}}"#)).collect();
                         format!(
-                            r#"{{"id":{w},"pid":{SHELL},"foreground_processes":[{}]}}"#,
+                            r#"{{"id":{w},"pid":{SHELL},{}"foreground_processes":[{}]}}"#,
+                            has.alternate.map_or_else(String::new, |on| format!(
+                                r#""in_alternate_screen":{on},"#
+                            )),
                             pids.join(",")
                         )
                     })
@@ -167,7 +176,7 @@ impl ProcessInfo for Procs {
 }
 
 struct Rig {
-    _dir: TempDir,
+    dir: TempDir,
     kitty: Kitty,
     porthole: Porthole,
     replies: Receiver<Incoming>,
@@ -201,7 +210,7 @@ fn rig(main_socket: bool) -> Rig {
     kitty.window(4, &[200]);
     kitty.shows("hello\r\n");
     Rig {
-        _dir: dir,
+        dir,
         kitty,
         porthole,
         replies,
@@ -349,6 +358,9 @@ fn keys_and_pastes_reach_that_window_in_order_and_once() {
         key(Key::Down),
         key(Key::Left),
         key(Key::Right),
+        key(Key::PageUp),
+        key(Key::PageDown),
+        key(Key::End),
         key(Key::CtrlC),
         key(Key::Ctrl('a')),
         key(Key::Ctrl(']')),
@@ -374,6 +386,9 @@ fn keys_and_pastes_reach_that_window_in_order_and_once() {
             "key id:3 down",
             "key id:3 left",
             "key id:3 right",
+            "key id:3 page_up",
+            "key id:3 page_down",
+            "key id:3 end",
             "key id:3 ctrl+c",
             "key id:3 ctrl+a",
             &format!("text id:3 auto {paste}"),

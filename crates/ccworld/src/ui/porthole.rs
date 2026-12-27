@@ -2,8 +2,9 @@
 //! shows, under its name and state, with a line that says what the keys do now. While keys go
 //! to that session the frame and the title say so loudly.
 //!
-//! A window larger than the box keeps its bottom, where the prompt and a permission dialog
-//! are, and is cut on the right; the key line says what was left out.
+//! A window larger than the box shows its bottom, where the prompt and a permission dialog
+//! are, or as far above it as the view was moved, and is cut on the right; the key line says
+//! what was left out.
 //!
 //! Must not know: keys, how the screen is read, or how anything is sent.
 
@@ -51,6 +52,12 @@ pub struct PortholeView<'a> {
     pub state: &'a str,
     /// What its window shows.
     pub screen: Option<&'a ScreenText>,
+    /// Rows the view is above the bottom of the screen.
+    pub up: usize,
+    /// Whether the view or the session is away from the live end.
+    pub moved: bool,
+    /// Whether nothing further up can be shown, and that was just asked for.
+    pub no_more: bool,
     /// Why there is nothing to show.
     pub problem: Option<&'a str>,
     /// What the keys do now.
@@ -86,7 +93,7 @@ pub fn draw(frame: &mut Frame, view: &PortholeView) -> Option<(u16, u16, u16, u1
     let area = (x + INSET, y + 1);
     let cut = view
         .screen
-        .map(|s| lay_screen(frame, area, (inner, rows), s));
+        .map(|s| lay_screen(frame, area, (inner, rows), view.up, s));
     if let Some(problem) = view.problem {
         let text = truncate(&clean(problem), inner);
         let left = (inner - width(&text)) / 2;
@@ -103,10 +110,7 @@ pub fn draw(frame: &mut Frame, view: &PortholeView) -> Option<(u16, u16, u16, u1
 /// The line under the screen.
 fn key_line(view: &PortholeView, cut: Cut) -> (String, Tone) {
     let (mut line, tone) = match view.keys {
-        Keys::Look if view.screen.is_some() => {
-            ("i type here · p/Esc close".to_owned(), Tone::Quiet)
-        }
-        Keys::Look => ("p/Esc close".to_owned(), Tone::Quiet),
+        Keys::Look => (look_line(view, cut), Tone::Quiet),
         Keys::Type => (
             "every key and paste goes to this session, Esc, q and Ctrl-C too · Ctrl-] stops typing"
                 .to_owned(),
@@ -114,14 +118,40 @@ fn key_line(view: &PortholeView, cut: Cut) -> (String, Tone) {
         ),
         Keys::Stopped(why) => (format!("typing stopped: {why} · Esc to go on"), Tone::Alert),
     };
-    if cut.above > 0 {
-        line = format!("{line} · cut: {} rows above", cut.above);
+    let rows: Vec<String> = [(cut.above, "above"), (cut.below, "below")]
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .enumerate()
+        .map(|(at, (n, side))| {
+            let unit = if at == 0 { "rows " } else { "" };
+            format!("{n} {unit}{side}")
+        })
+        .collect();
+    if !rows.is_empty() {
+        line = format!("{line} · cut: {}", rows.join(", "));
     }
     if cut.right {
-        let and = if cut.above > 0 { " and" } else { " · cut:" };
+        let and = if rows.is_empty() { " · cut:" } else { " and" };
         line = format!("{line}{and} the right side");
     }
     (line, tone)
+}
+
+/// What the keys do while looking.
+fn look_line(view: &PortholeView, cut: Cut) -> String {
+    let Some(screen) = view.screen else {
+        return "p/Esc close".to_owned();
+    };
+    let scroll = if view.no_more {
+        " · no more to show"
+    } else if view.moved {
+        " · ↑↓ scroll · G end"
+    } else if screen.scrolls || cut.above > 0 {
+        " · ↑↓ scroll"
+    } else {
+        ""
+    };
+    format!("i type here{scroll} · p/Esc close")
 }
 
 /// The border of a box whose keys go elsewhere: doubled, in the colour of things that need
@@ -141,6 +171,8 @@ fn loud_border(frame: &mut Frame, (x, y): (u16, u16), (w, h): (u16, u16)) {
 struct Cut {
     /// Rows left out above the first one shown.
     above: usize,
+    /// Rows left out below the last one shown.
+    below: usize,
     /// Whether any shown row goes on past the box.
     right: bool,
 }
@@ -162,17 +194,32 @@ fn used_rows(screen: &ScreenText) -> usize {
     written.max(cursor).min(screen.rows.len())
 }
 
-/// Writes the last `rows` rows of `screen` that matter at `(x, y)`, each cut to `cols` cells.
+/// The rows of screen a box in a frame of `frame_rows` rows has room for.
+pub fn rows_shown(frame_rows: u16) -> usize {
+    let h = frame_rows.saturating_sub(2 * MARGIN_Y).min(MAX_H);
+    usize::from(h.saturating_sub(3))
+}
+
+/// The rows of `screen` above the view of a box showing `shown` of them at its bottom.
+pub fn hidden_rows(screen: &ScreenText, shown: usize) -> usize {
+    used_rows(screen).saturating_sub(shown)
+}
+
+/// Writes `rows` rows of `screen` that matter at `(x, y)`, `up` rows above the last of them,
+/// each cut to `cols` cells.
 fn lay_screen(
     frame: &mut Frame,
     (x, y): (u16, u16),
     (cols, rows): (usize, usize),
+    up: usize,
     screen: &ScreenText,
 ) -> Cut {
-    let end = used_rows(screen);
-    let start = end.saturating_sub(rows);
+    let used = used_rows(screen);
+    let start = hidden_rows(screen, rows).saturating_sub(up);
+    let end = used.min(start + rows);
     let mut cut = Cut {
         above: start,
+        below: used - end,
         right: false,
     };
     let shown = screen.rows.iter().enumerate().take(end).skip(start);

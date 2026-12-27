@@ -50,9 +50,10 @@ impl Mode {
 }
 
 /// The characters that are commands outside the rename editor, each as its own name.
-const COMMANDS: [(char, &str); 15] = [
+const COMMANDS: [(char, &str); 16] = [
     ('q', "q"),
     ('h', "h"),
+    ('G', "G"),
     ('j', "j"),
     ('k', "k"),
     ('l', "l"),
@@ -88,6 +89,9 @@ pub(super) fn key_name(key: Key, mode: Mode) -> &'static str {
         Key::Down => "Down",
         Key::Left => "Left",
         Key::Right => "Right",
+        Key::PageUp => "PageUp",
+        Key::PageDown => "PageDown",
+        Key::End => "End",
         Key::CtrlC => "CtrlC",
         Key::Ctrl(_) => "Ctrl",
     }
