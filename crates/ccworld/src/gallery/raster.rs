@@ -12,7 +12,7 @@ use super::{Rgb, RgbFrame};
 use crate::render::octant::octant_char;
 
 mod over;
-pub(super) use over::composed;
+pub(super) use over::{composed, overlay};
 
 /// A glyph's width in pixels at scale 1.
 const GLYPH_W: u16 = 5;
