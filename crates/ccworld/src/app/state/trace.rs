@@ -47,9 +47,10 @@ impl Mode {
 }
 
 /// The characters that are commands outside the rename editor, each as its own name.
-const COMMANDS: [(char, &str); 13] = [
+const COMMANDS: [(char, &str); 14] = [
     ('q', "q"),
     ('h', "h"),
+    ('G', "G"),
     ('j', "j"),
     ('k', "k"),
     ('l', "l"),
