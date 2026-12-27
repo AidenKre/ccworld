@@ -391,6 +391,9 @@ fn a_crowd_of_thirteen_is_followed_whatever_state_it_is_given() {
         let judged = take_judged();
         assert!(judged.lost.is_empty(), "seed {seed}: {:?}", judged.lost);
         assert!(judged.tally.judged > 100, "seed {seed}: {:?}", judged.tally);
+        // The crowd is judged at rest, where no ship's label is let off: most of the 100 ticks
+        // of the last wait.
+        assert!(judged.at_rest > 90, "seed {seed}: {}", judged.at_rest);
     }
 }
 

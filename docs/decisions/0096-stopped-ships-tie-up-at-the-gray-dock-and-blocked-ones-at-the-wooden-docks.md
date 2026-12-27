@@ -63,7 +63,7 @@ attempt (branch `claude/two-docks`, 3 + 2 berths, with ranks) was not taken.
 
 - Ten berths where there were eight; a fifth blocked or seventh stopped ship waits offshore.
 - The anchorage's south row lost its middle three slots to the gray dock's outer berths.
-- While a ship sails, its label hangs where it will hang once the ship is moored: the anchor
+- Superseded by 0231, the label now rides with its ship: While a ship sails, its label hangs where it will hang once the ship is moored: the anchor
   takes the slot's place for the label's spot and the row under it (`ui::compose::text::anchor`),
   so a label never rides over another ship's while the two cross, at the cost that a label may
   sit under an empty berth for up to 5 seconds.

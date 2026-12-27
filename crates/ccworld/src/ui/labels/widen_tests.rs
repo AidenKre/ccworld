@@ -143,6 +143,7 @@ fn room_beside(other: Vec<Seg>, col: u16, row: u16) -> usize {
         free: 9,
         col,
         row,
+        moving: false,
     };
     let mut spots = [at(20, 5), at(col, row)];
     widen(&mut spots, &[name(&long(30)), other], 136, &[], None);
@@ -171,6 +172,7 @@ fn a_line_that_starts_left_stops_a_name_only_when_it_passes_the_slot() {
             free: room,
             col,
             row: 5,
+            moving: false,
         };
         let mut spots = [at(20, 9), at(col, 18)];
         let labels = [name(&long(30)), name(&long(10))];
@@ -189,6 +191,7 @@ fn kept_free_cells_and_the_other_line_limit_a_name_from_the_end_of_its_slot() {
             free: 9,
             col: 20,
             row: 5,
+            moving: false,
         }];
         widen(&mut spots, &[name(&long(30))], 136, reserved, other);
         spots[0].free
@@ -208,6 +211,7 @@ fn a_name_that_fits_its_slot_is_given_no_more() {
         free: 9,
         col: 20,
         row: 5,
+        moving: false,
     }];
     widen(&mut spots, &[name(&long(9))], 136, &[], None);
     assert_eq!(spots[0].free, 9);

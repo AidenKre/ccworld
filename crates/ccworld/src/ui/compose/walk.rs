@@ -3,13 +3,24 @@
 //!
 //! Must not know: files, terminal bytes, which key goes where.
 
+use super::Composer;
 use crate::model::types::FleetView;
-use crate::ui::ships::{Placed, area_for};
+use crate::ui::ships::{Placed, area_for, seed_for};
 use crate::world::geo::View;
 use crate::world::layout::{Area, Layout};
 
 /// A ship's id with an x and y in picture pixels.
 type Spot = (String, i32, i32);
+
+impl Composer {
+    /// The ids of the sessions whose ships the last frame showed under way.
+    pub(crate) fn sailing(&self) -> impl Iterator<Item = &str> {
+        self.positions()
+            .iter()
+            .map(|p| p.0.as_str())
+            .filter(|id| self.harbour.motion.is_sailing(seed_for(id)))
+    }
+}
 
 /// The spot of the `selected` ship when `shown` (the ships the frame draws) does not hold it:
 /// where the slot it holds lies in picture `pic`, else where the last slot of its zone in
