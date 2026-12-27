@@ -348,6 +348,21 @@ impl Motion {
         ghosts
     }
 
+    /// The thousandths of its voyage the ship `key` has done at `t_ms`: 0 while it waits for a
+    /// route, and `None` for a moored ship or a key not seen.
+    pub fn voyage(&self, key: u64, t_ms: u64) -> Option<i32> {
+        match &self.poses.get(&key)?.leg {
+            Leg::Moored => None,
+            Leg::Waiting { .. } => Some(0),
+            Leg::Sailing {
+                start, duration, ..
+            } => {
+                let gone = t_ms.saturating_sub(*start).min(*duration);
+                i32::try_from(gone * 1000 / (*duration).max(1)).ok()
+            }
+        }
+    }
+
     /// Ships of the last `advance` that are sailing.
     pub fn underway(&self) -> usize {
         self.live()

@@ -16,6 +16,7 @@ fn spot(room: usize, col: u16, row: u16) -> LabelSpot {
         free: room,
         col,
         row,
+        moving: false,
     }
 }
 

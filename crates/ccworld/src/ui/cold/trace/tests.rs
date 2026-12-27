@@ -39,6 +39,7 @@ fn placed(ship_idx: usize, cold: u16) -> Placed {
         ship_idx,
         pitch: None,
         berth: (0, 0),
+        hang: None,
         draw: ShipDraw {
             look: ShipLook {
                 rig: Rig::Brig,
