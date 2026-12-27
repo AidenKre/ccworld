@@ -184,7 +184,7 @@ impl Site {
         let mut before = [0; LAP_STEPS + 1];
         let mut from = self.at(Leg::Circle, 0);
         for (i, turn) in (1..=LAP_STEPS).zip(1..) {
-            let to = self.at(Leg::Circle, turn * TURN / LAP_STEPS as i64);
+            let to = self.at(Leg::Circle, turn * TURN / LAP_PIECES);
             let (dx, dy) = (
                 (to.0 - from.0).unsigned_abs(),
                 (to.1 - from.1).unsigned_abs(),
@@ -198,6 +198,8 @@ impl Site {
 
 /// The straight pieces a lap is measured in.
 const LAP_STEPS: usize = 64;
+/// [`LAP_STEPS`], for sums on the angle.
+const LAP_PIECES: i64 = 64;
 
 /// The length of the circle up to each of its pieces, in 1/256 pixels.
 #[derive(Clone, Copy, Debug)]
@@ -208,7 +210,7 @@ pub struct Lap {
 impl Lap {
     /// The share of a lap, in 1/65536, that lies between the circle's right end and `angle`.
     pub fn share(&self, angle: i64) -> i64 {
-        let steps = LAP_STEPS as i64;
+        let steps = LAP_PIECES;
         let a = angle.rem_euclid(TURN);
         let whole = usize::try_from(a * steps / TURN).unwrap_or(0);
         let part = a * steps % TURN;
