@@ -105,9 +105,6 @@ pub struct App {
     pub(crate) quit: bool,
     /// A short message and when it was raised; shown for [`FLASH_MS`].
     pub(crate) flash: Option<(String, u64)>,
-    /// Every session `n` or Enter has gone to, with since when it had then needed the person.
-    /// Waits that have ended are dropped when either key next reads it.
-    pub(crate) gone_to: BTreeMap<String, u64>,
     /// Window switches asked for and not yet answered: pid to session id.
     pub(crate) pending_switch: BTreeMap<u32, String>,
     /// Pids reported focused since the last tick took them.
@@ -201,7 +198,6 @@ impl App {
             snow_ms: 0,
             quit: false,
             flash: None,
-            gone_to: BTreeMap::new(),
             pending_switch: BTreeMap::new(),
             focused: BTreeSet::new(),
             held: Vec::new(),

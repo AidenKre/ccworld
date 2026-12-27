@@ -28,11 +28,7 @@ pub const BINDINGS: [Binding; 11] = [
         "next or last one that needs you, then hidden ships",
         Some("Tab next"),
     ),
-    key(
-        "n",
-        "go to who needs you: the selected one first, then the next",
-        None,
-    ),
+    key("n", "highlight the next one that needs you", None),
     key("Enter", "switch to the selected session", Some("Enter go")),
     key("r", "rename the selected session", Some("r rename")),
     key(

@@ -1,4 +1,5 @@
-//! Tests for `n`: to the next one that needs the person and into its window at once.
+//! Tests for `n`: to the next one that needs the person, highlighting it and switching to no
+//! window.
 
 use std::cell::Cell;
 use std::path::Path;
@@ -27,118 +28,85 @@ fn waiting(names: &Path, ids: &[&str]) -> App {
     app
 }
 
-/// `ev` for session `id` in a later poll.
-fn then(app: &mut App, ids_events: &[(&str, u64, &str)]) {
-    let files = [file("api", 21, 1), file("web", 22, 2), file("db", 23, 3)];
-    app.fleet.update(&Snapshot {
-        now_ms: START + 50,
-        sessions: files.to_vec(),
-        events: ids_events
-            .iter()
-            .map(|(id, at, event)| ev(id, START + at, event))
-            .collect(),
-        ..Snapshot::default()
-    });
-}
-
 const N: [Key; 1] = [Key::Char('n')];
 
-#[test]
-fn n_goes_to_the_head_of_the_queue_first_and_then_round_it() {
-    let dir = TempDir::new("app-jump");
-    let mut app = waiting(&dir.path().join("names.json"), &["api", "web"]);
+/// Presses `n` once for each of `ids` and expects that one highlighted after it, with no
+/// window switched to and nothing said.
+fn walks(app: &mut App, ids: &[&str]) {
     let mut term = term();
-    for (pid, id) in [(21, "api"), (22, "web"), (21, "api")] {
-        press(&mut app, &mut term, &N);
-        assert_eq!(app.selection.get(), Some(id));
-        assert_eq!(term.switches.last(), Some(&pid));
+    for id in ids {
+        press(app, &mut term, &N);
+        assert_eq!(app.selection.get(), Some(*id));
     }
-    assert_eq!(term.switches.len(), 3);
+    assert_eq!(term.switches, Vec::<u32>::new());
+    assert!(app.pending_switch.is_empty());
     assert_eq!(app.flash(NOW), None);
 }
 
 #[test]
-fn every_press_goes_to_the_only_one_waiting() {
+fn each_press_of_n_highlights_the_next_one_waiting_and_comes_round() {
+    let dir = TempDir::new("app-jump");
+    let mut app = waiting(&dir.path().join("names.json"), &["api", "web", "db"]);
+    // The head of the queue is highlighted already, as a tick leaves it.
+    assert_eq!(app.selection.get(), Some("api"));
+    walks(&mut app, &["web", "db", "api", "web"]);
+}
+
+#[test]
+fn n_from_a_ship_that_does_not_wait_highlights_the_head_of_the_queue() {
+    let dir = TempDir::new("app-jump-head");
+    let mut app = waiting(&dir.path().join("names.json"), &["api", "web", "db"]);
+    // The selected one is answered, so it keeps the highlight and waits no more.
+    app.fleet.update(&Snapshot {
+        now_ms: START + 50,
+        sessions: vec![file("api", 21, 1), file("web", 22, 2), file("db", 23, 3)],
+        events: vec![ev("api", START + 20, "UserPromptSubmit")],
+        ..Snapshot::default()
+    });
+    assert_eq!(app.selection.get(), Some("api"));
+    walks(&mut app, &["web", "db", "web"]);
+}
+
+#[test]
+fn n_stays_on_the_only_one_waiting() {
     let dir = TempDir::new("app-jump-one");
     let mut app = waiting(&dir.path().join("names.json"), &["web"]);
-    let mut term = term();
-    press(&mut app, &mut term, &[Key::Char('n'), Key::Char('n')]);
-    assert_eq!(term.switches, [22, 22]);
+    walks(&mut app, &["web", "web"]);
 }
 
 #[test]
-fn a_session_that_waits_anew_counts_as_not_gone_to() {
-    let dir = TempDir::new("app-jump-anew");
+fn enter_after_n_switches_to_the_highlighted_one() {
+    let dir = TempDir::new("app-jump-enter");
     let mut app = waiting(&dir.path().join("names.json"), &["api", "web"]);
     let mut term = term();
     press(&mut app, &mut term, &N);
-    then(
-        &mut app,
-        &[
-            ("api", 20, "UserPromptSubmit"),
-            ("api", 30, "PermissionRequest"),
-        ],
-    );
-    // It is still selected, and though web has now waited longer, this wait is new.
-    press(&mut app, &mut term, &N);
-    assert_eq!(term.switches, [21, 21]);
-}
-
-#[test]
-fn n_goes_to_a_waiting_ship_selected_by_hand_and_enter_counts_as_gone() {
-    let dir = TempDir::new("app-jump-hand");
-    let mut app = waiting(&dir.path().join("names.json"), &["api", "web", "db"]);
-    let mut term = term();
-    press(&mut app, &mut term, &[Key::Tab, Key::Char('n')]);
-    assert_eq!(term.switches, [22], "not the head");
-    press(&mut app, &mut term, &[Key::BackTab, Key::Enter]);
-    assert_eq!(term.switches, [22, 21]);
-    // Enter went to api, so `n` goes on.
-    press(&mut app, &mut term, &N);
-    assert_eq!(term.switches, [22, 21, 22]);
-}
-
-#[test]
-fn a_ship_gone_to_before_the_last_one_still_counts_as_gone_to() {
-    let dir = TempDir::new("app-jump-earlier");
-    let mut app = waiting(&dir.path().join("names.json"), &["api", "web"]);
-    let mut term = term();
-    // To api, to web, and back to api by hand: `n` goes on to web.
-    press(
-        &mut app,
-        &mut term,
-        &[Key::Char('n'), Key::Char('n'), Key::Tab, Key::Char('n')],
-    );
-    assert_eq!(term.switches, [21, 22, 22]);
-}
-
-#[test]
-fn n_and_enter_drop_the_waits_that_have_ended() {
-    let dir = TempDir::new("app-jump-bounded");
-    let mut app = waiting(&dir.path().join("names.json"), &["api", "web", "db"]);
-    let mut term = term();
-    let kept = |app: &App| app.gone_to.keys().cloned().collect::<Vec<_>>();
-    press(&mut app, &mut term, &[Key::Char('n'), Key::Char('n')]);
-    assert_eq!(kept(&app), ["api", "web"]);
-    // api is answered: the next `n` forgets it as it goes on to db.
-    then(&mut app, &[("api", 20, "UserPromptSubmit")]);
-    press(&mut app, &mut term, &N);
-    assert_eq!(kept(&app), ["db", "web"]);
-    // web waits anew and db not at all: Enter on the working db forgets both.
-    then(
-        &mut app,
-        &[
-            ("web", 30, "UserPromptSubmit"),
-            ("web", 40, "PermissionRequest"),
-            ("db", 41, "UserPromptSubmit"),
-        ],
-    );
+    assert_eq!(term.switches, Vec::<u32>::new());
     press(&mut app, &mut term, &[Key::Enter]);
-    assert_eq!(kept(&app), Vec::<String>::new());
+    assert_eq!(term.switches, [22]);
 }
 
 #[test]
-fn the_lighthouse_is_gone_to_by_the_same_rule() {
+fn highlighting_a_finished_session_is_not_a_visit() {
+    let dir = TempDir::new("app-jump-visit");
+    let mut app = app(&dir.path().join("names.json"));
+    let mut term = term();
+    // c is blocked and b done, so the second press highlights b.
+    select(&mut app, "a");
+    press(&mut app, &mut term, &[Key::Char('n'), Key::Char('n')]);
+    assert_eq!(app.selection.get(), Some("b"));
+    let ok = Input::Switched {
+        pid: 12,
+        result: Ok(()),
+    };
+    app.handle(&ok, &mut term, NOW + 5);
+    let done = Activity::Done {
+        since_ms: START + 1,
+    };
+    assert_eq!(activity(&app, "b"), done);
+}
+
+#[test]
+fn the_lighthouse_is_highlighted_in_its_turn_and_only_enter_opens_the_keeper() {
     let dir = TempDir::new("app-jump-keeper");
     let calls = Rc::new(Cell::new(0));
     let count = Rc::clone(&calls);
@@ -160,35 +128,13 @@ fn the_lighthouse_is_gone_to_by_the_same_rule() {
     let view = app.fleet.view(NOW);
     app.selection.ensure(&view);
     let mut term = term();
-    // The lighthouse, selected by hand, is gone to first.
-    press(&mut app, &mut term, &[Key::Char('L'), Key::Char('n')]);
-    assert!(app.selection.on_lighthouse());
+    for lighthouse in [true, false, true] {
+        press(&mut app, &mut term, &N);
+        assert_eq!(app.selection.on_lighthouse(), lighthouse);
+    }
+    assert_eq!((calls.get(), term.switches.len()), (0, 0));
+    press(&mut app, &mut term, &[Key::Enter]);
     assert_eq!((calls.get(), term.switches.len()), (1, 0));
-    // Then it counts as gone to, so `n` goes on to the ship, and from there back round.
-    press(&mut app, &mut term, &N);
-    assert_eq!(term.switches, [21]);
-    app.poll_keeper(NOW);
-    press(&mut app, &mut term, &N);
-    assert!(app.selection.on_lighthouse());
-    assert_eq!((calls.get(), term.switches.len()), (2, 1));
-}
-
-#[test]
-fn a_switch_n_asked_for_counts_as_a_visit() {
-    let dir = TempDir::new("app-jump-visit");
-    let mut app = app(&dir.path().join("names.json"));
-    let mut term = term();
-    select(&mut app, "b");
-    press(&mut app, &mut term, &N);
-    let ok = Input::Switched {
-        pid: 12,
-        result: Ok(()),
-    };
-    app.handle(&ok, &mut term, NOW + 5);
-    assert_eq!(
-        activity(&app, "b"),
-        Activity::Anchored { since_ms: NOW + 5 }
-    );
 }
 
 #[test]
