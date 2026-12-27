@@ -83,6 +83,9 @@ pub(super) fn key_name(key: Key, mode: Mode) -> &'static str {
         Key::Down => "Down",
         Key::Left => "Left",
         Key::Right => "Right",
+        Key::PageUp => "PageUp",
+        Key::PageDown => "PageDown",
+        Key::End => "End",
         Key::CtrlC => "CtrlC",
         Key::Ctrl(_) => "Ctrl",
     }

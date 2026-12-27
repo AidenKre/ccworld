@@ -69,6 +69,12 @@ pub enum Key {
     Left,
     /// Arrow right.
     Right,
+    /// Page Up.
+    PageUp,
+    /// Page Down.
+    PageDown,
+    /// End.
+    End,
     /// Control and C.
     CtrlC,
     /// Control and a letter, in lower case, or `]`. Given only while the terminal is typing

@@ -68,6 +68,17 @@ fn arrows_in_both_forms() {
 }
 
 #[test]
+fn page_keys_and_end_in_their_forms() {
+    let want = [Key::PageUp, Key::PageDown, Key::End, Key::End, Key::End].map(k);
+    assert_eq!(keys(b"\x1b[5~\x1b[6~\x1b[F\x1bOF\x1b[4~"), want);
+    // Delete, Insert, Home and a page key with Ctrl are none of these.
+    assert_eq!(keys(b"\x1b[3~\x1b[2~\x1b[H\x1b[5;5~\x1b[1;5F"), vec![]);
+    let mut d = Decoder::new();
+    assert_eq!(d.feed(b"\x1b[5"), vec![]);
+    assert_eq!(d.feed(b"~"), vec![k(Key::PageUp)]);
+}
+
+#[test]
 fn back_tab_split_over_feeds() {
     let mut d = Decoder::new();
     assert_eq!(d.feed(b"\x1b["), vec![]);

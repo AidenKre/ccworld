@@ -44,5 +44,5 @@ with every control character but newline, return and tab removed, up to 32 KiB.
   have changed since.
 - Anything that can use the socket could already type into any window; the porthole gives
   nobody a new power.
-- `Shift-Enter` is read as `Enter`, and `Delete`, `Home`, `End`, the page keys and `Alt`
+- `Shift-Enter` is read as `Enter`, and `Delete`, `Home` and `Alt`
   combinations are not passed on, because ccworld reads the keyboard in the legacy form.
