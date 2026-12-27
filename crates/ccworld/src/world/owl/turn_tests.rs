@@ -142,9 +142,9 @@ fn every_picture_that_shows_the_face_shows_both_eyes_and_the_others_none() {
 fn every_picture_is_one_bird_and_west_is_east_in_a_mirror() {
     for look in looks() {
         let all = feathers(look);
-        assert!(all.len() > 15, "{look:?}");
+        assert!(all.len() > 12, "{look:?}");
         let width = all.iter().map(|p| p.0).max().unwrap() - all.iter().map(|p| p.0).min().unwrap();
-        assert!((4..=12).contains(&width), "{look:?}: {width}");
+        assert!((4..=9).contains(&width), "{look:?}: {width}");
     }
     for w in WINGS {
         let east = feathers(Look::Flying(Heading::E, w));

@@ -35,10 +35,8 @@ pub const FLAME_LIGHT: Rgb = Rgb::new(255, 188, 76);
 pub const FLAME: Rgb = Rgb::new(255, 132, 24);
 /// The light the lantern spills round it.
 const GLOW: Rgb = Rgb::new(255, 140, 36);
-/// The light beside the lantern, out of 256, and one pixel further out.
-const GLOW_NEAR: Alpha = 78;
-/// See `GLOW_NEAR`.
-const GLOW_FAR: Alpha = 30;
+/// The light beside the flame, out of 256.
+const GLOW_BESIDE: Alpha = 88;
 
 /// The grid of `look`, and whether it is drawn mirrored.
 fn grid(look: Look) -> (Grid, bool) {
@@ -101,13 +99,7 @@ pub fn feathers(look: Look) -> Vec<(i32, i32, Rgb)> {
 }
 
 /// The lantern's pixels as (column, row, colour) from the pixel it hangs under.
-const LANTERN: [(i32, i32, Rgb); 5] = [
-    (0, 1, HANDLE),
-    (0, 2, FLAME_LIGHT),
-    (1, 2, FLAME_LIGHT),
-    (0, 3, FLAME),
-    (1, 3, FLAME),
-];
+const LANTERN: [(i32, i32, Rgb); 3] = [(0, 1, HANDLE), (0, 2, FLAME_LIGHT), (0, 3, FLAME)];
 
 /// Draws the bird with its anchor at `at` and its lantern under it, leaving every pixel
 /// `hidden` says is covered.
@@ -123,18 +115,11 @@ pub fn paint(c: &mut Canvas, at: (i32, i32), look: Look, hidden: &dyn Fn(i32, i3
             c.blend(x, y, rgb, a);
         }
     };
-    // The lantern's light: round the flame's four pixels, fading over two.
-    let (left, top) = (at.0, at.1 + 2);
-    for y in top - 2..top + 4 {
-        for x in left - 2..left + 4 {
-            let past = (left - x).max(x - left - 1).max(0) + (top - y).max(y - top - 1).max(0);
-            let a = match past {
-                1 => GLOW_NEAR,
-                2 => GLOW_FAR,
-                _ => continue,
-            };
+    // The lantern's light: one pixel round the flame.
+    for flame in at.1 + 2..at.1 + 4 {
+        for (x, y) in [(at.0 - 1, flame), (at.0 + 1, flame), (at.0, flame + 1)] {
             if !drawn(x, y) {
-                lay(x, y, GLOW, a);
+                lay(x, y, GLOW, GLOW_BESIDE);
             }
         }
     }

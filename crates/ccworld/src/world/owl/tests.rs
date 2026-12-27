@@ -284,7 +284,7 @@ fn a_picture_holds_the_feathers_as_drawn_the_orange_lantern_and_an_edge_outside_
             let got = pixel(&owl, (at.0 + x, at.1 + y));
             assert_eq!(got, [rgb.r, rgb.g, rgb.b, 255], "{look:?} {x},{y}");
         }
-        for (dx, dy, rgb) in [(0, 2, FLAME_LIGHT), (1, 3, FLAME)] {
+        for (dx, dy, rgb) in [(0, 2, FLAME_LIGHT), (0, 3, FLAME)] {
             let got = pixel(&owl, (at.0 + dx, at.1 + dy));
             assert_eq!(got, [rgb.r, rgb.g, rgb.b, 255], "{look:?}");
         }
