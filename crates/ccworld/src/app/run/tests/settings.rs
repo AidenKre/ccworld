@@ -11,6 +11,7 @@ use crate::model::types::{Usage, UsageWindow};
 use crate::prefs::{Prefs, SeaIce};
 use crate::statusline::encode_snapshot;
 
+mod broken;
 mod ice_start;
 mod keeper;
 

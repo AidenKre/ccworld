@@ -101,11 +101,23 @@ fn a_notice_blocks_and_any_result_clears_it() {
 }
 
 #[test]
-fn a_stop_with_background_tasks_leaves_the_session_working() {
+fn a_stop_with_agents_out_ends_the_turn_until_the_next() {
     agree(&[
         hook(0, Ev::Prompt),
         hook(0, Ev::StopBg),
         Step::Wait(1_500),
+        hook(0, Ev::ResolveSub),
+        Step::Wait(1_500),
+        line(0, Line::Tool),
+        Step::Wait(1_500),
+        hook(0, Ev::StopBg),
+        Step::Wait(1_500),
+        file(0, FileKind::Busy),
+        Step::Wait(1_500),
+        hook(0, Ev::StopBg),
+        Step::Wait(1_500),
+        file(0, FileKind::Idle),
+        Step::Wait(6_500),
         hook(0, Ev::Stop),
         Step::Wait(1_500),
         hook(0, Ev::Fail),

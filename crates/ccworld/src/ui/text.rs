@@ -4,9 +4,11 @@
 //! Must not know: files, terminal bytes, colours, where anything is placed.
 
 mod clash;
+mod ended;
 mod local;
 mod notice;
 mod quiet;
+mod turn;
 
 use crate::clock::{same_local_day, time_of_day, weekday};
 use crate::model::types::{Activity, BlockReason, FleetView, Session, UsageWindow};
@@ -160,16 +162,24 @@ pub fn ship_label(s: &Session, now_ms: u64) -> Vec<Seg> {
             Tone::Alert,
         )),
         Activity::Done { since_ms } => Some((format!(" done {}", age(*since_ms)), Tone::Good)),
+        Activity::Background {
+            since_ms,
+            agents,
+            seen,
+            ..
+        } => ended::figure(*since_ms, *agents, *seen, now_ms),
+        // No age: at the anchorage a label wider than "cut off" is cut into by its neighbour.
+        Activity::CutOff { .. } => Some((" cut off".to_string(), Tone::Alert)),
         Activity::Error { .. } => Some((" error".to_string(), Tone::Danger)),
         Activity::Limited { .. } => Some((" limit".to_string(), Tone::Quiet)),
     });
     out.extend(figure);
     // In every state: a background agent outlives the turn that started it.
     if s.subagents > 0 {
-        let noun = if s.subagents == 1 { "agent" } else { "agents" };
         out.push(seg(SEP, Tone::Dim));
-        out.push(seg(format!("{} {noun}", s.subagents), Tone::Text));
+        out.push(seg(ended::counted(s.subagents, "agent"), Tone::Text));
     }
+    out.extend(ended::tasks_tag(s).into_iter().flatten());
     out
 }
 
@@ -331,6 +341,19 @@ fn line_one(s: &Session, view: &FleetView, now_ms: u64, local: LocalTime) -> Vec
             BlockReason::Waiting => ("waiting for you".to_string(), Tone::Alert),
         },
         Activity::Done { since_ms } => (format!("finished {} ago", age(*since_ms)), Tone::Good),
+        Activity::Background {
+            since_ms,
+            agents,
+            tasks,
+            seen,
+        } => ended::line(&age(*since_ms), *agents, *tasks, *seen),
+        Activity::CutOff { since_ms } => (
+            format!(
+                "cut off by the plan limit, which lifted {} ago",
+                age(*since_ms)
+            ),
+            Tone::Alert,
+        ),
         Activity::Anchored { since_ms } => (format!("idle {}", age(*since_ms)), Tone::Quiet),
         Activity::Error { message, .. } => (
             error_text(message).map_or_else(|| "error".to_string(), |m| format!("error: {m}")),
@@ -358,6 +381,9 @@ fn line_one(s: &Session, view: &FleetView, now_ms: u64, local: LocalTime) -> Vec
         out.extend([seg(words, Tone::Text), seg(SEP, Tone::Dim)]);
     }
     out.push(seg(truncate(&text, MAX), tone));
+    if let Some(words) = turn::words(s, view) {
+        out.extend([seg(SEP, Tone::Dim), seg(words, Tone::Text)]);
+    }
     if let Some(c) = chill(s, now_ms) {
         out.push(seg(SEP, Tone::Dim));
         out.push(seg(cold::panel_text(&c), Tone::Bright));
@@ -462,8 +488,12 @@ mod tests_countdown;
 #[cfg(test)]
 mod tests_dst;
 #[cfg(test)]
+mod tests_ended;
+#[cfg(test)]
 mod tests_hours;
 #[cfg(test)]
 mod tests_keeper;
 #[cfg(test)]
 mod tests_rate;
+#[cfg(test)]
+mod tests_turn;

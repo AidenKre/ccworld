@@ -194,7 +194,7 @@ fn a_vanished_session_may_stay_a_while_and_then_leaves() {
     }
     let known = o.known().unwrap();
     assert_eq!(known.len(), 2);
-    assert!(known[1].maybe && known[1].also.len() == 5);
+    assert!(known[1].maybe && known[1].also.len() == 6);
     tick(&mut o);
     let got = o.known().unwrap();
     assert_eq!(got.len(), 1);

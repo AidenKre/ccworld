@@ -17,6 +17,8 @@ pub(crate) enum State {
     Idle,
     /// Waiting for a permission, an answer or a plan's approval.
     Blocked,
+    /// The turn ended and its background agents still work.
+    Ended,
     /// A turn finished and not yet looked at.
     Done,
     /// The plan's limit was hit.
@@ -41,7 +43,7 @@ impl State {
     /// The words that follow the name under the ship; none for the quiet states.
     fn label_words(self) -> &'static [&'static str] {
         match self {
-            State::Working | State::Idle => &[],
+            State::Working | State::Ended | State::Idle => &[],
             State::Blocked => &["question", "permission", "plan"],
             State::Done => &["done"],
             State::Limit => &["limit"],
@@ -53,6 +55,7 @@ impl State {
     fn panel_words(self) -> &'static [&'static str] {
         match self {
             State::Working => &["working"],
+            State::Ended => &["turn ended"],
             State::Idle => &["idle"],
             State::Blocked => &["wants", "asks", "plan ready"],
             State::Done => &["finished"],
@@ -343,7 +346,7 @@ const MAX_SHIPS: usize = 12;
 fn keep_rank(state: State) -> u8 {
     match state {
         State::Blocked | State::Error => 0,
-        State::Working => 1,
+        State::Working | State::Ended => 1,
         State::Done => 2,
         State::Idle | State::Limit => 3,
     }

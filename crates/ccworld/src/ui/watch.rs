@@ -34,6 +34,8 @@ pub enum What {
     Failed,
     /// A plan limit stopped it.
     Limited,
+    /// The limit lifted and it did not go on.
+    CutOff,
     /// Its turn ended.
     Finished,
     /// It ended.

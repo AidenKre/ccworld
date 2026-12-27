@@ -3,7 +3,7 @@
 //!
 //! Must not know: file formats, escape bytes, how the log is written.
 
-use ccworld_term::{Input, Key, Terminal};
+use ccworld_term::{Input, Key, Terminal, Typed};
 
 use super::{App, hidden};
 use crate::debug::redact::{length_only, short_id};
@@ -22,6 +22,12 @@ pub(super) enum Mode {
     Usage,
     /// The watch.
     Watch,
+    /// The porthole, looking: keys are commands.
+    Porthole,
+    /// The porthole, typing: every key is the other session's.
+    Typing,
+    /// The legend.
+    Legend,
     /// The window is too small for the picture; only quitting works.
     Small,
 }
@@ -35,31 +41,40 @@ impl Mode {
             Mode::Settings => "settings",
             Mode::Usage => "usage",
             Mode::Watch => "watch",
+            Mode::Porthole => "porthole",
+            Mode::Typing => "typing",
+            Mode::Legend => "legend",
             Mode::Small => "small",
         }
     }
 }
 
 /// The characters that are commands outside the rename editor, each as its own name.
-const COMMANDS: [(char, &str); 11] = [
+const COMMANDS: [(char, &str); 16] = [
     ('q', "q"),
     ('h', "h"),
+    ('G', "G"),
     ('j', "j"),
     ('k', "k"),
     ('l', "l"),
     ('L', "L"),
+    ('n', "n"),
     ('o', "o"),
+    ('i', "i"),
+    ('p', "p"),
     ('s', "s"),
     ('r', "r"),
     ('w', "w"),
+    ('?', "?"),
     (' ', "space"),
 ];
 
 /// The name of `key` for the log. A character is named only when it is a command and the keys
 /// are not text being typed; every other character, and every character typed into the rename
-/// editor, is just `char`.
+/// editor, is just `char`. A key typed into another session is only ever `typed`.
 pub(super) fn key_name(key: Key, mode: Mode) -> &'static str {
     match key {
+        _ if mode == Mode::Typing => "typed",
         Key::Char(_) if mode == Mode::Rename => "char",
         Key::Char(c) => COMMANDS
             .iter()
@@ -74,14 +89,20 @@ pub(super) fn key_name(key: Key, mode: Mode) -> &'static str {
         Key::Down => "Down",
         Key::Left => "Left",
         Key::Right => "Right",
+        Key::PageUp => "PageUp",
+        Key::PageDown => "PageDown",
+        Key::End => "End",
         Key::CtrlC => "CtrlC",
+        Key::Ctrl(_) => "Ctrl",
     }
 }
 
 impl App {
     /// What the keys mean now.
     pub(super) fn mode(&self, term: &dyn Terminal) -> Mode {
-        if hidden(term) {
+        if self.porthole_typing() {
+            Mode::Typing
+        } else if hidden(term) {
             Mode::Small
         } else if self.rename.is_some() {
             Mode::Rename
@@ -91,6 +112,10 @@ impl App {
             Mode::Usage
         } else if self.watch.is_some() {
             Mode::Watch
+        } else if self.porthole.is_some() {
+            Mode::Porthole
+        } else if self.legend.is_some() {
+            Mode::Legend
         } else {
             Mode::Fleet
         }
@@ -112,6 +137,13 @@ impl App {
                     field("mode", self.mode(term).name()),
                     field("text", length_only(text)),
                 ]
+            }),
+            Input::WholePaste(paste) => debug::log(Level::Trace, "keys", "paste", || {
+                let text = match paste {
+                    Some(Typed::Paste(text)) => length_only(text),
+                    _ => "<too long>".into(),
+                };
+                vec![field("mode", self.mode(term).name()), field("text", text)]
             }),
             Input::Resize { cols, rows } => debug::log(Level::Info, "app", "resize", || {
                 vec![

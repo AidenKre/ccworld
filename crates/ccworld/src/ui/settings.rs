@@ -27,8 +27,8 @@ const INSET: u16 = 2;
 const INNER: usize = (BOX_W - 2 * INSET) as usize;
 /// Cells the row labels take, so the values line up.
 const LABEL_W: usize = 16;
-/// The box's background.
-const BG: Rgb = Rgb::new(8, 10, 16);
+/// The fill of every box.
+pub(super) const BG: Rgb = Rgb::new(8, 10, 16);
 /// The key line.
 const KEYS: &str = "j k move · h l change · esc close";
 
@@ -263,7 +263,7 @@ impl SettingsScreen {
 }
 
 /// `path` with a leading `home` shown as `~`.
-fn shown_path(path: &str, home: &str) -> String {
+pub(crate) fn shown_path(path: &str, home: &str) -> String {
     match path.strip_prefix(home) {
         Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
             format!("~{rest}")

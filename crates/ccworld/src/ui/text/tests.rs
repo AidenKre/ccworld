@@ -126,6 +126,12 @@ pub(super) fn view() -> FleetView {
     }
 }
 
+/// Line one of the panel for `s` in `v`, as text.
+pub(super) fn first_line(s: &Session, v: &FleetView) -> String {
+    let (one, _) = detail_lines(s, v, NOW_MS, LocalTime::utc());
+    one.into_iter().map(|(words, _)| words).collect()
+}
+
 fn texts(v: &[Seg]) -> Vec<&str> {
     v.iter().map(|(t, _)| t.as_str()).collect()
 }
@@ -216,7 +222,7 @@ fn top_bar_limited_ship_does_not_need_you() {
     assert!(bar.contains(&("1 session".to_string(), Tone::Text)));
 }
 
-fn line1(s: &Session) -> Vec<Seg> {
+pub(super) fn line1(s: &Session) -> Vec<Seg> {
     detail_lines(s, &view(), NOW_MS, LocalTime::utc()).0
 }
 

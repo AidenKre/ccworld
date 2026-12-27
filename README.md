@@ -1,6 +1,6 @@
 # ccworld
 
-Your Claude Code sessions as a harbour, in a kitty terminal window. One ship per session, and the one that needs you is lit.
+Your Claude Code sessions as a harbour, in a terminal window. One ship per session, and the one that needs you is lit. It is made for kitty; [other terminals](#other-terminals) get less.
 
 ![A harbour at night under an aurora with sea ice closing in: ships working, blocked, done, on fire and frozen in, and the lighthouse beam resting on a blocked ship at the pier.](docs/media/hero.gif)
 
@@ -21,7 +21,9 @@ The picture is drawn in text cells, so it runs in a terminal and needs no GUI. I
 
 The top bar shows each plan window with its share used and when it resets (`5h 61% · resets 13:05 (1h 00m 02s)`). The bracket is the time left: days and hours from 48 hours (`3d 4h`), then every unit from the largest that is not zero, with seconds (`1d 23h 59m 59s`, `4h 03m 12s`, `59s`); it is gone once the window has reset. When the bar is tight the seven-day countdown goes first, then the five-hour one, before any other text is cut ([record 0127](docs/decisions/0127-the-top-bar-counts-down-to-each-reset-on-the-existing-tick.md)).
 
-Beside each ship is a label with the session's name and one figure for what it is doing: tokens per minute while it works (the output of the last 60 seconds, as `840/min`, `1.4k/min` or `14k/min`), what it waits for and how long, how long ago it finished, `error`, or `limit` when a plan limit has stopped it (the panel and the top bar say when it resets). A working session that has shown no sign of life for 10 minutes (no hook event, transcript line or subagent write) reads `quiet 18m` where the rate stood, and its panel starts with the same words; the next sign brings the rate back. While a cold prompt cache has words to show, they keep the label and only the panel says `quiet`. While the session has subagents the label ends with how many, in any state: `api 1.4k/min · 3 agents`. Where ships crowd, the count is left off before any ship loses its name or figure.
+Beside each ship is a label with the session's name and one figure for what it is doing: tokens per minute while it works (the output of the last 60 seconds, as `840/min`, `1.4k/min` or `14k/min`), what it waits for and how long, how long ago it finished, `error`, `limit` when a plan limit has stopped it (the panel and the top bar say when it resets), or `cut off` when that limit has lifted and two minutes later the session has neither gone on nor been looked at ([record 0192](docs/decisions/0192-a-session-that-a-plan-limit-stopped-is-marked-cut-off.md)). A working session that has shown no sign of life for 10 minutes (no hook event, transcript line or subagent write) reads `quiet 18m` where the rate stood, and its panel starts with the same words; the next sign brings the rate back. While a cold prompt cache has words to show, they keep the label and only the panel says `quiet`. While the session has subagents the label ends with how many, in any state: `api 1.4k/min · 3 agents`. Where ships crowd, the count is left off before any ship loses its name or figure.
+
+For a session that has just finished, the panel also says how big the turn was: `finished 4m ago · took 38m · 14 files edited`. The time runs from your prompt to the end of the turn, and the files are the different ones its editing tools changed, its subagents' among them; what a shell command changed is not counted. A part ccworld does not know is left out: both without hooks, and the files when it saw no edit. ccworld remembers 64 files a session, so a larger turn reads `64+ files edited` ([record 0201](docs/decisions/0201-a-finished-turns-size-is-told-only-from-what-hooks-said.md)).
 
 **A cold prompt cache.** A message sent after a session's prompt cache has expired reads the whole conversation again at full price. Over the last ten minutes of the cache's life (or its last half, for a five-minute cache) the ship slowly freezes into a faceted block of ice crystal, from the waterline up, and it is fully encased once the cache has expired. The label says `cold in 8m`, then `cold 158k`: the tokens the next message will read again. The panel for the selected ship says what to do: any message keeps the cache warm and `/compact` is cheap before it goes cold; after, `/clear` if you do not need the history. The clock starts at the session's last main-thread request (a subagent's requests do not keep it warm), and the cache's life is the one the session's own transcript reports; when the transcript does not say, nothing is shown. Only conversations of 50k tokens or more freeze. Permission, question, error and plan-limit words keep priority in the label. The countdown is read from the transcript's timestamps, so it can be a few minutes off.
 
@@ -54,7 +56,7 @@ cargo install --path crates/ccworld --locked --features dev
    listen_on unix:kitty
    ```
 
-   They take effect the next time you start kitty. ccworld never edits `kitty.conf` and never restarts kitty. It does talk to the running kitty over that socket: it asks for the window list to see which window has focus and, while its own window has no focus, whether its tab is hidden, and sends a focus command when you press Enter. Opening [the keeper](#the-keeper) focuses its tab, or starts a new one, first closing any leftover keeper window whose process has ended.
+   They take effect the next time you start kitty. ccworld never edits `kitty.conf` and never restarts kitty. It does talk to the running kitty over that socket: it asks for the window list to see which window has focus and, while its own window has no focus, whether its tab is hidden, and sends a focus command when you press Enter. While [the porthole](#the-porthole) is open it also reads the text of that one session's window, and after you press `i` there it sends that window what you type. Opening [the keeper](#the-keeper) focuses its tab, or starts a new one, first closing any leftover keeper window whose process has ended.
 
 2. Run `ccworld setup`. It lists what it will change in Claude Code's `settings.json` and asks before it writes anything. `--yes` skips the question.
    - It adds a hook for 14 events (session start and end, prompts, permission requests, stops, subagents, compaction and tool use). Each runs `ccworld hook` as an async command with a 10 second timeout.
@@ -77,23 +79,38 @@ A `remote_control` command mapped in `kitty.conf` needs no `allow_remote_control
 
 ## Use
 
-Run `ccworld` in a kitty window that is large enough (see Requirements).
+Run `ccworld` in a terminal window that is large enough (see Requirements).
 
 While another tab is in front of ccworld's, it draws nothing; sessions, notifications, token totals and the keeper go on, and the picture is back the moment you are, with every ship in its place. It draws nothing either while the terminal is not reading what it writes ([record 0190](docs/decisions/0190-a-frame-is-handed-over-without-waiting-and-none-is-drawn-for-a-terminal-that-does-not-read.md)). A window you can see is drawn whether or not it has focus, and so is one ccworld cannot tell about ([record 0099](docs/decisions/0099-nothing-is-drawn-while-ccworlds-tab-is-hidden.md)). To measure the saving, with a [dev build](#install), run `ccworld --profile` for a few minutes with another tab in front for part of the time: `ccworld profile report --last 1` says how many seconds were hidden and sets the CPU, memory and footprint of the drawn time beside those of the hidden time. Runs written before this was recorded count as drawn throughout.
+
+ccworld's window title, which kitty shows on the tab, says who waits for you while you are elsewhere: `2 need you: api, web` for the sessions that are blocked or failed (the keeper's too, as `keeper`), longest waiting first, and otherwise `ccworld`. A finished turn is not counted, so the number can be lower than the top bar's "need you". Names that do not fit are counted, as `+2`. The title from before ccworld comes back when it quits or panics. A tab you have named yourself keeps your name ([record 0199](docs/decisions/0199-the-window-title-names-who-waits.md)).
 
 | Key | Action |
 |---|---|
 | `h` `j` `k` `l` or the arrows | Move to the nearest ship drawn that way on the screen, preferring ships that lie more that way than sideways; a ship more than three times as far across as along does not count. With nothing that way the key comes round from the far edge, to the ship nearest in height or column. Each press goes only by where the ships are drawn, whatever was pressed before, so the opposite key does not always bring you back ([record 0095](docs/decisions/0095-the-walk-keys-go-to-the-nearest-ship-drawn-that-way.md)). The lighthouse is not on the walk: only `L` (Shift-l) selects it ([record 0086](docs/decisions/0086-shift-l-selects-the-lighthouse-and-o-is-left-free.md)) |
-| `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done) |
+| `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done, then cut off), and after those the ships behind `+N hidden`. A hidden ship is drawn while it is selected, in place of the least important ship of its zone ([record 0200](docs/decisions/0200-a-selected-hidden-ship-takes-a-drawn-ships-place.md)) |
+| `n` | Highlight the next session that needs you, in the order `Tab` uses, without switching to its window: `Enter` does that. From a selection that does not need you, the one that has waited longest; after the last, round to the first |
 | `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper in a kitty tab, or focus the tab it is in |
 | `L` | Select the lighthouse; again to go back to the ship. A walk key while it is selected goes to the ship that way as seen from the lighthouse |
+| `p` | Open [the porthole](#the-porthole) on the selected session; `p`, `q` or `Esc` closes it |
 | `r` | Rename the selected session |
 | `s` | Open the settings screen |
 | `u` | Open the token usage table; `u` or `Esc` closes it |
 | `w` | Open the watch: what happened in the last hours; `w`, `q` or `Esc` closes it |
+| `?` | Open the legend: what the signs of the picture mean, and the keys; `?`, `q` or `Esc` closes it |
 | `q` or `Ctrl-C` | Quit |
 
-The settings screen has six rows: which limit the sea ice follows (auto, 5-hour or 7-day), the share of that limit at which the ice starts to form (0% to 95% in steps of 5, 75% by default; below it there is no ice, and from it to 100% the ice grows from none to full), whether notifications are sent, the clock, the snow, and the keeper's safety. The clock row writes every time of day as 24-hour (`13:05`, the default) or 12-hour (`1:05 PM`): the reset times in the top bar, on a ship's label and in the panel, in notifications, in the token usage hours and in the time the keeper's `usage.md` was written. It is the `clock` setting in the settings file, `"24h"` or `"12h"`; the days and dates around the times do not change. The snow row sets how much snow falls: off, light, normal (the default), heavy or extra heavy. It is the `snow` setting in the settings file, `"off"`, `"light"`, `"normal"`, `"heavy"` or `"extra"`, and takes effect on the next tick. Use `j` `k` to pick a row, `h` `l` to change it and `Esc` to close. Changes are saved to `~/.config/ccworld/settings.json`.
+### The porthole
+
+`p` opens a box over the harbour with the selected session's terminal screen in it, colours and all, under the session's name and state, so you can see what it is asking without leaving ccworld. It is read a few times a second, only while the box is open and ccworld's own picture is in sight. A window larger than the box shows its bottom rows, where the prompt and the permission dialogs are, is cut on the right, and the box says so. Nothing read from a window is stored or logged ([record 0195](docs/decisions/0195-the-porthole-reads-one-sessions-screen.md)).
+
+While looking, `↑` or `k` and `↓` or `j` move one line, `PageUp` and `PageDown` a page, and `End` or `G` go back to the live end; the mouse wheel and the trackpad work too, since kitty sends them as the arrows. The view first moves over the rows the box had no room for. Above the screen's top the session itself is asked to scroll, which works when it runs on the alternate screen (Claude Code's `"tui": "fullscreen"`); otherwise the box says there is no more to show. A session scrolled this way moves in its own window too, and is put back to its live end when the box closes, when you start typing and when ccworld goes out of sight or quits ([record 0202](docs/decisions/0202-scrolling-from-the-porthole-is-a-closed-set-of-steps.md)).
+
+`i` in the open box starts typing. The frame turns double and names the session, and from then every key and paste goes to that session's window: `Esc`, `q` and `Ctrl-C` too, so none of them closes or quits ccworld. `Ctrl-]` stops typing; neither Claude Code nor kitty uses it by default. Typing also stops by itself when ccworld goes out of sight, when the window gets too small for the box, when the session ends or moves to another window, and when a key cannot be sent, and the box says why; nothing more is sent until you press `Esc` and `i` again. Letters, `Enter`, `Tab`, `Shift-Tab`, the arrows, the page keys, `End`, `Backspace`, `Esc`, the `Ctrl` letters and pastes are passed on. `Shift-Enter` arrives as `Enter` (for a new line in Claude Code, use `Ctrl-J`), and `Delete`, `Home` and `Alt` combinations are not passed on. A paste over 32 KiB is not sent ([record 0196](docs/decisions/0196-typing-goes-only-to-the-window-the-porthole-shows.md)).
+
+The porthole needs kitty's remote control, set up as above; without it the box says so.
+
+The settings screen has six rows: which limit the sea ice follows (auto, 5-hour or 7-day), the share of that limit at which the ice starts to form (0% to 95% in steps of 5, 75% by default; below it there is no ice, and from it to 100% the ice grows from none to full), whether notifications are sent, the clock, the snow, and the keeper's safety. The clock row writes every time of day as 24-hour (`13:05`, the default) or 12-hour (`1:05 PM`): the reset times in the top bar, on a ship's label and in the panel, in notifications, in the token usage hours and in the time the keeper's `usage.md` was written. It is the `clock` setting in the settings file, `"24h"` or `"12h"`; the days and dates around the times do not change. The snow row sets how much snow falls: off, light, normal (the default), heavy or extra heavy. It is the `snow` setting in the settings file, `"off"`, `"light"`, `"normal"`, `"heavy"` or `"extra"`, and takes effect on the next tick. Use `j` `k` to pick a row, `h` `l` to change it and `Esc` to close. Changes are saved to `~/.config/ccworld/settings.json`. While that file cannot be read (a half-saved hand edit, say), the settings last read from it stay in force, the top bar says so, the keeper is not opened and nothing is written to the file.
 
 The token usage table (`u`) lists every session with tokens in the range, ended ones too: its name and folder, whether it is live, output, its share of all output, input, cache write, cache read, the share of requests that found the cache cold, and the output of its subagents, with a total row. Counts read as `412k` and `1.2M`. `[` and `]` step the range from 1 hour to 12 months and all time (5 hours at first), `j` `k` move the row, `h` `l` choose the sort column (largest first, output at first) and `Enter` goes to a live session's window; on an ended session it says why it cannot. `d` shows the chosen session's totals period by period over the same range: one row for each hour (newest first) for ranges up to 7 days, one for each local day for longer ones, with the same columns and a total, and nothing for a period with no tokens; `[` `]` change the range there, `j` `k` scroll, `d` or `Esc` go back to the table on the same row and `u` closes it ([record 0057](docs/decisions/0057-a-sessions-periods-are-worked-out-from-the-same-history.md)). The table keeps up with new totals while it is open. It reads the totals ccworld keeps in `tokens/` ([record 0045](docs/decisions/0045-token-totals-live-in-a-history-file-of-ccworlds-own.md)): until the first reading of the transcripts has finished its title says how many files are read and that the rows are incomplete, and a range longer than the history says where the data starts. It never deletes a transcript and does not touch Claude Code's `cleanupPeriodDays`. It is drawn only in a window of at least 136 columns by 40 rows ([record 0046](docs/decisions/0046-the-token-table-is-a-box-over-the-picture-kept-by-id.md)).
 
@@ -116,7 +133,7 @@ The events, by area (`--debug` writes info, warn and error; `CCWORLD_DEBUG=trace
 | Area and event | Level | Fields |
 |---|---|---|
 | `app` `resize` | info | `cols`, `rows` |
-| `keys` `key` | trace | `key` (a name such as `Tab`, `Enter`, `Esc`; a command letter as itself; any other character just `char`), `mode` (`fleet`, `rename`, `settings`, `usage` for the token table, `watch`, `small`). Characters typed into the rename editor are always `char`. |
+| `keys` `key` | trace | `key` (a name such as `Tab`, `Enter`, `Esc`; a command letter as itself; any other character just `char`), `mode` (`fleet`, `rename`, `settings`, `usage` for the token table, `watch`, `porthole`, `typing`, `legend`, `small`). Characters typed into the rename editor are always `char`, and every key typed to a session is `typed`. |
 | `keys` `paste` | trace | `mode`, `text` (only `<N chars>`) |
 | `app` `rename` | info | `id`, `action` (`set` or `clear`), `name` (only `<N chars>`), `saved` |
 | `sessions` `added`, `removed`, `state` | info | `id`, `state` or `from` and `to`, `reason` (a hook event name such as `Stop`, `found`, `restarted`, `session_end`, `process_gone`, `file_gone`, `session file`) |
@@ -326,7 +343,8 @@ ccworld keeps a record of the keeper's sends (target, the ref that picks one of 
 | `CCWORLD_STATE_DIR`, `XDG_STATE_HOME` | The state directory above |
 | `CCWORLD_CONFIG_DIR`, `XDG_CONFIG_HOME` | The settings directory above |
 | `CCWORLD_KITTY_SOCKET`, `KITTY_LISTEN_ON`, `KITTY_PID` | Finding kitty's socket, in that order |
-| `KITTY_WINDOW_ID`, `TERM` | With `CCWORLD_KITTY_SOCKET` and `KITTY_PID`, telling whether ccworld runs in kitty before it opens the keeper's tab |
+| `KITTY_WINDOW_ID`, `TERM`, `TERM_PROGRAM` | Telling which terminal ccworld runs in; `KITTY_WINDOW_ID` and `TERM`, with `CCWORLD_KITTY_SOCKET` and `KITTY_PID`, also before it opens the keeper's tab |
+| `CCWORLD_BLOCKS` | `octants` or `quadrants`, the characters the pictures are drawn with ([other terminals](#other-terminals)) |
 | `TMPDIR` | `/tmp` if unset. Where kitty's `kitty-<pid>` socket is looked for (with `KITTY_PID`, else by scanning) whenever neither `CCWORLD_KITTY_SOCKET` nor `KITTY_LISTEN_ON` is set; where `ccworld bench` writes; what `ccworld setup` treats as a place no installed binary should live; and the first place a probe file is made to learn your user id where `/proc` does not exist (macOS). If it cannot be written, ccworld tries `/tmp` and `/var/tmp` next, so the hooks still work |
 | `PATH` | Finding the programs ccworld starts by name: `ps`, `stty` (then `/bin/stty`), `date`, `claude` for the keeper, and `sh`, which runs your own status line |
 
@@ -342,13 +360,33 @@ or run `reset`.
 
 ## Requirements
 
-- kitty, on macOS or Linux. ccworld finds kitty through its remote-control socket, so a session inside tmux or screen cannot be switched to.
+- macOS or Linux, and a terminal with 24-bit colour. kitty for all of ccworld; see [other terminals](#other-terminals). ccworld finds kitty through its remote-control socket, so a session inside tmux or screen cannot be switched to.
 - Claude Code, with the hooks from `ccworld setup`.
 - A window of at least 136 x 40 cells; the harbour fills it at any larger size, so a bigger window or a smaller font shows more sea round the same island and ships. It follows a resize on the next tick, and a resize puts every ship in its place at once instead of sailing it there. In a bigger window the working ships lie farther out in the extra water, while the stopped ones stay beside the island. Past 540 x 160 cells the snow, the alarm beam and the aurora stop growing with the window and the far swell thins, so output stays under 100 KB a frame up to 4000 x 1000 cells, the largest window supported. Below that size ccworld shows a message instead of the harbour.
 
+## Other terminals
+
+Only kitty has been tried. In the other rows the harbour is drawn and the keys work as far as the code goes, but **not tried** means nobody has run ccworld there; what is said comes from reading the terminal's source or documentation.
+
+| Terminal | Characters | Ships and dories as pictures | Enter goes to the session | Tried |
+|---|---|---|---|---|
+| kitty | octants | yes | yes | yes |
+| Ghostty | octants | expected | no, unless the session is in kitty | not tried |
+| iTerm2 | quadrants | may show | no, unless the session is in kitty | not tried |
+| WezTerm | quadrants | no | no, unless the session is in kitty | not tried |
+| Terminal.app (macOS 26 or later for colour) | quadrants | no | no, unless the session is in kitty | not tried |
+| Alacritty | quadrants | no | no, unless the session is in kitty | not tried |
+| Windows Terminal with WSL | quadrants | no | no, unless the session is in kitty | not tried |
+| tmux inside one of these | quadrants | no | no, unless the session is in kitty | not tried |
+
+- **Characters.** The pictures are made of octants, which kitty and Ghostty draw themselves. Elsewhere ccworld sends quadrant blocks, which have half the detail. If your terminal or font has octants, set `CCWORLD_BLOCKS=octants`; `CCWORLD_BLOCKS=quadrants` does the reverse.
+- **Switching.** Outside kitty the top bar says for the first half minute that this terminal cannot switch windows, the panel offers `Enter: where it runs`, and Enter shows the session's folder and terminal, such as `that session is in ~/code/app on ttys004`.
+- **Also kitty only:** desktop notifications (kitty's own protocol) and the keeper's tab.
+- **tmux inside kitty** is treated as kitty, with octants.
+
 ## How it works
 
-Claude Code runs `ccworld hook` on each event, and the hook appends one small line to a private per-session file. ccworld tails those files, reads Claude's own session and transcript files as a fallback, and turns them into a state per session: working, blocked, done, anchored, limited or error. That state decides where each ship sails and how it looks. Each frame is drawn as pixels, packed into text cells, and diffed against the last one so that only the cells that changed are written to the terminal. It repaints five times a second and uses about 1% of one core.
+Claude Code runs `ccworld hook` on each event, and the hook appends one small line to a private per-session file. ccworld tails those files, reads Claude's own session and transcript files as a fallback, and turns them into a state per session: working, blocked, done, anchored, limited, cut off or error. That state decides where each ship sails and how it looks. Each frame is drawn as pixels, packed into text cells, and diffed against the last one so that only the cells that changed are written to the terminal. It repaints five times a second and uses about 1% of one core.
 
 ## License
 

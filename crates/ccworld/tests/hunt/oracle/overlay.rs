@@ -187,7 +187,14 @@ impl Oracle {
             Key::Char('r') => self.open_rename(),
             // A switch to the window marks a finished session visited.
             Key::Enter => self.lose("a key switched to a session's window"),
-            Key::Char(_) | Key::CtrlC | Key::Esc | Key::Backspace => {}
+            Key::Char(_)
+            | Key::CtrlC
+            | Key::Esc
+            | Key::Backspace
+            | Key::PageUp
+            | Key::PageDown
+            | Key::End
+            | Key::Ctrl(_) => {}
         }
     }
 

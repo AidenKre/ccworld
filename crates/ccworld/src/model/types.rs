@@ -50,12 +50,29 @@ pub enum Activity {
         /// When it became idle, in milliseconds since the epoch.
         since_ms: u64,
     },
+    /// Stopped mid-work by a plan limit that has since lifted, and neither gone on nor been
+    /// looked at.
+    CutOff {
+        /// When the limit lifted, in milliseconds since the epoch.
+        since_ms: u64,
+    },
     /// Stopped by a plan limit; not an attention case.
     Limited {
         /// When the limit lifts, in seconds since the epoch.
         resets_at_s: u64,
         /// When the limit was hit, in milliseconds since the epoch.
         since_ms: u64,
+    },
+    /// The turn ended and background work it started still runs (decision 0198).
+    Background {
+        /// When the turn ended, in milliseconds since the epoch.
+        since_ms: u64,
+        /// Background agents running: the session goes on by itself when they finish.
+        agents: u32,
+        /// Other background tasks running: shells, monitors, servers.
+        tasks: u32,
+        /// The person has looked at the session since; only said once no agent runs.
+        seen: bool,
     },
     /// The last request failed.
     Error {
@@ -82,21 +99,31 @@ impl Activity {
     #[must_use]
     pub fn zone(&self) -> Option<Zone> {
         match self {
-            Activity::Working => Some(Zone::Fishing),
+            Activity::Working | Activity::Background { .. } => Some(Zone::Fishing),
             Activity::Blocked { .. } => Some(Zone::Pier),
-            Activity::Done { .. } | Activity::Anchored { .. } | Activity::Limited { .. } => {
-                Some(Zone::Anchorage)
-            }
+            Activity::Done { .. }
+            | Activity::Anchored { .. }
+            | Activity::CutOff { .. }
+            | Activity::Limited { .. } => Some(Zone::Anchorage),
             Activity::Error { .. } => None,
         }
     }
 
-    /// True for the states that ask the person to act: `Blocked`, `Error` and `Done`.
+    /// True for the states that ask the person to act: `Blocked`, `Error`, `Done`, `CutOff`,
+    /// and a `Background` with no agent left that has not been looked at.
     #[must_use]
     pub fn needs_attention(&self) -> bool {
         matches!(
             self,
-            Activity::Blocked { .. } | Activity::Error { .. } | Activity::Done { .. }
+            Activity::Blocked { .. }
+                | Activity::Error { .. }
+                | Activity::Done { .. }
+                | Activity::CutOff { .. }
+                | Activity::Background {
+                    agents: 0,
+                    seen: false,
+                    ..
+                }
         )
     }
 
@@ -108,6 +135,8 @@ impl Activity {
             Activity::Blocked { since_ms, .. }
             | Activity::Done { since_ms }
             | Activity::Anchored { since_ms }
+            | Activity::Background { since_ms, .. }
+            | Activity::CutOff { since_ms }
             | Activity::Limited { since_ms, .. }
             | Activity::Error { since_ms, .. } => Some(*since_ms),
         }
@@ -260,6 +289,20 @@ pub struct FleetView {
     pub hooks_installed: bool,
     /// The clash each session's panel names, by session id.
     pub clashes: BTreeMap<String, Clash>,
+    /// The size of the turn each finished session ended, by session id, where it is known.
+    pub turns: BTreeMap<String, TurnSize>,
+}
+
+/// How big a finished turn was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TurnSize {
+    /// From the prompt to the end of the turn, in milliseconds.
+    pub took_ms: u64,
+    /// The different files its editing tools changed; 0 when none is known of, which is not
+    /// the same as none changed.
+    pub files: u32,
+    /// Whether `files` is only the least there can have been.
+    pub more: bool,
 }
 
 impl FleetView {

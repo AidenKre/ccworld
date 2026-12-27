@@ -7,7 +7,7 @@ use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::time::Duration;
 
-use ccworld_term::{Caps, Frame, Input, Notification, Sprite, Terminal};
+use ccworld_term::{Caps, Frame, Input, Notification, Scroll, Sprite, Terminal, Typed};
 
 /// A terminal that answers nothing on its own: a test pushes each answer (`Input::Switched`,
 /// `Input::Focused`) into `inputs`, so it decides when and what arrives.
@@ -30,6 +30,8 @@ pub struct FakeTerminal {
     pub touched: Vec<Vec<(u16, u16)>>,
     /// Every notification sent, oldest first.
     pub notes: Vec<Notification>,
+    /// Every title asked for, oldest first, repeats left out as the real terminal writes them.
+    pub titles: Vec<String>,
     /// The pid of every `focus_session` call, oldest first.
     pub switches: Vec<u32>,
     /// The pids of every `request_focused` call, oldest first.
@@ -40,6 +42,18 @@ pub struct FakeTerminal {
     pub remote: Option<String>,
     /// Reported by `signalled`.
     pub signalled: Option<i32>,
+    /// Reported by `reaches_screens`.
+    pub screens: bool,
+    /// The pid of every `request_screen` call, oldest first.
+    pub screen_asks: Vec<u32>,
+    /// Every `send_typed` call as (pid, window, what), oldest first.
+    pub typed: Vec<(u32, u64, Typed)>,
+    /// Every `scroll_screen` call as (pid, window, step), oldest first.
+    pub scrolls: Vec<(u32, u64, Scroll)>,
+    /// What the last `set_typing` said.
+    pub typing: bool,
+    /// How many `close_screen` calls were made.
+    pub screen_closes: usize,
 }
 
 impl Terminal for FakeTerminal {
@@ -61,6 +75,12 @@ impl Terminal for FakeTerminal {
 
     fn poll_input(&mut self, _timeout: Duration) -> Vec<Input> {
         self.inputs.pop_front().unwrap_or_default()
+    }
+
+    fn set_title(&mut self, title: &str) {
+        if self.titles.last().is_none_or(|last| last != title) {
+            self.titles.push(title.to_owned());
+        }
     }
 
     fn present(&mut self, frame: &Frame) -> io::Result<()> {
@@ -113,6 +133,32 @@ impl Terminal for FakeTerminal {
 
     fn request_visibility(&mut self) {
         self.visibility_asks += 1;
+    }
+
+    fn reaches_screens(&self) -> bool {
+        self.screens
+    }
+
+    fn request_screen(&mut self, pid: u32) {
+        self.screen_asks.push(pid);
+    }
+
+    fn send_typed(&mut self, pid: u32, window: u64, what: Typed) {
+        self.typed.push((pid, window, what));
+    }
+
+    /// The ticket given is the number of steps so far.
+    fn scroll_screen(&mut self, pid: u32, window: u64, step: Scroll) -> u64 {
+        self.scrolls.push((pid, window, step));
+        self.scrolls.len() as u64
+    }
+
+    fn set_typing(&mut self, typing: bool) {
+        self.typing = typing;
+    }
+
+    fn close_screen(&mut self) {
+        self.screen_closes += 1;
     }
 
     fn remote_status(&self) -> Option<String> {

@@ -1,3 +1,5 @@
+mod spotlight;
+
 use std::collections::BTreeSet;
 
 use ccworld_term::Rgb;
@@ -329,55 +331,6 @@ fn a_ship_at_a_dock_the_anchorage_or_the_fishing_grounds_has_a_label_pitch_and_a
     assert_eq!(at(Activity::Working), Some(FISHING_PITCH));
 }
 
-fn spot(ships: Vec<Session>, selected: Option<&str>) -> Option<usize> {
-    spotlight_target(&view(ships), selected, |_| true)
-}
-
-#[test]
-fn the_spotlight_passes_over_a_blocked_ship_not_seen() {
-    let v = view(vec![
-        session("a", blocked(9)),
-        session("w", Activity::Working),
-        session("b", blocked(5)),
-    ]);
-    assert_eq!(spotlight_target(&v, Some("b"), |_| true), Some(2));
-    assert_eq!(spotlight_target(&v, Some("b"), |i| i != 2), Some(0));
-    assert_eq!(spotlight_target(&v, None, |i| i != 2), Some(0));
-    assert_eq!(spotlight_target(&v, Some("a"), |i| i != 0), Some(2));
-    assert_eq!(spotlight_target(&v, None, |i| i == 1), None);
-}
-
-#[test]
-fn the_spotlight_prefers_the_selected_blocked_ship() {
-    let ships = vec![session("a", blocked(5)), session("b", blocked(9))];
-    assert_eq!(spot(ships, Some("b")), Some(1));
-}
-
-#[test]
-fn the_spotlight_falls_to_the_longest_waiting() {
-    let ships = vec![
-        session("a", blocked(9)),
-        session("w", Activity::Working),
-        session("b", blocked(5)),
-    ];
-    assert_eq!(spot(ships.clone(), Some("w")), Some(2));
-    assert_eq!(spot(ships.clone(), Some("zzz")), Some(2));
-    assert_eq!(spot(ships, None), Some(2));
-}
-
-#[test]
-fn the_spotlight_is_dark_without_a_blocked_ship() {
-    let limited = Activity::Limited {
-        resets_at_s: 1,
-        since_ms: 0,
-    };
-    let ships = vec![
-        session("a", limited),
-        session("b", Activity::Done { since_ms: 1 }),
-    ];
-    assert_eq!(spot(ships, Some("a")), None);
-}
-
 #[test]
 fn every_placed_ship_carries_its_key_and_its_effects() {
     let mut harbour = Harbour::default();
@@ -455,4 +408,49 @@ fn a_resize_puts_working_ships_in_their_spread_slots_at_once_without_sailing() {
     let back = ship_draws(&v, &mut harbour, SETTLED + 600).placed;
     assert_eq!(harbour.motion.underway(), 0);
     assert_eq!(back, small);
+}
+
+#[test]
+fn an_ended_turn_lies_at_sea_with_furled_sails_and_a_lantern_only_if_it_asks() {
+    let ended = |agents, seen| Activity::Background {
+        since_ms: 1,
+        agents,
+        tasks: 1,
+        seen,
+    };
+    let lantern = Some(LANTERN_DONE);
+    for (agents, seen, masthead) in [(1, false, None), (0, false, lantern), (0, true, None)] {
+        let p = one(ended(agents, seen));
+        assert_eq!(summary(&p), (Sails::Furled, None, masthead, false, false));
+        let working = one(Activity::Working);
+        assert_eq!((p.draw.x, p.draw.y), (working.draw.x, working.draw.y));
+    }
+}
+
+#[test]
+fn a_selected_hidden_ship_is_placed_at_once_for_the_one_that_stands_down_and_back() {
+    let ships: Vec<Session> = (0..3)
+        .map(|i| session(&format!("w{i}"), Activity::Working))
+        .collect();
+    let mut shown = view(ships);
+    shown.hidden.insert("w1".to_owned());
+    let mut harbour = Harbour::default();
+    ship_draws(&shown, &mut harbour, 0);
+    ship_draws(&shown, &mut harbour, SETTLED);
+    let seated = |harbour: &mut Harbour, t_ms| {
+        let found = ship_draws(&shown, harbour, t_ms);
+        assert_eq!(found.ghosts.len(), 0, "nobody sails off");
+        assert_eq!(harbour.motion.underway(), 0, "nobody sails in");
+        assert!(found.placed.iter().all(|p| (p.draw.x, p.draw.y) == p.berth));
+        found.placed.iter().map(|p| p.ship_idx).collect::<Vec<_>>()
+    };
+    assert_eq!(seated(&mut harbour, SETTLED + 200), [0, 2]);
+    harbour.select(Some("w1"));
+    // Both others work and neither has a turn's start, so the first of the zone stands down.
+    assert_eq!(seated(&mut harbour, SETTLED + 400), [1, 2]);
+    assert_eq!(seated(&mut harbour, SETTLED + 600), [1, 2]);
+    harbour.select(Some("w2"));
+    assert_eq!(seated(&mut harbour, SETTLED + 800), [0, 2]);
+    harbour.select(None);
+    assert_eq!(seated(&mut harbour, SETTLED + 1_000), [0, 2]);
 }

@@ -102,7 +102,7 @@ fn a_stray_ship_is_not_firm_until_the_app_has_found_it_and_leaves_when_its_file_
     assert!(o.known().unwrap()[0].maybe);
     play(&mut o, &[Step::Wait(60_000), stray(0, Stray::Dir)]);
     let known = o.known().unwrap();
-    assert!(known[0].maybe && known[0].also.len() == 5);
+    assert!(known[0].maybe && known[0].also.len() == 6);
     play(&mut o, &[Step::Wait(60_000)]);
     assert!(o.known().is_none());
 }

@@ -1,21 +1,25 @@
 //! Everything terminal-specific: escape sequences, kitty protocols, raw mode, the
 //! remote-control socket, a process's `KITTY_*` environment and the words of terminal notices.
 //! The app sees only `Terminal`, `Frame`, `Cell`, `Rgb`, `Input`, `Key`, `Caps`,
-//! `Notification`, `OpenArgs`, `open()`, `find_program()`, `hide_from_children()` with
+//! `Notification`, `OpenArgs`, `ScreenText` with `Typed` for another session's window, `open()`, `find_program()`, `hide_from_children()` with
 //! `without_hidden()` for the processes it starts, `Sprite` and `Picture` for images over the cells,
 //! and for a tab of its own
 //! `open_or_focus()` and `focus_marked()` with `TabRequest`, `TabProgram`, `Outcome` and `Reason`.
 //!
 //! Must not know: the app's types.
 
+pub mod cells;
 pub mod diff;
 pub mod frame;
 pub mod graphics;
+pub mod host;
 pub mod input;
 pub mod kitty;
 pub mod locate;
 pub mod ls;
 pub mod notify;
+pub mod pane;
+pub mod porthole;
 pub mod rc;
 mod switching;
 pub mod tab;
@@ -28,6 +32,8 @@ pub mod worker;
 pub use frame::{Cell, Frame, GlyphCode, MAX_SCALE, Rgb, Style, glyph_code};
 pub use graphics::{Picture, Sprite};
 pub use kitty::end_by_signal;
+pub use pane::{PaneCell, PaneColor, PaneStyle, ScreenText};
+pub use porthole::{Scroll, Typed};
 pub use switching::switching_step;
 pub use tab::{Outcome, Reason, TabProgram, TabRequest, focus_marked, open_or_focus};
 pub use tty::{find_program, hide_from_children, without_hidden};
@@ -67,8 +73,17 @@ pub enum Key {
     Left,
     /// Arrow right.
     Right,
+    /// Page Up.
+    PageUp,
+    /// Page Down.
+    PageDown,
+    /// End.
+    End,
     /// Control and C.
     CtrlC,
+    /// Control and a letter, in lower case, or `]`. Given only while the terminal is typing
+    /// into another window ([`Terminal::set_typing`]).
+    Ctrl(char),
 }
 
 /// Something that happened at the terminal, or the answer to a queued remote call.
@@ -81,6 +96,23 @@ pub enum Input {
     /// read and thrown away. Never empty, and never given for a paste whose end did not
     /// arrive.
     Paste(String),
+    /// A paste that began while typing into another window: `Typed::Paste` of the whole of
+    /// it, or `None` when it was too long or its end never came, and then none of it is given.
+    WholePaste(Option<Typed>),
+    /// The answer to `Terminal::request_screen`, also given after keys were sent.
+    Screen {
+        /// The session's pid.
+        pid: u32,
+        /// What its window shows, or plain words saying why that cannot be shown.
+        result: Result<ScreenText, &'static str>,
+    },
+    /// Something given to `Terminal::send_typed` was not sent.
+    SendFailed {
+        /// The session's pid.
+        pid: u32,
+        /// Plain words saying why.
+        why: &'static str,
+    },
     /// The window now has this many cells.
     Resize {
         /// Width in cells.
@@ -198,6 +230,13 @@ pub trait Terminal {
     /// writes nothing of its own to time.
     fn time_writes(&mut self, _timer: WriteTimer) {}
 
+    /// Has the window's title, which the terminal shows on its tab, read `title`: written
+    /// only when it differs from the last one written, and not while the terminal is not
+    /// reading, when a later call tries again. The title from before the first is put back
+    /// when the terminal is. Control characters are never written raw. The default has no
+    /// title to set.
+    fn set_title(&mut self, _title: &str) {}
+
     /// Sends a desktop notification. An id that is empty or holds a character outside
     /// `[A-Za-z0-9_-]` is rejected with `io::ErrorKind::InvalidInput` and nothing is sent; the
     /// adapter's `notify` module checks it. Control characters in `title` and `body` are
@@ -239,9 +278,50 @@ pub trait Terminal {
     /// cannot tell may never answer, which is what the default does.
     fn request_visibility(&mut self) {}
 
+    /// Whether another session's window can be read and typed into at all. The default says
+    /// it cannot, and then the next five calls do nothing.
+    fn reaches_screens(&self) -> bool {
+        false
+    }
+
+    /// Asks what the window of `pid` shows. Returns at once; one `Input::Screen` for `pid`
+    /// answers from a later `poll_input`. The text is never kept by the terminal.
+    fn request_screen(&mut self, _pid: u32) {}
+
+    /// Sends `what` to the window of `pid` that gave the screen numbered `window`
+    /// ([`ScreenText::window`]), and to no other, after making sure `pid` is still in its
+    /// foreground. Returns at once. What is sent keeps the order of the calls and is sent at
+    /// most once; an `Input::SendFailed` follows for what was not sent, and then nothing more
+    /// goes to that window number.
+    fn send_typed(&mut self, _pid: u32, _window: u64, _what: Typed) {}
+
+    /// Asks the program in the window of `pid` to scroll its own view by `step`, under the
+    /// rules of [`Terminal::send_typed`]; steps still waiting may go as one. Nothing is asked
+    /// of a window that is not on the alternate screen. A window scrolled this way is put back
+    /// to its live end before it is forgotten.
+    ///
+    /// Gives the step's ticket, above every one given before: a screen whose
+    /// [`ScreenText::after`] has reached it was read after the step.
+    fn scroll_screen(&mut self, _pid: u32, _window: u64, _step: Scroll) -> u64 {
+        0
+    }
+
+    /// Whether the keys that follow are for another window: every control key is then told
+    /// apart and a paste comes whole. Must be false again as soon as they are the app's.
+    fn set_typing(&mut self, _typing: bool) {}
+
+    /// The screen is no longer shown: the window is forgotten.
+    fn close_screen(&mut self) {}
+
     /// `None` while switching windows works; otherwise plain words, fit to show as a notice,
     /// saying why it does not.
     fn remote_status(&self) -> Option<String>;
+
+    /// Whether this is a terminal in which switching windows can work at all. Fixed for the
+    /// life of the value; the default says it is.
+    fn switches_windows(&self) -> bool {
+        true
+    }
 
     /// The number of the first SIGTERM, SIGHUP or SIGQUIT seen, or `None` while none has
     /// arrived. Once a number has been answered it stays the answer, whatever arrives next;
@@ -283,11 +363,15 @@ pub fn open(args: &OpenArgs) -> io::Result<Box<dyn Terminal>> {
             .send(kitty::Incoming::Bytes(b, std::time::Instant::now()))
             .is_ok()
     })?;
-    let worker = worker::Worker::spawn(worker::system_parts(args.env, args.own_uid, tx));
+    let remote = worker::system_parts(args.env, args.own_uid, tx);
+    let procs = Box::new(worker::system_processes(args.env));
+    let porthole = porthole::system_parts(args.env, &remote, procs);
+    let porthole = porthole::Porthole::new(porthole);
+    let worker = worker::Worker::spawn(remote);
     let parts = kitty::Parts::stdout(incoming, Box::new(stty()?))?;
-    let term = kitty::Kitty::start(parts)?;
+    let term = kitty::Kitty::start(parts)?.with_host(host::Host::of(args.env))?;
     term.install_panic_hook(stty()?);
-    Ok(Box::new(term.with_worker(worker)))
+    Ok(Box::new(term.with_worker(worker).with_porthole(porthole)))
 }
 
 #[cfg(test)]

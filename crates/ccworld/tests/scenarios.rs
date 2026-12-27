@@ -289,6 +289,43 @@ fn a_stop_is_done_only_once_the_file_stops_saying_busy() {
     w.sees(0, "usage unknown · 1 session · 0/min · 1 need you");
 }
 
+/// Decision 0198: a turn that ends with agents out neither asks for the person nor reads as
+/// working, and one that leaves only a shell behind has finished.
+#[test]
+fn a_turn_ending_with_work_running_says_what_still_runs() {
+    let mut w = World::new("busy", start() - 5_000, true);
+    w.tick_at(start());
+    let prompt = format!(
+        r#"{{{},"prompt":"coil the ropes"}}"#,
+        w.common("UserPromptSubmit")
+    );
+    w.hook(&prompt);
+    w.advance(2_000);
+    let stop = |w: &World, kind: &str| {
+        format!(
+            r#"{{{},"background_tasks":[{{"id":"b1","type":"{kind}"}}]}}"#,
+            w.common("Stop")
+        )
+    };
+    w.is_unknown();
+    w.hook(&stop(&w, "subagent"));
+    w.advance(30_000);
+    w.is(State::Ended);
+    w.sees(
+        PANEL_ROW,
+        "harbour ── turn ended 30s ago · 1 agent still working",
+    );
+    w.sees(0, "0 need you");
+    w.is_unknown();
+    w.hook(&stop(&w, "shell"));
+    w.advance(2_000);
+    w.sees(
+        PANEL_ROW,
+        "harbour ── turn ended 2s ago · 1 task still running",
+    );
+    w.sees(0, "1 need you");
+}
+
 /// A transcript `assistant` error line in Claude Code's key order, decoys first.
 fn rate_limit_line(sec: u64, resets_at_s: u64) -> String {
     let decoy = r#""parentUuid":"p \"type\":\"user\",\"timestamp\":\"2001-01-01T00:00:00Z\",\"error\":\"server_error\"""#;
