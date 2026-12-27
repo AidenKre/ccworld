@@ -14,6 +14,11 @@ fn urgent(label: &[Seg]) -> bool {
         .any(|(_, tone)| matches!(tone, Tone::Alert | Tone::Danger | Tone::Good))
 }
 
+/// Whether a label says its ship waits for the person's answer.
+pub(super) fn blocked(label: &[Seg]) -> bool {
+    label.iter().skip(1).any(|(_, tone)| *tone == Tone::Alert)
+}
+
 /// Whether a label gives its ship's state in words, whichever tone: the [`urgent`] ones and the
 /// quiet `limit`. Its name is not covered by a figure.
 pub(super) fn stated(label: &[Seg]) -> bool {

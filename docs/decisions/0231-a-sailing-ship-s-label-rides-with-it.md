@@ -14,8 +14,11 @@ the ship was still on its way, and the owner withdrew the rule.
 - The label hangs under the ship and moves with it every tick. The two rules for its left edge
   (the slot's, or the sprite's edge) are mixed by the share of the voyage done, from the rule
   left to the rule of the berth (`ui::ships::Hang`), so neither end jumps.
-- Labels of sailing ships are drawn beneath those of moored ships, and among themselves those
-  that give a state are drawn over those that do not. The selected ship's label is on top.
+- Labels are drawn in this order, the last on top: sailing ships that give no state (the
+  selected one last of them), sailing ships that give one, sailing ships that wait for the
+  person, moored ships (the selected one last of them), and the selected label of a sailing
+  ship if it gives a state. A selected sailing ship with no state passes beneath others: the
+  panel names it and the brackets show it.
 - A sailing label limits no other name's run into free cells, and its own name is not cut.
 - The slot's width, and so the wrap onto one line or two, is that of the berth bound for from
   the moment the ship is given it.

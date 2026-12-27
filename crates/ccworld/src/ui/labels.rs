@@ -10,7 +10,7 @@ mod wrap;
 
 use super::text::{Seg, Tone, fit};
 use crate::text::width;
-use line::{draw_line, stated};
+use line::{blocked, draw_line, stated};
 pub use widen::widen;
 use wrap::wrap;
 
@@ -361,10 +361,12 @@ fn hang(spot: &LabelSpot, segs: &[Seg]) -> Hung {
 /// width of its slot goes on a second line below the first, and a line that still does not fit
 /// is cut with `…`; see [`FREE_CELLS`] and [`LabelAnchor::room`]. A name also runs past its slot
 /// into free cells, as [`widen()`] says. Labels may lie over each other:
-/// they are drawn from left to right, each over the one before, those of sailing ships
-/// ([`LabelSpot::sailing`]) beneath those of moored ones, and the `top` label over the rest of
-/// its kind, or over all if it sails. Every first line of a kind is drawn before its second
-/// lines, so a state is never covered by another ship's name, and the second line of a label that gives only a figure stops short of
+/// they are drawn from left to right, each over the one before, and the `top` label after the
+/// rest of its kind. The kinds, from the bottom up, are: labels of sailing ships
+/// ([`LabelSpot::sailing`]) that give no state; sailing ones that give one; sailing ones that
+/// wait for the person; labels of moored ships; and the `top` label if it sails and gives a
+/// state. Every first line of a kind is drawn before its second lines, so a state is never
+/// covered by the name of another ship of its kind, and the second line of a label that gives only a figure stops short of
 /// the name of a ship that states something, so a figure never cuts a name. A label that tells
 /// of a ship needing a person blanks the cell before its first one when another label's text is
 /// there, so its name never runs on from it. A state that starts one cell after another label's
@@ -403,22 +405,23 @@ pub fn place_spots(
     // Left to right, so a label's right neighbour covers its far end and never its start.
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by_key(|&i| (Some(i) == top, hung[i].col));
-    // Sailing labels first, so a moored ship's label stays whole over them, and among those
-    // the ones that give a state over the rest: two ships that cross hang their labels on the
-    // same cells, where a name over the start of another would take over its state. A
-    // selected one that sails goes last of all.
-    let layer = |i: usize| match (spots[i].moving, Some(i) == top) {
-        (true, false) => usize::from(stated(&labels[i])),
-        (false, _) => 2,
-        (true, true) => 3,
+    // From the bottom up: sailing labels with no state, those with one, those of ships that
+    // wait for the person, the moored ships' own, and the selected one if it sails and has
+    // something to say. So a sailing label with no state hides no words, and two ships that
+    // cross, whose labels hang on the same cells, leave the waiting one's whole. A moored
+    // selected label is the last of the moored ones.
+    let layer = |i: usize| match (spots[i].moving, stated(&labels[i])) {
+        (false, _) => 3,
+        (true, true) if Some(i) == top => 4,
+        (true, state) => usize::from(state) + usize::from(blocked(&labels[i])),
     };
     let mut written: Vec<(u16, u16, u16)> = Vec::new();
     // The first lines of the labels that state something, where a figure's second line stops
     // short instead of covering a name that tells of a ship needing a person.
     let mut names: Vec<(u16, u16, u16)> = Vec::new();
-    for pass in 0..4 {
+    for pass in 0..5 {
         // A sailing name, which a moored label covers, cuts no moored figure short.
-        if pass == 2 {
+        if pass == 3 {
             names.clear();
         }
         // All the first lines of a layer go down before any of its second lines, so a state,

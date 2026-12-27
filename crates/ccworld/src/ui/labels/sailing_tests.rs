@@ -70,16 +70,85 @@ fn a_figure_is_not_cut_short_for_a_sailing_name() {
 }
 
 #[test]
-fn a_sailing_label_that_is_selected_is_on_top() {
+fn a_selected_sailing_label_with_a_state_is_on_top() {
+    let labels = [
+        words(&[("moored-ship", Tone::Text)]),
+        words(&[("chosen", Tone::Text), (" done", Tone::Good)]),
+    ];
+    let mut spots = [at(10, 10, None), at(12, 10, None).sailing(true)];
+    let under = drawn(&mut spots, &labels, None);
+    assert_eq!(row(&under, 10).trim_start(), "moored-shipne");
+    let over = drawn(&mut spots, &labels, Some(1));
+    assert_eq!(row(&over, 10).trim_start(), "m chosen done");
+}
+
+#[test]
+fn a_selected_sailing_label_with_no_state_passes_beneath_a_moored_one() {
     let labels = [
         words(&[("moored-ship", Tone::Text)]),
         words(&[("chosen", Tone::Text)]),
     ];
     let mut spots = [at(10, 10, None), at(12, 10, None).sailing(true)];
-    let under = drawn(&mut spots, &labels, None);
-    assert_eq!(row(&under, 10).trim_start(), "moored-ship");
-    let over = drawn(&mut spots, &labels, Some(1));
-    assert_eq!(row(&over, 10).trim_start(), "mochosenhip");
+    let g = drawn(&mut spots, &labels, Some(1));
+    assert_eq!(row(&g, 10).trim_start(), "moored-ship");
+}
+
+#[test]
+fn a_selected_sailing_label_with_no_state_hides_no_word_of_a_sailing_one_with_a_state() {
+    let labels = [
+        words(&[("chosen", Tone::Text)]),
+        words(&[("anchorage", Tone::Text), (" permission 1s", Tone::Alert)]),
+    ];
+    // On the line of its state, and on the line of its name.
+    for line in [11, 10] {
+        let mut spots = [
+            at(15, line, None).sailing(true),
+            at(10, 10, Some(10)).sailing(true),
+        ];
+        let g = drawn(&mut spots, &labels, Some(0));
+        assert_eq!(row(&g, 10).get(10..19), Some("anchorage"), "from {line}");
+        assert_eq!(
+            row(&g, 11).get(10..23),
+            Some("permission 1s"),
+            "from {line}"
+        );
+    }
+}
+
+#[test]
+fn a_selected_sailing_label_with_no_state_is_over_the_other_sailing_ones_with_none() {
+    let labels = [
+        words(&[("chosen", Tone::Text)]),
+        words(&[("other-ship", Tone::Text)]),
+    ];
+    let mut spots = [
+        at(10, 10, None).sailing(true),
+        at(12, 10, None).sailing(true),
+    ];
+    let g = drawn(&mut spots, &labels, Some(0));
+    assert_eq!(row(&g, 10).trim_start(), "chosenr-ship");
+}
+
+#[test]
+fn of_two_sailing_labels_with_a_state_the_blocked_one_is_on_top() {
+    let labels = [
+        words(&[("blocked", Tone::Text), (" permission 1s", Tone::Alert)]),
+        words(&[("finished", Tone::Text), (" done 1s", Tone::Good)]),
+    ];
+    // The finished one to the right, which would else be drawn over the blocked one.
+    for line in [10, 11, 9] {
+        let mut spots = [
+            at(10, 10, Some(9)).sailing(true),
+            at(14, line, Some(9)).sailing(true),
+        ];
+        let g = drawn(&mut spots, &labels, None);
+        assert_eq!(row(&g, 10).get(10..17), Some("blocked"), "from {line}");
+        assert_eq!(
+            row(&g, 11).get(10..23),
+            Some("permission 1s"),
+            "from {line}"
+        );
+    }
 }
 
 #[test]
