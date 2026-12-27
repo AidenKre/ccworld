@@ -72,6 +72,7 @@ fn a_voyage_is_told_in_thousandths_from_the_wait_for_a_route_to_the_mooring() {
     let route = SeaGrid::new().route((FISHING[0].x, FISHING[0].y), (PIER[1].x, PIER[1].y));
     let ms = duration_ms(route.len_units());
     assert_eq!(m.voyage(7, 1_000), Some(0));
+    assert!(m.is_sailing(7) && !m.is_sailing(8));
     let quarter = i32::try_from(ms / 4 * 1000 / ms).unwrap();
     assert_eq!(m.voyage(7, 1_000 + ms / 4), Some(quarter));
     assert!((249..=250).contains(&quarter));
@@ -85,4 +86,5 @@ fn a_voyage_is_told_in_thousandths_from_the_wait_for_a_route_to_the_mooring() {
         .collect();
     m.advance(&mut all, 2_000);
     assert_eq!(m.voyage(20 + ROUTES_PER_TICK as u64, 2_400), Some(0));
+    assert!(!m.is_sailing(20 + ROUTES_PER_TICK as u64), "it waits");
 }

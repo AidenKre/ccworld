@@ -30,7 +30,7 @@ use super::oracle::Oracle;
 use super::payload;
 use super::steps::{DirMode, Ev, FileKind, FocusMode, NAMES, SIZE, Step};
 use super::term::HuntTerm;
-use crate::rules::{Tick, Watch, is_leap};
+use crate::rules::{Tick, Watch, Way, is_leap};
 
 /// When ccworld starts in every run: 2026-01-02 03:00:00 UTC.
 fn start() -> u64 {
@@ -111,6 +111,8 @@ struct Case {
     /// The number of the question each session last asked; its answer carries the same id.
     asking: Vec<u32>,
     ticks: u64,
+    /// Ticks rules 2 and 3 judged with no ship under way, so that nothing was let off.
+    at_rest: u64,
     /// What the run reached, for the hunt's coverage report.
     cover: Cover,
     /// What the last tick showed, so that a row is counted when it is entered.
@@ -175,6 +177,7 @@ impl Case {
             asked: 0,
             asking: vec![0; 64],
             ticks: 0,
+            at_rest: 0,
             cover: Cover::default(),
             seen: Seen::default(),
             over: false,
@@ -286,7 +289,14 @@ impl Case {
         self.ticks += 1;
         self.observe(at);
         let ice_moved = self.oracle.ice_moved();
-        let known = self.oracle.known();
+        let mut known = self.oracle.known();
+        let sailing = self.app.sailing(at);
+        for k in known.iter_mut().flatten() {
+            if sailing.contains(&k.name) {
+                k.way = Way::Sailing;
+            }
+        }
+        let judged = self.watch.tally().judged;
         self.watch.all_focused(self.term.focus == FocusMode::Own);
         let verdict = self.watch.check(&Tick {
             writes: &self.term.writes[self.fed..],
@@ -295,6 +305,7 @@ impl Case {
             sizes: self.app.sizes(),
         });
         self.fed = self.term.writes.len();
+        self.at_rest += u64::from(sailing.is_empty() && self.watch.tally().judged > judged);
         verdict
             .and_then(|()| self.kept())
             .and_then(|()| self.bounded())

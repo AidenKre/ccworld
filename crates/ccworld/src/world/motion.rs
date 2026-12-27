@@ -363,6 +363,14 @@ impl Motion {
         }
     }
 
+    /// Whether the ship `key` was sailing its route at the last `advance`; one that waits for
+    /// a route lies still.
+    pub fn is_sailing(&self, key: u64) -> bool {
+        self.poses
+            .get(&key)
+            .is_some_and(|p| matches!(p.leg, Leg::Sailing { .. }))
+    }
+
     /// Ships of the last `advance` that are sailing.
     pub fn underway(&self) -> usize {
         self.live()

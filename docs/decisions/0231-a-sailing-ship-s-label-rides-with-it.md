@@ -20,6 +20,13 @@ the ship was still on its way, and the owner withdrew the rule.
 - The slot's width, and so the wrap onto one line or two, is that of the berth bound for from
   the moment the ship is given it.
 
+The owner chose on 2026-12-26 that moored labels stay on top and that the hunt's rule 3 may
+be relaxed only while a ship is sailing: "you can relax that test only when a ship is
+sailing. But when you run the test for the clutterness, no ship should be sailing". So the
+state word is not required of a session while its own ship is under way, as the app reports it
+(`App::sailing`); a wrong word is still refused, a moored ship's word is still required while
+others sail past, and the crowd test must judge more than 90 ticks with no ship under way.
+
 ## Alternatives
 
 - **Keep the label at the berth.** Withdrawn by the owner.

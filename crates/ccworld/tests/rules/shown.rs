@@ -65,6 +65,15 @@ impl State {
     }
 }
 
+/// Whether a session's ship lies still or is on its way, as the app says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Way {
+    /// At its place, or waiting for a route to the next.
+    Moored,
+    /// Sailing: its label lies under those of moored ships.
+    Sailing,
+}
+
 /// One session as the model has it.
 #[derive(Clone, Debug)]
 pub(crate) struct Known {
@@ -81,6 +90,9 @@ pub(crate) struct Known {
     pub(crate) settled: bool,
     /// Whether the session may not be in the app yet, or no longer.
     pub(crate) maybe: bool,
+    /// Whether the app says its ship is sailing, when rule 3 does not require its state word
+    /// (docs/decisions/0231).
+    pub(crate) way: Way,
 }
 
 impl Known {
@@ -93,6 +105,7 @@ impl Known {
             also: Vec::new(),
             settled: true,
             maybe: false,
+            way: Way::Moored,
         }
     }
 
@@ -319,14 +332,23 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
                     k.name
                 ));
             }
-        } else if k.state != State::Blocked
-            && drawn == Some(true)
-            && !has_word(&rows, &k.name, k.state, known)
-        {
-            return Err(format!(
-                "rule 3: {:?} is {:?} but no label says so",
-                k.name, k.state
-            ));
+        } else if k.state != State::Blocked && drawn == Some(true) {
+            if k.way == Way::Sailing {
+                let wrong = ALL_WORDS
+                    .iter()
+                    .find(|w| !k.state.label_words().contains(w) && says(&rows, &k.name, w, known));
+                if let Some(w) = wrong {
+                    return Err(format!(
+                        "rule 3: {:?} is {:?} but its label says {w}",
+                        k.name, k.state
+                    ));
+                }
+            } else if !has_word(&rows, &k.name, k.state, known) {
+                return Err(format!(
+                    "rule 3: {:?} is {:?} but no label says so",
+                    k.name, k.state
+                ));
+            }
         }
         if k.selected && !panel_says(&panel_row(screen, at), &k.name, k.state) {
             return Err(format!(

@@ -9,7 +9,7 @@ use ccworld::ui::compose::{Fit, fit};
 use super::slot::{Cap, Slot};
 use super::{ANY, BERTHS, Oracle, SAIL_TICKS, names};
 use crate::rules::shown::cap_draws;
-use crate::rules::{Known, State};
+use crate::rules::{Known, State, Way};
 use crate::steps::{FileKind, Step, Stray};
 
 impl Oracle {
@@ -117,6 +117,7 @@ impl Oracle {
                     && !crowd.may_drop(m.state)
                     && inside.is_empty(),
                 maybe: moving && s.came,
+                way: Way::Moored,
             });
         }
         for (n, st) in self.strays.iter().enumerate().filter(|(_, s)| s.there) {
@@ -128,6 +129,7 @@ impl Oracle {
                 also: Vec::new(),
                 settled: st.wait == 0 && self.wait == 0 && crowd.anchorage <= MAX_SHIPS,
                 maybe: st.wait > 0,
+                way: Way::Moored,
             });
         }
         for g in &self.ghosts {
@@ -138,6 +140,7 @@ impl Oracle {
                 also: ANY.iter().copied().filter(|x| *x != State::Idle).collect(),
                 settled: false,
                 maybe: true,
+                way: Way::Moored,
             });
         }
         out

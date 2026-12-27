@@ -348,6 +348,17 @@ impl App {
         )
     }
 
+    /// The names of the sessions whose ships the last picture drawn showed under way, for the
+    /// hunt, which holds a moored ship's label to more than a sailing one's.
+    pub fn sailing(&self, now_ms: u64) -> Vec<String> {
+        let view = self.fleet.view(now_ms);
+        self.composer
+            .sailing()
+            .filter_map(|id| view.ships.iter().find(|s| s.id == id))
+            .map(|s| s.name.clone())
+            .collect()
+    }
+
     /// The settings in force.
     pub fn prefs(&self) -> Prefs {
         self.prefs.clone()
