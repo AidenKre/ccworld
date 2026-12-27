@@ -2,7 +2,7 @@
 //! the counts the app may hold while it is on the way in or out.
 
 use super::tests::{fails, known, paint, run};
-use super::{Known, State};
+use super::{Known, State, Way};
 
 /// A session in a window: `state` once settled, or one of `also` on the way.
 fn between(state: State, also: &[State], maybe: bool) -> Known {
@@ -10,6 +10,7 @@ fn between(state: State, also: &[State], maybe: bool) -> Known {
         also: also.to_vec(),
         settled: false,
         maybe,
+        way: Way::Moored,
         ..known(state)
     }
 }

@@ -30,6 +30,9 @@ pub(super) fn line_widths(spot: &LabelSpot, words: &[Seg]) -> (usize, Option<usi
 /// text that is none of the labels', as (column, row, cells). A name never runs on over the
 /// words of a line that starts left of it and passes its slot.
 ///
+/// A sailing ship's label is drawn beneath the others, so it limits no other name, and its own
+/// name may run to its full length.
+///
 /// The other labels count by the width their own slots give them, so no spot depends on how far
 /// another name runs, and a label's own words change nothing but whether its name needs the
 /// cells at all.
@@ -47,6 +50,10 @@ pub fn widen(
         if name <= spot.room {
             continue;
         }
+        if spot.moving {
+            spots[i].free = name;
+            continue;
+        }
         let col = usize::from(spot.col);
         let end = col + spot.room;
         let mut free = usize::from(cols).saturating_sub(col);
@@ -62,7 +69,7 @@ pub fn widen(
         for (s, words) in spots.iter().zip(labels) {
             // The second line is on the row under the first.
             let depth = spot.row.checked_sub(s.row);
-            if !matches!(depth, Some(0 | 1)) {
+            if s.moving || !matches!(depth, Some(0 | 1)) {
                 continue;
             }
             let (one, two) = line_widths(s, words);

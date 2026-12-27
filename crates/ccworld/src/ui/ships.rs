@@ -6,9 +6,12 @@
 //!
 //! Must not know: files, terminal bytes, pixels.
 
+mod hang;
 #[cfg(test)]
 mod tests;
 mod trace;
+
+pub use hang::{Hang, WHOLE};
 
 use crate::debug::{self, Level};
 use crate::model::cap;
@@ -36,6 +39,9 @@ pub struct Placed {
     pub pitch: Option<i32>,
     /// World x and y of the slot it holds, where it is or is sailing to.
     pub berth: (Fx, Fx),
+    /// The rule its label is hung by while a voyage is on; `None` for a moored ship, whose
+    /// label is hung as `pitch` says.
+    pub hang: Option<Hang>,
 }
 
 /// The vessel for a model name: opus and fable are ships, haiku a sloop, anything else a brig.
@@ -114,6 +120,8 @@ pub struct Harbour {
     pub motion: Motion,
     /// The dories each ship has out.
     pub crews: Crews,
+    /// The rule each sailing ship's label goes from and to.
+    hangs: hang::Hangs,
     /// The cold band each ship was in, for the debug log.
     pub bands: Bands,
     /// The selected session, which is drawn even when the cap hides it.
@@ -169,6 +177,7 @@ impl Harbour {
             fx: _,
             motion,
             crews: _,
+            hangs: _,
             bands: _,
             selected: _,
             guest: _,
@@ -249,6 +258,7 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
                     _ => None,
                 },
                 berth: (slot.x, slot.y),
+                hang: None,
             })
         })
         .collect();
@@ -256,7 +266,13 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
     let ghosts = harbour.motion.advance(&mut draws, t_ms);
     for (p, d) in placed.iter_mut().zip(draws) {
         p.draw = d;
+        let done = harbour.motion.voyage(p.draw.key, t_ms);
+        let to = Hang::of(p.pitch);
+        p.hang = harbour.hangs.sail(p.draw.key, p.berth, to, done);
     }
+    harbour
+        .hangs
+        .retain(|key| placed.iter().any(|p| p.draw.key == key));
     Drawn { placed, ghosts }
 }
 

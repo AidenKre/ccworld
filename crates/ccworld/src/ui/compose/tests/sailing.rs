@@ -2,6 +2,7 @@
 //! position along, a ghost is drawn with no label, marker or position, and a ship less than
 //! half in the picture gets no label, marker, position or spotlight.
 
+use super::label_follows::{done, sails};
 use super::*;
 use crate::ui::select::{Dir, Selection};
 use crate::world::dory::DoryPhase;
@@ -110,7 +111,7 @@ fn a_sailing_ship_carries_its_label_position_and_spotlight_along() {
 }
 
 /// Row and column of the first cell where `needle` is drawn as glyph cells, rows top down.
-fn find_text(f: &Frame, needle: &str) -> Option<(u16, u16)> {
+pub(super) fn find_text(f: &Frame, needle: &str) -> Option<(u16, u16)> {
     let want: Vec<char> = needle.chars().collect();
     let glyph = |c: u16, r: u16| match f.get(c, r) {
         Some(Cell::Glyph { ch, .. }) => Some(ch),
@@ -127,9 +128,9 @@ fn find_text(f: &Frame, needle: &str) -> Option<(u16, u16)> {
     })
 }
 
-/// A ship `api` that sails from a working berth to the one `then` gives it keeps its label
-/// where it will hang once moored for the whole voyage.
-fn label_waits_for_the_ship(then: Activity) {
+/// A ship `api` that sails from a working berth to the one `then` gives it takes its label
+/// along: part way the label has left where it was and is not yet where it will be.
+fn label_rides_to_the_berth(then: Activity) {
     let fleet = |first| {
         view(vec![
             session("s1", "api", first),
@@ -143,25 +144,30 @@ fn label_waits_for_the_ship(then: Activity) {
         t_ms,
         ..input(&v, None)
     };
-    c.compose(&at(T0 + 200), 136, 40);
+    let before = find_text(&c.compose(&at(T0), 136, 40), "api").expect("the label at sea");
     let under = c.compose(&at(T0 + 1_400), 136, 40);
     assert!(c.harbour.motion.underway() > 0, "the ship is still sailing");
     let berthed = c.compose(&at(T0 + 8_000), 136, 40);
     assert_eq!(c.harbour.motion.underway(), 0);
     let moored = find_text(&berthed, "api").expect("the label of the ship in its berth");
-    assert_eq!(find_text(&under, "api"), Some(moored));
+    let part_way = find_text(&under, "api").expect("the label of the sailing ship");
+    assert!(
+        part_way != before && part_way != moored,
+        "{before:?} {part_way:?} {moored:?}"
+    );
 }
 
 #[test]
-fn a_label_stays_at_a_wooden_dock_berth_while_its_ship_sails_there() {
-    label_waits_for_the_ship(blocked(40));
+fn a_label_rides_with_its_ship_from_the_sea_to_a_wooden_dock_berth() {
+    label_rides_to_the_berth(blocked(40));
+    sails(Activity::Working, blocked(40));
 }
 
 #[test]
-fn a_label_stays_at_a_gray_dock_berth_while_its_ship_sails_there() {
-    label_waits_for_the_ship(Activity::Done {
-        since_ms: NOW_MS - 1_000,
-    });
+fn a_label_rides_with_its_ship_from_the_sea_to_a_gray_dock_berth() {
+    let done = done();
+    label_rides_to_the_berth(done.clone());
+    sails(Activity::Working, done);
 }
 
 #[test]

@@ -13,7 +13,7 @@ use crate::render::octant::TextCell;
 use crate::ui::hud::{Hud, HudWords, draw_answer, draw_lighthouse_panel, hud_words, put_hud};
 use crate::ui::labels::{LabelAnchor, LabelSpot, TextGrid, place_spots, spot_of, widen};
 use crate::ui::marker::Marker;
-use crate::ui::ships::Placed;
+use crate::ui::ships::{Hang, Placed, WHOLE};
 use crate::ui::text::{Seg, cells, detail_lines, keeper_label, keeper_room, ship_label};
 use crate::world::fixed::fx;
 use crate::world::fleet_draw::DrawnShip;
@@ -21,11 +21,12 @@ use crate::world::geo::View;
 
 /// Where the label of the ship `p`, drawn as `d` in picture `pic` with cells of `cell` pixels,
 /// hangs: from the cell row after the one the marker round its hull's foot could lie in, so the
-/// label stays put whether or not the ship is selected or has ice, and, while the ship sails,
-/// at the berth it sails to; from the left edge of its berth's slot for
-/// a ship at the gray dock (so the labels of a row of ships never cross), else from one cell
-/// in from the left edge its sprite has facing right, which a turn does not move. `rows` are
-/// the pixel rows the marker is kept between.
+/// label stays put whether or not the ship is selected or has ice. A moored ship of a row, at
+/// the gray dock, the anchorage or the fishing grounds, hangs it from the left edge of its slot
+/// (so the labels of a row of ships never cross), else from one cell in from the left edge its
+/// sprite has facing right, which a turn does not move. While a voyage is on the label rides
+/// with the ship and goes from the one rule to the other as `p.hang` says. `rows` are the pixel
+/// rows the marker is kept between.
 pub(super) fn anchor(
     p: &Placed,
     d: &DrawnShip,
@@ -33,35 +34,19 @@ pub(super) fn anchor(
     cell: (i32, i32),
     rows: (i32, i32),
 ) -> LabelAnchor {
-    // A sailing ship's label waits at the berth it sails to, so a label never rides over
-    // another ship's while the two cross.
-    let (dx, dy) = if p.draw.fx.underway {
-        let (bx, by) = pic.to_screen(p.berth.0, p.berth.1);
-        let (sx, sy) = pic.to_screen(p.draw.x, p.draw.y);
-        (bx - sx, by - sy)
-    } else {
-        (0, 0)
-    };
-    let below = Marker::round(d.bare, pic.k, rows).outer.y1 + dy;
-    // The slot's middle, which a ship at rest has its hull's middle at, and not the middle of
-    // a hull that turns on its way in: the label would otherwise jump on arrival.
+    let below = Marker::round(d.bare, pic.k, rows).outer.y1;
+    // A hull's middle is a pixel to one side or the other of the ship's own point by the way it
+    // faces, so an underway ship, which may turn, is measured from the point.
     let mid = if p.draw.fx.underway {
-        pic.to_screen(p.berth.0, p.berth.1).0
+        pic.to_screen(p.draw.x, p.draw.y).0
     } else {
         d.spot.0
     };
-    match p.pitch.map(|units| pic.len(fx(units), 1)) {
-        Some(room) => LabelAnchor {
-            left: mid - room / 2,
-            below,
-            room: Some(room),
-        },
-        None => LabelAnchor {
-            left: facing_right_edge(p, d, pic) + dx + cell.0,
-            below,
-            room: None,
-        },
-    }
+    let room = p.pitch.map(|units| pic.len(fx(units), 1));
+    let hang = p.hang.unwrap_or_else(|| Hang::of(p.pitch));
+    let edge = facing_right_edge(p, d, pic) + cell.0;
+    let left = mid + (edge - mid) * hang.edge / WHOLE - pic.len(hang.slot, 0) / 2;
+    LabelAnchor { left, below, room }
 }
 
 /// The left edge of the sprite `d` of the ship `p`, if it faced right. A ship facing left is
@@ -160,7 +145,11 @@ pub(super) fn plan_text(
     let chosen = placed
         .iter()
         .position(|p| Some(view.ships[p.ship_idx].id.as_str()) == selected);
-    let mut spots: Vec<LabelSpot> = anchors.iter().map(|a| spot_of(a, cell, size)).collect();
+    let mut spots: Vec<LabelSpot> = anchors
+        .iter()
+        .zip(placed)
+        .map(|(a, p)| spot_of(a, cell, size).sailing(p.draw.fx.underway))
+        .collect();
     let keeper = view.keeper.as_ref().map(|k| {
         let words = keeper_label(k, input.now_ms);
         let room = keeper_room(&words);

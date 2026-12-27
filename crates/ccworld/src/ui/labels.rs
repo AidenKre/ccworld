@@ -3,12 +3,14 @@
 //! Must not know: files, terminal bytes, the layout of the harbour, which ship is where but its
 //! own anchor.
 
+mod line;
 mod patch;
 mod widen;
 mod wrap;
 
 use super::text::{Seg, Tone, fit};
 use crate::text::width;
+use line::{blocked, draw_line, stated};
 pub use widen::widen;
 use wrap::wrap;
 
@@ -297,6 +299,16 @@ pub struct LabelSpot {
     col: u16,
     /// Row of the first line.
     row: u16,
+    /// Whether its ship is under way, so that it is drawn beneath the labels of moored ships.
+    moving: bool,
+}
+
+impl LabelSpot {
+    /// This spot for a ship that is under way if `moving`.
+    #[must_use]
+    pub fn sailing(self, moving: bool) -> LabelSpot {
+        LabelSpot { moving, ..self }
+    }
 }
 
 /// Where the label of `anchor` hangs in a grid of `cols` x `rows`, in cells. The grid's edges
@@ -320,6 +332,7 @@ pub fn spot_of(anchor: &LabelAnchor, cell: (i32, i32), (cols, rows): (u16, u16))
         free: room,
         col: to_u16(col),
         row: to_u16(row),
+        moving: false,
     }
 }
 
@@ -343,40 +356,17 @@ fn hang(spot: &LabelSpot, segs: &[Seg]) -> Hung {
     }
 }
 
-/// Whether a label says more than a name and a figure of how busy its ship is: its state, in a
-/// tone that asks for a person or reports an end.
-fn urgent(label: &[Seg]) -> bool {
-    label
-        .iter()
-        .skip(1)
-        .any(|(_, tone)| matches!(tone, Tone::Alert | Tone::Danger | Tone::Good))
-}
-
-/// Whether a label gives its ship's state in words, whichever tone: the [`urgent`] ones and the
-/// quiet `limit`. Its name is not covered by a figure.
-fn stated(label: &[Seg]) -> bool {
-    urgent(label) || label.iter().skip(1).any(|(_, tone)| *tone == Tone::Quiet)
-}
-
-/// `line`, which starts at (`col`, `row`), cut with `…` before the first of the `names` spans
-/// it would reach, and empty when it starts inside one.
-fn clip(line: &[Seg], col: u16, row: u16, names: &[(u16, u16, u16)]) -> Vec<Seg> {
-    let room = names
-        .iter()
-        .filter(|&&(r, _, to)| r == row && to > col)
-        .map(|&(_, from, _)| usize::from(from.saturating_sub(col)))
-        .min();
-    room.map_or_else(|| line.to_vec(), |cells| fit(line, cells))
-}
-
 /// Writes one label per anchor, each at the one spot its own anchor gives, and returns where
 /// each label's first line starts, in input order. A label that does not fit on a line in the
 /// width of its slot goes on a second line below the first, and a line that still does not fit
 /// is cut with `…`; see [`FREE_CELLS`] and [`LabelAnchor::room`]. A name also runs past its slot
 /// into free cells, as [`widen()`] says. Labels may lie over each other:
-/// they are drawn from left to right, each over the one before, and the `top` label is drawn
-/// last. Every first line is drawn before any second line, so a state is never covered by
-/// another ship's name, and the second line of a label that gives only a figure stops short of
+/// they are drawn from left to right, each over the one before, and the `top` label after the
+/// rest of its kind. The kinds, from the bottom up, are: labels of sailing ships
+/// ([`LabelSpot::sailing`]) that give no state; sailing ones that give one; sailing ones that
+/// wait for the person; labels of moored ships; and the `top` label if it sails and gives a
+/// state. Every first line of a kind is drawn before its second lines, so a state is never
+/// covered by the name of another ship of its kind, and the second line of a label that gives only a figure stops short of
 /// the name of a ship that states something, so a figure never cuts a name. A label that tells
 /// of a ship needing a person blanks the cell before its first one when another label's text is
 /// there, so its name never runs on from it. A state that starts one cell after another label's
@@ -412,47 +402,40 @@ pub fn place_spots(
     let n = spots.len().min(labels.len());
     let hung: Vec<Hung> = (0..n).map(|i| hang(&spots[i], &labels[i])).collect();
     let top = top.filter(|&t| t < n);
-    // Left to right, so a label's right neighbour covers its far end and never its start, and
-    // the `top` label last. All the first lines go down before any second line, so a state,
-    // which is on the second line of a label that is cut, is never covered by another ship's
-    // name.
-    let mut order: Vec<usize> = (0..n).filter(|&i| Some(i) != top).collect();
-    order.sort_by_key(|&i| hung[i].col);
-    order.extend(top);
+    // Left to right, so a label's right neighbour covers its far end and never its start.
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by_key(|&i| (Some(i) == top, hung[i].col));
+    // From the bottom up: sailing labels with no state, those with one, those of ships that
+    // wait for the person, the moored ships' own, and the selected one if it sails and has
+    // something to say. So a sailing label with no state hides no words, and two ships that
+    // cross, whose labels hang on the same cells, leave the waiting one's whole. A moored
+    // selected label is the last of the moored ones.
+    let layer = |i: usize| match (spots[i].moving, stated(&labels[i])) {
+        (false, _) => 3,
+        (true, true) if Some(i) == top => 4,
+        (true, state) => usize::from(state) + usize::from(blocked(&labels[i])),
+    };
     let mut written: Vec<(u16, u16, u16)> = Vec::new();
     // The first lines of the labels that state something, where a figure's second line stops
     // short instead of covering a name that tells of a ship needing a person.
     let mut names: Vec<(u16, u16, u16)> = Vec::new();
-    for depth in 0..LINES {
-        for &i in &order {
-            let h = &hung[i];
-            let Some(line) = h.lines.get(depth) else {
-                continue;
-            };
-            let row = h.row.saturating_add(u16::try_from(depth).unwrap_or(0));
-            let loud = stated(&labels[i]);
-            let line = if depth > 0 && !loud {
-                clip(line, h.col, row, &names)
-            } else {
-                line.clone()
-            };
-            // A label that tells of a waiting ship keeps its name a word of its own against
-            // the label it lies over, and not against the scene's text.
-            let after = |&(r, from, to): &(u16, u16, u16)| r == row && from < h.col && h.col <= to;
-            if urgent(&labels[i]) && written.iter().any(after) {
-                grid.clear_before(h.col, row);
-            }
-            // A state starting one empty cell after another label's name reads as that name's
-            // own state, so the name is cut short to leave a wider gap.
-            let abuts =
-                |&(r, from, to): &(u16, u16, u16)| r == row && from < h.col && h.col == to + 1;
-            if depth > 0 && loud && written.iter().any(abuts) {
-                grid.cut_before_gap(h.col, row);
-            }
-            let end = grid.put(h.col, row, &line);
-            written.push((row, h.col, end));
-            if depth == 0 && loud {
-                names.push((row, h.col, end));
+    for pass in 0..5 {
+        // A sailing name, which a moored label covers, cuts no moored figure short.
+        if pass == 3 {
+            names.clear();
+        }
+        // All the first lines of a layer go down before any of its second lines, so a state,
+        // which is on the second line of a label that is cut, is never covered by another
+        // ship's name.
+        for depth in 0..LINES {
+            for &i in order.iter().filter(|&&i| layer(i) == pass) {
+                draw_line(
+                    grid,
+                    (&hung[i], &labels[i]),
+                    depth,
+                    &mut written,
+                    &mut names,
+                );
             }
         }
     }
@@ -476,6 +459,9 @@ mod avoid_tests;
 
 #[cfg(test)]
 mod crowd_tests;
+
+#[cfg(test)]
+mod sailing_tests;
 
 #[cfg(test)]
 mod size_tests;

@@ -24,6 +24,7 @@ mod gap;
 mod held;
 mod ice;
 mod island;
+mod label_follows;
 mod lighthouse;
 mod overlap;
 mod picture;
