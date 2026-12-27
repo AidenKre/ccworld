@@ -25,3 +25,11 @@ impl Shown {
         self.aloft(owls);
     }
 }
+
+#[cfg(test)]
+impl super::Composer {
+    /// The tick the flock stands at; `None` before the first frame.
+    pub(crate) fn owls_tick(&self) -> Option<u64> {
+        self.afloat.flock.tick()
+    }
+}

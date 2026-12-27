@@ -62,6 +62,12 @@ pub struct Owls {
 }
 
 impl Owls {
+    /// The tick the flock stands at; `None` before the first frame.
+    #[cfg(test)]
+    pub fn tick(&self) -> Option<u64> {
+        self.tick
+    }
+
     /// Sets how many owls are wanted out from the next frame on; more than [`MAX_OWLS`] is
     /// taken as that many.
     pub fn want(&mut self, want: usize) {

@@ -54,6 +54,61 @@ fn a_hidden_tab_draws_nothing_until_focus_returns_and_then_at_once() {
 }
 
 #[test]
+fn a_hidden_tab_neither_draws_nor_steps_the_keepers_owls() {
+    let r = rig("run-hidden-owls");
+    r.hooks();
+    r.session(63, ID);
+    r.ev(ID, START, "UserPromptSubmit");
+    for agent in ["one", "two", "three"] {
+        r.event(&EventLine {
+            ts_ms: START,
+            event: "SubagentStart".into(),
+            session_id: ID.to_owned(),
+            agent_id: Some(agent.to_owned()),
+            ..EventLine::default()
+        });
+    }
+    let named = r.dir.write("keeper-id", ID);
+    let (mut app, mut src) = (r.app(), r.sources());
+    app.prefs.keeper.session_file = Some(named);
+    let mut term = FakeTerminal {
+        size: (136, 40),
+        cell: Some((8, 16)),
+        ..FakeTerminal::default()
+    };
+    // An owl's placements have the key no ship or dory has; pieces of one are six apart.
+    let owls = |term: &FakeTerminal| {
+        let sprites = term.sprites.last().unwrap().iter();
+        let slots: BTreeSet<u32> = sprites
+            .filter(|s| s.key.0 == u64::MAX)
+            .map(|s| s.key.1 % 6)
+            .collect();
+        slots.len()
+    };
+    for k in 0..150 {
+        app.tick(&mut src, &mut term, START + k * 200).unwrap();
+    }
+    assert_eq!(owls(&term), 3);
+
+    app.handle(&Input::FocusLost, &mut term, START + 30_000);
+    let hidden = Input::Visibility { hidden: true };
+    app.handle(&hidden, &mut term, START + 30_000);
+    let (given, stepped) = (term.sprites.len(), app.composer.owls_tick());
+    for k in 150..300 {
+        // A "hidden" holds for five seconds unless the terminal says it again.
+        app.handle(&hidden, &mut term, START + k * 200);
+        app.tick(&mut src, &mut term, START + k * 200).unwrap();
+    }
+    assert_eq!(term.sprites.len(), given, "no pictures while hidden");
+    assert_eq!(app.composer.owls_tick(), stepped, "and no step");
+
+    app.handle(&Input::FocusGained, &mut term, START + 60_000);
+    app.tick(&mut src, &mut term, START + 60_000).unwrap();
+    assert_eq!(owls(&term), 3);
+    assert_eq!(app.composer.owls_tick(), stepped.map(|t| t + 151));
+}
+
+#[test]
 fn the_loop_draws_in_the_same_turn_as_the_answer_that_ends_a_pause() {
     for back in [Input::FocusGained, Input::Visibility { hidden: false }] {
         let r = rig("run-hidden-loop");
