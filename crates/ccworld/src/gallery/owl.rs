@@ -235,6 +235,8 @@ fn sheet() -> Vec<RgbFrame> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     /// The owls among the pictures of each frame of a story in which `want(i)` are wanted.
@@ -262,6 +264,12 @@ mod tests {
             .collect()
     }
 
+    /// How many owls `sprites` show: the pieces of one have keys six apart.
+    fn slots(sprites: &[Sprite]) -> usize {
+        let slots: BTreeSet<u32> = sprites.iter().map(|s| s.key.1 % 6).collect();
+        slots.len()
+    }
+
     #[test]
     fn a_composer_nobody_asked_for_owls_shows_none() {
         assert!(flown(&|_| 0, 60).iter().all(Vec::is_empty));
@@ -270,9 +278,9 @@ mod tests {
     #[test]
     fn six_settled_owls_are_all_shown_round_the_whole_circle() {
         let frames = flown(&|_| 6, 600);
-        // At most one at a time passes under the keeper's label, which counts them.
+        // An owl under the keeper's label shows in the cells it has left, maybe in pieces.
         for (i, owls) in frames.iter().enumerate().skip(450) {
-            assert!(owls.len() >= 5, "frame {i}: {}", owls.len());
+            assert_eq!(slots(owls), 6, "frame {i}");
         }
     }
 
@@ -281,8 +289,8 @@ mod tests {
         assert_eq!(places().len(), HEADINGS.len() * WINGS.len() + 2);
         let trip = flown(&|i| usize::from((5..HOME_AT).contains(&i)), TRIP);
         assert_eq!(trip[4], []);
-        assert_eq!(trip[60].len(), 1, "it is out");
+        assert_eq!(slots(&trip[60]), 1, "it is out");
         assert!(trip[trip.len() - 5..].iter().all(Vec::is_empty), "and home");
-        assert_eq!(flown(&|_| 3, THREE)[190].len(), 3);
+        assert_eq!(slots(&flown(&|_| 3, THREE)[190]), 3);
     }
 }

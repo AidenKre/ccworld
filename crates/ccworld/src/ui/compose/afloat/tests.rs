@@ -304,37 +304,87 @@ fn owl(slot: usize) -> Aloft {
     }
 }
 
-#[test]
-fn an_owl_under_text_a_bar_or_a_box_is_hidden_whole() {
-    let kept = |text: &[TextCell], interior| {
-        let mut shown = Shown {
-            owls: vec![owl(0)],
-            ..Shown::default()
-        };
-        shown.keep(text, interior, 136);
-        !shown.owls.is_empty()
-    };
-    assert_eq!(crossed(&owl(0)), (10, 5, 13, 6));
-    assert!(kept(&[glyph(9, 5, 'a'), glyph(14, 6, 'a')], (20, 27)));
-    for (col, row) in [(10, 5), (13, 6)] {
-        assert!(!kept(&[glyph(col, row, ' ')], (4, 159)), "{col} {row}");
-    }
-    for interior in [(24, 159), (4, 23)] {
-        assert!(!kept(&[], interior), "{interior:?}");
-    }
+/// Each owl placement's key and clip.
+fn placed(composer: &mut Composer) -> Vec<(u32, Option<Cells>)> {
+    let sprites = composer.sprites();
+    sprites.iter().map(|s| (s.key.1, s.clip)).collect()
+}
+
+/// The placements of owl 1 after `text` is written and the rows `interior` are kept in a frame
+/// `cols` wide.
+fn owl_under(text: &[TextCell], interior: (i32, i32), cols: u16) -> Vec<(u32, Option<Cells>)> {
     let mut composer = Composer::new();
-    composer.afloat.owls = vec![owl(0)];
+    composer.afloat.aloft(vec![owl(1)]);
+    composer.afloat.keep(text, interior, cols);
+    placed(&mut composer)
+}
+
+#[test]
+fn an_owl_under_text_a_bar_or_a_box_shows_in_the_cells_it_has_left() {
+    // It touches columns 10 to 13 of rows 5 and 6.
+    let clear = owl_under(&[glyph(9, 5, 'a'), glyph(14, 6, 'a')], (20, 27), 136);
+    assert_eq!(clear, [(1, None)]);
+    // A char, a space too, takes its cell: below it the whole row, and what is beside it.
+    let spaced = owl_under(&[glyph(10, 5, ' ')], (4, 159), 136);
+    assert_eq!(spaced, [(1, Some((10, 6, 4, 1))), (7, Some((11, 5, 3, 1)))]);
+    // A label across its upper row leaves the lower one.
+    let label: Vec<TextCell> = (0..30).map(|col| glyph(col, 5, 'a')).collect();
+    assert_eq!(owl_under(&label, (4, 159), 136), [(1, Some((10, 6, 4, 1)))]);
+    // A bar above, a bar below, and the right edge of the window.
+    assert_eq!(owl_under(&[], (24, 159), 136), [(1, Some((10, 6, 4, 1)))]);
+    assert_eq!(owl_under(&[], (4, 23), 136), [(1, Some((10, 5, 4, 1)))]);
+    assert_eq!(owl_under(&[], (4, 159), 12), [(1, Some((10, 5, 2, 2)))]);
+
+    let mut composer = Composer::new();
+    composer.afloat.aloft(vec![owl(1)]);
     composer.cover((14, 5, 3, 3));
-    assert_eq!(composer.afloat.owls.len(), 1);
+    assert_eq!(placed(&mut composer), [(1, None)]);
     composer.cover((13, 6, 1, 1));
-    assert_eq!(composer.afloat.owls.len(), 0);
+    assert_eq!(
+        placed(&mut composer),
+        [(1, Some((10, 5, 4, 1))), (7, Some((10, 6, 3, 1)))]
+    );
+}
+
+#[test]
+fn an_owl_wholly_under_text_is_not_shown() {
+    let both: Vec<TextCell> = (10..14)
+        .flat_map(|col| [glyph(col, 5, 'a'), glyph(col, 6, 'a')])
+        .collect();
+    assert_eq!(owl_under(&both, (4, 159), 136), []);
+    let mut composer = Composer::new();
+    composer.afloat.aloft(vec![owl(1)]);
+    composer.cover((10, 5, 4, 2));
+    assert_eq!(composer.sprites(), []);
+}
+
+#[test]
+fn every_piece_of_every_owl_has_a_key_of_its_own_in_its_owls_slot() {
+    let mut composer = Composer::new();
+    composer.afloat.aloft((0..6).map(owl).collect());
+    // A hole inside each owl's cells leaves three rectangles of each.
+    composer.cover((11, 5, 1, 1));
+    let all = composer.sprites();
+    let keys: Vec<(u64, u32)> = all.iter().map(|s| s.key).collect();
+    let wanted: Vec<(u64, u32)> = (0..6)
+        .flat_map(|slot| (0..3).map(move |n| (u64::MAX, slot + 6 * n)))
+        .collect();
+    assert_eq!(keys, wanted);
+    // The pieces of an owl are one picture at one depth.
+    for pieces in all.chunks(3) {
+        assert!(
+            pieces
+                .iter()
+                .all(|p| (p.z, p.x, p.y) == (pieces[0].z, 20, 21))
+        );
+    }
 }
 
 #[test]
 fn an_owl_lies_over_the_dories_and_is_placed_by_its_slot() {
     let mut composer = Composer::new();
     composer.afloat.take(&[dory(0, (60, 24))], None, &[]);
-    composer.afloat.owls = vec![owl(4), owl(1)];
+    composer.afloat.aloft(vec![owl(4), owl(1)]);
     let all = composer.sprites();
     assert_eq!((all[1].key, all[1].x, all[1].y), ((u64::MAX, 4), 20, 21));
     assert_eq!((all[2].key, all[2].z), ((u64::MAX, 1), all[1].z + 1));

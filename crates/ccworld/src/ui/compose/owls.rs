@@ -21,6 +21,7 @@ impl Shown {
     /// all of them until [`Shown::keep`].
     pub(super) fn fly(&mut self, view: &View, fleet: &FleetView, t_ms: u64) {
         self.flock.want(wanted(fleet));
-        self.owls = self.flock.fly(view, t_ms);
+        let owls = self.flock.fly(view, t_ms);
+        self.aloft(owls);
     }
 }

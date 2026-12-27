@@ -16,7 +16,10 @@ picture.
   and adds the pictures to the sprites it gives, over ships and dories.
 - A picture is painted without the pixels the lighthouse or its roof covers, so the terminal
   needs no notion of depth.
-- An owl is hidden whole under text, a bar or a box, as a dory is.
+- Text, a bar, a box and the selection marker's cells win over an owl. It shows in the cells it
+  has left, one placement for each rectangle of them, as a ship does (record 0183), so it
+  passes behind a label. Dories stay hidden whole (record 0180).
+- An owl's placements have keys of their own: its slot plus six for each further piece.
 - The number of owls is the keeper's own running subagents, at most six: the number its label
   gives (`Session::subagents`, from its `SubagentStart` and `SubagentStop` hooks, or after a
   turn that left agents running, the number that end named). The sessions it starts send none.
@@ -34,5 +37,10 @@ picture.
 
 ## Consequences
 
-The longest keeper label hides an owl passing under it for up to 14 ticks. An owl behind the tower is a new picture at each step, sent again each time. Anything else
-that should hide an owl has to be taken out of its picture or given to the composer's `cover`.
+The longest keeper label hides none of six owls on a 136x40 window for a single frame: one
+under it shows above or below. An owl's picture is at most 11x12 picture pixels, so it touches
+at most 6x4 cells and takes at most 18 placements of one image (5 seen in flight). The terminal
+adapter limits images, not placements.
+
+An owl behind the tower is a new picture at each step, sent again each time. Anything else that
+should hide an owl has to be taken out of its picture or given to the composer's `cover`.

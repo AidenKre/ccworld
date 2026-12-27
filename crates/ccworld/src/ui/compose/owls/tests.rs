@@ -1,6 +1,8 @@
 //! Tests of the owls as the composer flies them: their number follows the keeper's subagents,
 //! whole frames at a time.
 
+use std::collections::BTreeSet;
+
 use ccworld_term::Sprite;
 
 use crate::bench::synthetic_fleet;
@@ -31,7 +33,13 @@ fn fleet(agents: Option<u32>) -> FleetView {
     view
 }
 
-/// The owls shown over the frame of tick `tick`, in a `size` window.
+/// How many owls `sprites` show: an owl cut by text is more than one of them.
+fn owls(sprites: &[Sprite]) -> usize {
+    let slots: BTreeSet<u32> = sprites.iter().map(|s| s.key.1 % 6).collect();
+    slots.len()
+}
+
+/// The owl sprites over the frame of tick `tick`, in a `size` window.
 fn shown(composer: &mut Composer, view: &FleetView, tick: u64, size: (u16, u16)) -> Vec<Sprite> {
     let input = ComposeInput {
         view,
@@ -54,7 +62,7 @@ fn shown(composer: &mut Composer, view: &FleetView, tick: u64, size: (u16, u16))
 fn story(composer: &mut Composer, agents: Option<u32>, ticks: std::ops::Range<u64>) -> Vec<usize> {
     let view = fleet(agents);
     ticks
-        .map(|t| shown(composer, &view, t, SIZE).len())
+        .map(|t| owls(&shown(composer, &view, t, SIZE)))
         .collect()
 }
 
@@ -81,11 +89,7 @@ fn owls_go_home_when_the_keeper_ends_or_is_replaced_by_one_with_no_agents() {
         let mut composer = Composer::new();
         story(&mut composer, Some(6), 0..450);
         let seen = story(&mut composer, after, 450..900);
-        assert!(
-            seen[0] >= 5,
-            "they fly home, they do not vanish: {}",
-            seen[0]
-        );
+        assert_eq!(seen[0], 6, "they fly home, they do not vanish: {after:?}");
         assert_eq!(seen[449], 0, "{after:?}");
     }
 }
@@ -97,42 +101,30 @@ fn a_count_that_drops_and_rises_at_once_leaves_the_owls_out() {
     let dropped = story(&mut composer, Some(0), 450..455);
     let back = story(&mut composer, Some(6), 455..1100);
     assert!(dropped.iter().chain(&back).all(|&n| n <= 6));
-    assert!(back[..20].iter().all(|&n| n >= 4), "{:?}", &back[..20]);
-    assert!(back[644] >= 5, "{}", back[644]);
+    assert_eq!(dropped, [6; 5]);
+    assert_eq!(back[..20], [6; 20]);
+    assert_eq!(back[644], 6);
 }
 
-/// The most frames in a row in which one of six settled owls is not shown.
-fn longest_gap(composer: &mut Composer) -> (usize, u64) {
-    let view = fleet(Some(6));
-    let mut gone = [0_usize; 6];
-    let (mut longest, mut missing) = (0, 0);
-    for tick in 0..1200 {
-        let owls = shown(composer, &view, tick, SIZE);
-        if tick < 450 {
-            continue;
-        }
-        for (slot, run) in (0..).zip(&mut gone) {
-            if owls.iter().any(|o| o.key.1 == slot) {
-                *run = 0;
-            } else {
-                *run += 1;
-                missing += 1;
-                longest = longest.max(*run);
-            }
-        }
-    }
-    (longest, missing)
-}
-
-/// An owl passing under a label is hidden whole. With the longest label the keeper has, that
-/// is 14 ticks at most, under three seconds.
+/// An owl passing under the keeper's label, the longest it has here, goes behind it: it
+/// shows in the cells the label leaves, so it is never out of sight.
 #[test]
-fn the_longest_keeper_label_and_a_selected_lighthouse_hide_no_owl_for_long() {
+fn the_longest_keeper_label_and_a_selected_lighthouse_hide_no_owl() {
     for selected in [false, true] {
         let mut composer = Composer::new();
         composer.select_lighthouse(selected);
-        let (longest, _) = longest_gap(&mut composer);
-        assert!(longest <= 14, "selected {selected}: {longest}");
+        let view = fleet(Some(6));
+        let mut behind = 0;
+        for tick in 0..1200 {
+            let sprites = shown(&mut composer, &view, tick, SIZE);
+            if tick < 450 {
+                continue;
+            }
+            assert_eq!(owls(&sprites), 6, "selected {selected}, tick {tick}");
+            behind += sprites.iter().filter(|s| s.clip.is_some()).count();
+        }
+        // Without this the label could have stopped crossing the circle unnoticed.
+        assert!(behind > 0, "selected {selected}: no owl passed behind text");
     }
 }
 
@@ -142,7 +134,7 @@ fn a_window_too_small_for_the_picture_shows_no_owl_and_they_come_back_with_it() 
     let view = fleet(Some(6));
     story(&mut composer, Some(6), 0..450);
     assert_eq!(shown(&mut composer, &view, 450, (100, 30)), []);
-    assert!(shown(&mut composer, &view, 451, SIZE).len() >= 4);
+    assert_eq!(owls(&shown(&mut composer, &view, 451, SIZE)), 6);
 }
 
 #[test]
@@ -153,7 +145,9 @@ fn a_resized_window_has_the_owls_in_their_new_places_at_once() {
     for tick in 0..450 {
         shown(&mut composer, &view, tick, wide);
     }
-    for owl in shown(&mut composer, &view, 449, SIZE) {
+    let resized = shown(&mut composer, &view, 449, SIZE);
+    assert_eq!(owls(&resized), 6);
+    for owl in resized {
         assert!(owl.x >= 0 && owl.x < 2 * 136, "{}", owl.x);
         assert!(owl.y >= 0 && owl.y < 4 * 40, "{}", owl.y);
     }
