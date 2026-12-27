@@ -21,10 +21,23 @@ pub(super) fn blank(cols: u16, rows: u16) -> Frame {
     Frame::new(cols, rows, Cell::Glyph { ch: ' ', style })
 }
 
+/// The size message, as long as `cols` holds: a narrow window keeps the size it needs and how
+/// to leave before anything else.
+fn notice(cols: u16, rows: u16) -> String {
+    let need = format!("window too small: need {MIN_COLS} x {MIN_ROWS}");
+    let fits = |text: &String| text.len() <= usize::from(cols);
+    let full = format!("{need}, have {cols} x {rows}; use a smaller font; q quits");
+    let short = format!("{need}; q quits");
+    [full, short]
+        .into_iter()
+        .find(fits)
+        .unwrap_or_else(|| "window too small; q quits".to_string())
+}
+
 /// A black window with the size message on its middle row.
 pub(super) fn too_small(cols: u16, rows: u16) -> Frame {
     let mut frame = blank(cols, rows);
-    let text = format!("window too small: need {MIN_COLS} x {MIN_ROWS}, have {cols} x {rows}");
+    let text = notice(cols, rows);
     let len = u16::try_from(text.len()).unwrap_or(u16::MAX);
     let start = cols.saturating_sub(len) / 2;
     let style = Style {
