@@ -357,7 +357,18 @@ impl Remote {
     /// Presses `key`, named as in `kitty.conf`, in window `id`; kitty encodes it as the
     /// program there has asked keys to be.
     pub(crate) fn send_key(&self, id: u64, key: &str, deadline: Duration) -> Result<(), String> {
-        let payload = about(id, vec![("keys", Value::Array(vec![key.into()]))]);
+        self.send_keys(id, &[key], deadline)
+    }
+
+    /// [`Remote::send_key`] for each of `keys` in turn, in one call.
+    pub(crate) fn send_keys(
+        &self,
+        id: u64,
+        keys: &[&str],
+        deadline: Duration,
+    ) -> Result<(), String> {
+        let keys = keys.iter().map(|&key| key.into()).collect();
+        let payload = about(id, vec![("keys", Value::Array(keys))]);
         self.call("send-key", &payload, deadline).map(|_| ())
     }
 }

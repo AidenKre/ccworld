@@ -11,7 +11,8 @@ window can approve a command or run one in a shell.
 
 ## Decision
 
-Keys go to a session only after `i` in the open porthole, from ccworld's own keyboard. Each
+Keys go to a session only after `i` in the open porthole, from ccworld's own keyboard (the
+scroll steps of [record 0202](0202-scrolling-from-the-porthole-is-a-closed-set-of-steps.md) are not keys a person types). Each
 send names the screen it was typed at, and the thread asks kitty again that the same window
 still has the session's pid in its foreground. Any failure drops the window, so that every
 key still queued is refused, and nothing is sent twice. Typing ends when the box closes, the

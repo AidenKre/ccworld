@@ -1,4 +1,4 @@
-//! Another session's window, read and typed into, on a thread of its own, so that a frame
+//! Another session's window, read, scrolled and typed into, on a thread of its own, so that a frame
 //! never waits on kitty and a key never waits behind a focus check or a window switch. The
 //! thread starts at the first request: a porthole never opened costs nothing.
 //!
@@ -10,23 +10,30 @@
 //! any other. Any failure drops the binding, which refuses every send still queued for it;
 //! nothing is ever tried twice.
 //!
+//! The program in the window is asked to scroll only while the window is on the alternate
+//! screen, and steps still waiting go as one send. A window this scrolled is put back to its
+//! live end, once, before it is let go.
+//!
 //! What it reads is passed on and not kept, logged or put into an error: every failure is one
 //! of the fixed sentences below.
 //!
 //! Must not know: the app's types.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{self, Sender};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use crate::kitty::Incoming;
-use crate::locate::{ProcessInfo, instance_socket, kitty_env};
-use crate::ls::OsWindow;
-use crate::pane::{ScreenText, parse_screen};
+use crate::locate::ProcessInfo;
 use crate::rc::Remote;
 use crate::{Input, Key};
+use bound::State;
+
+mod bound;
+mod scroll;
+pub use scroll::Scroll;
 
 #[cfg(test)]
 mod tests;
@@ -98,16 +105,34 @@ enum Request {
         window: u64,
         what: Typed,
     },
+    Scroll {
+        pid: u32,
+        window: u64,
+        step: Scroll,
+    },
     /// Forget the window.
     Close,
 }
 
-/// The handle to the thread. Dropping it stops the thread once its current call ends.
+/// The handle to the thread. Dropping it stops the thread; if a scroll was ever asked, it
+/// waits for the thread to put the window back first, each call under its deadline.
 pub struct Porthole {
     /// What the thread is started with, until it is.
     parts: Option<PortholeParts>,
     requests: Option<Sender<Request>>,
     reply: Sender<Incoming>,
+    thread: Option<JoinHandle<()>>,
+    /// Whether a window may have been scrolled, and so is owed its live end.
+    scrolled: bool,
+}
+
+impl Drop for Porthole {
+    fn drop(&mut self) {
+        self.requests = None;
+        if let Some(thread) = self.thread.take().filter(|_| self.scrolled) {
+            thread.join().ok();
+        }
+    }
 }
 
 impl Porthole {
@@ -118,6 +143,8 @@ impl Porthole {
             parts: Some(parts),
             requests: None,
             reply,
+            thread: None,
+            scrolled: false,
         }
     }
 
@@ -133,7 +160,19 @@ impl Porthole {
     /// order queued; an `Input::SendFailed` follows for one that was not sent, and an
     /// `Input::Screen` once the queue has settled.
     pub fn send(&mut self, pid: u32, window: u64, what: Typed) {
+        self.scrolled |= matches!(what, Typed::Key(Key::PageUp));
         if !self.queue(Request::Send { pid, window, what }) {
+            let why = STOPPED;
+            self.answer(Input::SendFailed { pid, why });
+        }
+    }
+
+    /// Queues `step` for the window of `pid` whose screen had the number `window`, under the
+    /// rules of [`Porthole::send`]. Nothing is sent to a window that is not on the alternate
+    /// screen, nor a step towards the live end of one this never scrolled.
+    pub fn scroll(&mut self, pid: u32, window: u64, step: Scroll) {
+        self.scrolled = true;
+        if !self.queue(Request::Scroll { pid, window, step }) {
             let why = STOPPED;
             self.answer(Input::SendFailed { pid, why });
         }
@@ -159,204 +198,18 @@ impl Porthole {
                 bound: None,
                 last: 0,
                 echo: None,
+                waiting: VecDeque::new(),
             };
             let started = thread::Builder::new()
                 .name("ccworld-porthole".to_string())
                 .spawn(move || state.run(&rx));
-            self.requests = started.is_ok().then_some(tx);
+            self.thread = started.ok();
+            self.requests = self.thread.is_some().then_some(tx);
         }
         self.requests
             .as_ref()
             .is_some_and(|tx| tx.send(request).is_ok())
     }
-}
-
-/// The window the thread reads and types into.
-struct Bound {
-    pid: u32,
-    /// Kitty's id for the window.
-    id: u64,
-    remote: Remote,
-    /// Which binding this is, as given out in [`ScreenText::window`].
-    number: u64,
-}
-
-impl Bound {
-    /// Whether kitty still has this window, with the pid in its foreground.
-    fn holds_pid(&self, deadline: Duration) -> bool {
-        let windows = self.remote.ls_window(self.id, deadline);
-        windows.is_ok_and(|w| window_of(&w, self.pid, Some(self.id)).is_some())
-    }
-}
-
-/// The id of the window, of `id` if given, that has `pid` in its foreground. A shell that has
-/// taken the terminal back does not count, even in the window the session started in.
-fn window_of(windows: &[OsWindow], pid: u32, id: Option<u64>) -> Option<u64> {
-    let all = windows
-        .iter()
-        .flat_map(|os| &os.tabs)
-        .flat_map(|tab| &tab.windows);
-    all.filter(|w| id.is_none_or(|id| w.id == id))
-        .find(|w| w.foreground_pids.contains(&pid))
-        .map(|w| w.id)
-}
-
-/// The thread's own state.
-struct State {
-    parts: PortholeParts,
-    bound: Option<Bound>,
-    /// The number of the latest binding.
-    last: u64,
-    /// When to read the screen again after a send.
-    echo: Option<Instant>,
-}
-
-impl State {
-    fn run(mut self, requests: &Receiver<Request>) {
-        loop {
-            let request = match self.echo {
-                None => requests.recv().map_err(|_| RecvTimeoutError::Disconnected),
-                Some(at) => requests.recv_timeout(at.saturating_duration_since(Instant::now())),
-            };
-            let answer = match request {
-                Ok(Request::Read(pid)) => {
-                    self.echo = None;
-                    Some(self.read(pid))
-                }
-                Ok(Request::Send { pid, window, what }) => self
-                    .send(pid, window, &what)
-                    .err()
-                    .map(|why| Input::SendFailed { pid, why }),
-                Ok(Request::Close) => {
-                    (self.bound, self.echo) = (None, None);
-                    None
-                }
-                Err(RecvTimeoutError::Timeout) => {
-                    self.echo = None;
-                    self.bound.as_ref().map(|b| b.pid).map(|pid| self.read(pid))
-                }
-                Err(RecvTimeoutError::Disconnected) => return,
-            };
-            if let Some(input) = answer
-                && self.parts.reply.send(Incoming::Reply(input)).is_err()
-            {
-                return;
-            }
-        }
-    }
-
-    /// The screen of `pid`'s window as an `Input::Screen`, binding to it first if need be.
-    fn read(&mut self, pid: u32) -> Input {
-        let result = self.screen(pid);
-        if result.is_err() {
-            self.bound = None;
-        }
-        Input::Screen { pid, result }
-    }
-
-    fn screen(&mut self, pid: u32) -> Result<ScreenText, &'static str> {
-        let deadline = self.parts.deadline;
-        match self.bound.take().filter(|b| b.pid == pid) {
-            Some(bound) if bound.holds_pid(deadline) => self.bound = Some(bound),
-            Some(_) => return Err(WINDOW_GONE),
-            None => self.bound = Some(self.find(pid)?),
-        }
-        let bound = self.bound.as_ref().ok_or(NO_WINDOW)?;
-        let text = bound.remote.screen_text(bound.id, deadline);
-        let text = text.map_err(|_| NO_ANSWER)?;
-        Ok(parse_screen(&text, bound.number))
-    }
-
-    /// The window that has `pid` in its foreground, in the session's own kitty if that
-    /// listens, else in the main one.
-    fn find(&mut self, pid: u32) -> Result<Bound, &'static str> {
-        let p = &self.parts;
-        let env = kitty_env(pid, p.procs.as_ref());
-        let (remote, hint) = match instance_socket(&env, &p.tmpdir, p.own_uid) {
-            Some(path) => (Remote::new(path, p.own_uid), env.window_id),
-            // Window ids are counted per instance, and this may be another one.
-            None => (p.remote.clone().ok_or(REMOTE_IS_OFF)?, None),
-        };
-        let named = hint.and_then(|id| {
-            let windows = remote.ls_window(id, p.deadline).ok()?;
-            window_of(&windows, pid, Some(id))
-        });
-        let id = if let Some(id) = named {
-            id
-        } else {
-            let windows = remote.ls(p.deadline).map_err(|_| NO_ANSWER)?;
-            window_of(&windows, pid, None).ok_or(NO_WINDOW)?
-        };
-        self.last += 1;
-        Ok(Bound {
-            pid,
-            id,
-            remote,
-            number: self.last,
-        })
-    }
-
-    /// Sends `what` to the window numbered `window`, after checking it again.
-    fn send(&mut self, pid: u32, window: u64, what: &Typed) -> Result<(), &'static str> {
-        let deadline = self.parts.deadline;
-        let bound = self.bound.take();
-        let bound = bound
-            .filter(|b| b.pid == pid && b.number == window)
-            .ok_or(MOVED)?;
-        if !bound.holds_pid(deadline) {
-            return Err(WINDOW_GONE);
-        }
-        let (remote, id) = (&bound.remote, bound.id);
-        let sent = match what {
-            Typed::Key(Key::Char(c)) if !c.is_control() => {
-                remote.send_text(id, c.encode_utf8(&mut [0; 4]), false, deadline)
-            }
-            Typed::Key(key) => match key_name(*key) {
-                Some(name) => remote.send_key(id, &name, deadline),
-                None => Ok(()),
-            },
-            Typed::Paste(text) => {
-                if text.len() > MAX_PASTE {
-                    return Err(PASTE_TOO_LONG);
-                }
-                remote.send_text(id, &pasted(text), true, deadline)
-            }
-        };
-        sent.map_err(|_| NO_ANSWER)?;
-        self.bound = Some(bound);
-        self.echo = Instant::now().checked_add(self.parts.settle);
-        Ok(())
-    }
-}
-
-/// `text` with no control character but newline, return and tab, so that nothing in it can
-/// end the paste early or act as a command.
-fn pasted(text: &str) -> String {
-    let kept = |c: &char| !c.is_control() || matches!(c, '\n' | '\r' | '\t');
-    text.chars().filter(kept).collect()
-}
-
-/// `key` as kitty names it; `None` for a character, which is sent as text, and for a control
-/// key that is not a letter.
-fn key_name(key: Key) -> Option<String> {
-    let name = match key {
-        Key::Enter => "enter",
-        Key::Tab => "tab",
-        Key::BackTab => "shift+tab",
-        Key::Esc => "escape",
-        Key::Backspace => "backspace",
-        Key::Up => "up",
-        Key::Down => "down",
-        Key::Left => "left",
-        Key::Right => "right",
-        Key::PageUp => "page_up",
-        Key::PageDown => "page_down",
-        Key::End => "end",
-        Key::CtrlC => "ctrl+c",
-        Key::Ctrl(c) => return c.is_ascii_lowercase().then(|| format!("ctrl+{c}")),
-        Key::Char(_) => return None,
-    };
-    Some(name.to_string())
 }
 
 /// The parts for the real machine: the main socket and `TMPDIR` as the worker found them

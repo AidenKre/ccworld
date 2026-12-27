@@ -3,7 +3,7 @@
 //! Must not know: the app's types, how a window is read.
 
 use super::Kitty;
-use crate::porthole::{Porthole, Typed};
+use crate::porthole::{Porthole, Scroll, Typed};
 
 /// The porthole, or none where remote calls are not set up: then every call does nothing.
 #[derive(Default)]
@@ -26,6 +26,13 @@ impl Slot {
     pub(super) fn send(&mut self, pid: u32, window: u64, what: Typed) {
         if let Some(porthole) = self.0.as_mut() {
             porthole.send(pid, window, what);
+        }
+    }
+
+    /// [`Porthole::scroll`], or nothing without one.
+    pub(super) fn scroll(&mut self, pid: u32, window: u64, step: Scroll) {
+        if let Some(porthole) = self.0.as_mut() {
+            porthole.scroll(pid, window, step);
         }
     }
 

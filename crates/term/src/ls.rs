@@ -19,6 +19,8 @@ pub struct Window {
     pub pid: Option<u32>,
     /// The pids of the processes in the window's foreground process group.
     pub foreground_pids: Vec<u32>,
+    /// Whether the window shows the alternate screen; `None` where kitty does not say.
+    pub in_alternate_screen: Option<bool>,
     /// The user variables set on the window; one whose value is not text is left out.
     pub user_vars: BTreeMap<String, String>,
 }
@@ -76,7 +78,11 @@ fn read_by_us(depth: usize, key: &str) -> bool {
         3 => matches!(key, "id" | "is_focused" | "is_active" | "windows"),
         5 => matches!(
             key,
-            "id" | "is_focused" | "pid" | "foreground_processes" | "user_vars"
+            "id" | "is_focused"
+                | "pid"
+                | "foreground_processes"
+                | "user_vars"
+                | "in_alternate_screen"
         ),
         6 => true,
         7 => key == "pid",
@@ -134,6 +140,7 @@ fn window(v: &Value) -> Option<Window> {
         foreground_pids: member_items(v, "foreground_processes")
             .filter_map(pid)
             .collect(),
+        in_alternate_screen: v.get("in_alternate_screen").and_then(Value::as_bool),
         user_vars: v
             .get("user_vars")
             .and_then(Value::as_object)
@@ -167,6 +174,7 @@ mod tests {
             is_focused: true,
             pid: Some(100),
             foreground_pids: vec![101, 102],
+            in_alternate_screen: None,
             user_vars: BTreeMap::new(),
         };
         let w4 = Window {
@@ -174,6 +182,7 @@ mod tests {
             is_focused: false,
             pid: Some(200),
             foreground_pids: vec![],
+            in_alternate_screen: None,
             user_vars: BTreeMap::new(),
         };
         let tab = Tab {
@@ -194,6 +203,20 @@ mod tests {
                 tabs: vec![],
             },
         ]
+    }
+
+    #[test]
+    fn which_screen_a_window_shows_is_read_and_unsaid_stays_unknown() {
+        let list = r#"[{"id":1,"tabs":[{"id":2,"windows":[
+            {"id":3,"in_alternate_screen":true},
+            {"id":4,"in_alternate_screen":false},
+            {"id":5},
+            {"id":6,"in_alternate_screen":1}]}]}]"#;
+        for data in [parse(list).unwrap(), Value::from(list)] {
+            let windows = &parse_ls(&data)[0].tabs[0].windows;
+            let said: Vec<_> = windows.iter().map(|w| w.in_alternate_screen).collect();
+            assert_eq!(said, [Some(true), Some(false), None, None]);
+        }
     }
 
     #[test]
@@ -225,6 +248,7 @@ mod tests {
             is_focused: false,
             pid: None,
             foreground_pids: vec![],
+            in_alternate_screen: None,
             user_vars: BTreeMap::new(),
         };
         let tab = Tab {
@@ -252,6 +276,7 @@ mod tests {
             is_focused: true,
             pid: None,
             foreground_pids: vec![9],
+            in_alternate_screen: None,
             user_vars: BTreeMap::new(),
         };
         let w6 = Window {
@@ -259,6 +284,7 @@ mod tests {
             is_focused: false,
             pid: None,
             foreground_pids: vec![],
+            in_alternate_screen: None,
             user_vars: BTreeMap::new(),
         };
         let tab = Tab {
