@@ -62,10 +62,11 @@ fn the_portholes_keys_are_listed_only_where_it_can_be_opened() {
         "look into the selected session's window",
         "in the porthole: type to that session",
         "stop typing",
+        "scroll the session (G: back to the end)",
     ] {
         assert!(with.contains(does) && !without.contains(does), "{does}");
     }
-    assert_eq!(tall, short + 3);
+    assert_eq!(tall, short + 4);
 }
 
 #[test]

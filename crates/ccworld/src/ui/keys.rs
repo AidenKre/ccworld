@@ -19,7 +19,7 @@ pub struct Binding {
 }
 
 /// Every key of the map, in the order shown.
-pub const BINDINGS: [Binding; 14] = [
+pub const BINDINGS: [Binding; 15] = [
     key(
         "h j k l, arrows",
         "move to the ship that way",
@@ -39,6 +39,11 @@ pub const BINDINGS: [Binding; 14] = [
     ),
     porthole("i", "in the porthole: type to that session", None),
     porthole("Ctrl-]", "stop typing", None),
+    porthole(
+        "↑ ↓, PgUp PgDn",
+        "scroll the session (G: back to the end)",
+        None,
+    ),
     key("r", "rename the selected session", Some("r rename")),
     key(
         "L",
