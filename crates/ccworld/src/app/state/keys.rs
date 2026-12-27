@@ -5,7 +5,6 @@
 use ccworld_term::{Key, Terminal};
 
 use super::App;
-use crate::model::types::FleetView;
 use crate::ui::legend;
 use crate::ui::rename::RenameState;
 use crate::ui::select::Dir;
@@ -38,7 +37,7 @@ impl App {
                 let view = self.fleet.view(now_ms);
                 self.selection.step_queue(key == Key::Tab, &view);
             }
-            Key::Char('n') => self.jump(term, now_ms),
+            Key::Char('n') => self.highlight_waiting(now_ms),
             Key::Char('L') => self.selection.toggle_lighthouse(),
             Key::Enter => self.enter(term, now_ms),
             Key::Char('s') => self.settings = Some(SettingsScreen::open(&self.prefs)),
@@ -60,14 +59,8 @@ impl App {
         }
     }
 
-    /// Switches to the selected session, or opens the keeper from its lighthouse, and notes
-    /// which wait was gone to.
+    /// Switches to the selected session, or opens the keeper from its lighthouse.
     fn enter(&mut self, term: &mut dyn Terminal, now_ms: u64) {
-        let view = self.fleet.view(now_ms);
-        self.forget_ended_waits(&view);
-        if let Some((id, since_ms)) = self.selected_wait(&view) {
-            self.gone_to.insert(id, since_ms);
-        }
         if self.selection.on_lighthouse() {
             self.open_keeper(now_ms);
         } else if let Some(id) = self.selection.get().map(str::to_owned)
@@ -77,39 +70,10 @@ impl App {
         }
     }
 
-    /// Keeps of `gone_to` only the waits that still go on, so that it cannot outgrow the
-    /// sessions that wait and a session that waits anew is not in it.
-    fn forget_ended_waits(&mut self, view: &FleetView) {
-        self.gone_to.retain(|id, since_ms| {
-            view.session(id).is_some_and(|s| {
-                s.activity.needs_attention() && s.activity.since_ms() == Some(*since_ms)
-            })
-        });
-    }
-
-    /// The selected session, the keeper's on its lighthouse, and since when it has needed the
-    /// person; `None` while it does not.
-    fn selected_wait(&self, view: &FleetView) -> Option<(String, u64)> {
-        let session = if self.selection.on_lighthouse() {
-            view.keeper.as_ref()
-        } else {
-            self.selection.get().and_then(|id| view.session(id))
-        };
-        let waits = session.filter(|s| s.activity.needs_attention())?;
-        Some((waits.id.clone(), waits.activity.since_ms()?))
-    }
-
-    /// Goes to the selected one if it needs the person and has not been gone to since it began
-    /// to, else to the next in the order Tab walks them. A tick selects the head of the queue
-    /// when nothing is, and stepping from it would pass over it.
-    fn jump(&mut self, term: &mut dyn Terminal, now_ms: u64) {
+    /// Selects the next one that needs the person; switching to it is left to Enter.
+    fn highlight_waiting(&mut self, now_ms: u64) {
         let view = self.fleet.view(now_ms);
-        self.forget_ended_waits(&view);
-        let here = self.selected_wait(&view);
-        let fresh = here.is_some_and(|(id, _)| !self.gone_to.contains_key(&id));
-        if fresh || self.selection.step_waiting(&view) {
-            self.enter(term, now_ms);
-        } else {
+        if !self.selection.step_waiting(&view) {
             self.raise("no session needs you".to_owned(), now_ms);
         }
     }
