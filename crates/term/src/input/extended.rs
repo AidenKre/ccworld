@@ -5,12 +5,15 @@
 //! Must not know: what keys mean.
 
 use super::Step;
-use crate::{Base, Input, Key, Mods};
+use crate::{Base, Input, Key, Mods, Mouse, MouseAction};
 
 /// Whether the CSI of `params` and `final_byte` is this module's to [`read`]. `typing` says
 /// the keys are for another window; without it only `CSI u` is taken.
 pub(super) fn takes(params: &[u8], final_byte: u8, typing: bool) -> bool {
-    // `?`, `<` and the like mark answers and other reports, never a key.
+    if params.first() == Some(&b'<') {
+        return matches!(final_byte, b'M' | b'm');
+    }
+    // `?`, `>` and the like mark answers and other reports, never a key.
     let plain = params.first().is_none_or(u8::is_ascii_digit);
     let ours = match final_byte {
         b'u' => true,
@@ -23,6 +26,9 @@ pub(super) fn takes(params: &[u8], final_byte: u8, typing: bool) -> bool {
 /// The key of a CSI that [`takes`] accepted, if it gives one. Without `typing` a key means
 /// what the older bytes would have.
 pub(super) fn read(params: &[u8], final_byte: u8, typing: bool) -> Option<Input> {
+    if let Some(report) = params.strip_prefix(b"<") {
+        return mouse(report, final_byte == b'M').map(Input::Mouse);
+    }
     let mut fields = params.split(|&b| b == b';');
     let code = number(fields.next());
     let held = fields.next();
@@ -56,6 +62,27 @@ pub(super) fn read(params: &[u8], final_byte: u8, typing: bool) -> Option<Input>
         }
     });
     key.map(Input::Key)
+}
+
+/// The mouse report `button;column;row` of the SGR form, its cell counted from 1; nothing for
+/// movement, a sideways wheel or anything that does not read.
+fn mouse(report: &[u8], pressed: bool) -> Option<Mouse> {
+    let mut fields = report.split(|&b| b == b';');
+    let button = u8::try_from(number(fields.next())?).ok()?;
+    let col = u16::try_from(number(fields.next())?).ok()?.checked_sub(1)?;
+    let row = u16::try_from(number(fields.next())?).ok()?.checked_sub(1)?;
+    // 32 marks movement, 64 the wheel, and past 95 are the buttons with no name.
+    let action = match (button & !0b1_1100, button, pressed) {
+        (0..=2, ..32, true) => MouseAction::Press(button),
+        (0..=2, ..32, false) => MouseAction::Release(button),
+        (64, _, true) => MouseAction::WheelUp,
+        (65, _, true) => MouseAction::WheelDown,
+        _ => return None,
+    };
+    Some(Mouse {
+        at: (col, row),
+        action,
+    })
 }
 
 /// The number at the start of a field, up to its first colon.

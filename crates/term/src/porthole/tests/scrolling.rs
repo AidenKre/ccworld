@@ -56,6 +56,7 @@ fn state_of(rig: &Rig, window: u64) -> State {
             remote: Remote::new(path, uid),
             number: window,
             alternate: true,
+            cells: None,
             rows: 30,
             scrolled: false,
         }),

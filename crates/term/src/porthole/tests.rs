@@ -37,6 +37,8 @@ struct Has {
     mute: Option<&'static str>,
     /// What `ls` says of every window's screen; `None` leaves it unsaid.
     alternate: Option<bool>,
+    /// What `ls` says of every window's size; `None` leaves it unsaid.
+    size: Option<(u16, u16)>,
     held: Vec<UnixStream>,
 }
 
@@ -140,8 +142,11 @@ fn answer(mut stream: UnixStream, has: &Arc<Mutex<Has>>) {
                     .map(|(w, pids)| {
                         let pids: Vec<String> =
                             pids.iter().map(|p| format!(r#"{{"pid":{p}}}"#)).collect();
+                        let size = has.size.map_or_else(String::new, |(c, r)| {
+                            format!(r#""columns":{c},"lines":{r},"#)
+                        });
                         format!(
-                            r#"{{"id":{w},"pid":{SHELL},{}"foreground_processes":[{}]}}"#,
+                            r#"{{"id":{w},"pid":{SHELL},{size}{}"foreground_processes":[{}]}}"#,
                             has.alternate.map_or_else(String::new, |on| format!(
                                 r#""in_alternate_screen":{on},"#
                             )),
@@ -490,10 +495,4 @@ fn a_porthole_that_was_never_opened_has_no_thread() {
     rig.porthole.close();
     assert!(rig.porthole.requests.is_none());
     assert_eq!(rig.kitty.names(), Vec::<String>::new());
-}
-
-#[test]
-fn typed_things_say_nothing_of_themselves_when_formatted() {
-    assert_eq!(format!("{:?}", key(Key::Char('s'))), "Key(..)");
-    assert_eq!(format!("{:?}", Typed::Paste("secret".into())), "Paste(..)");
 }

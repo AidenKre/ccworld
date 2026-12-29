@@ -52,6 +52,30 @@ pub struct Caps {
     pub text_scale: bool,
 }
 
+/// What the mouse did, and where. Given only while the terminal is typing into another window
+/// ([`Terminal::set_typing`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mouse {
+    /// The cell under the pointer as (column, row), counted from 0.
+    pub at: (u16, u16),
+    /// What happened there.
+    pub action: MouseAction,
+}
+
+/// One thing a mouse does. A button's code is its number (0 left, 1 middle, 2 right) with 4
+/// added for Shift, 8 for Alt and 16 for Control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseAction {
+    /// A button went down.
+    Press(u8),
+    /// A button came up.
+    Release(u8),
+    /// The wheel was turned away from the person, towards what is above.
+    WheelUp,
+    /// The wheel was turned towards the person.
+    WheelDown,
+}
+
 /// Something that happened at the terminal, or the answer to a queued remote call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
@@ -65,6 +89,8 @@ pub enum Input {
     /// A paste that began while typing into another window: `Typed::Paste` of the whole of
     /// it, or `None` when it was too long or its end never came, and then none of it is given.
     WholePaste(Option<Typed>),
+    /// The mouse was used while typing into another window.
+    Mouse(Mouse),
     /// The answer to `Terminal::request_screen`, also given after keys were sent.
     Screen {
         /// The session's pid.

@@ -55,8 +55,8 @@ fn typing_asks_for_every_key_once_and_gives_it_back_once() {
     assert_eq!(written(), b"");
     kitty.set_typing(true);
     kitty.set_typing(true);
-    assert_eq!(written(), b"\x1b[>1u");
+    assert_eq!(written(), b"\x1b[>1u\x1b[?1006h\x1b[?1000h");
     kitty.set_typing(false);
     kitty.set_typing(false);
-    assert_eq!(written(), b"\x1b[<u");
+    assert_eq!(written(), b"\x1b[?1000l\x1b[?1006l\x1b[<u");
 }

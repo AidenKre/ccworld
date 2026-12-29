@@ -30,6 +30,8 @@ pub(super) struct Bound {
     pub(super) number: u64,
     /// Whether the window was on the alternate screen when last asked.
     pub(super) alternate: bool,
+    /// The window's size as (columns, lines) when last asked, if kitty said.
+    pub(super) cells: Option<(u16, u16)>,
     /// The rows of the screen last read.
     pub(super) rows: usize,
     /// Whether the program was scrolled from here and not yet put back.
@@ -41,10 +43,10 @@ impl Bound {
     /// notes which screen the window is on. False if not.
     fn look(&mut self, deadline: Duration) -> bool {
         let windows = self.remote.ls_window(self.id, deadline);
-        let found = windows
-            .ok()
-            .and_then(|w| window_of(&w, self.pid, Some(self.id)).map(on_alternate));
-        self.alternate = found.unwrap_or(false);
+        let found = windows.ok().and_then(|w| {
+            window_of(&w, self.pid, Some(self.id)).map(|w| (on_alternate(w), w.cells))
+        });
+        (self.alternate, self.cells) = found.unwrap_or((false, None));
         found.is_some()
     }
 }
@@ -242,12 +244,12 @@ impl State {
             // Window ids are counted per instance, and this may be another one.
             None => (p.remote.clone().ok_or(REMOTE_IS_OFF)?, None),
         };
-        let found = |w: &Window| (w.id, on_alternate(w));
+        let found = |w: &Window| (w.id, on_alternate(w), w.cells);
         let named = hint.and_then(|id| {
             let windows = remote.ls_window(id, p.deadline).ok()?;
             window_of(&windows, pid, Some(id)).map(found)
         });
-        let (id, alternate) = if let Some(named) = named {
+        let (id, alternate, cells) = if let Some(named) = named {
             named
         } else {
             let windows = remote.ls(p.deadline).map_err(|_| NO_ANSWER)?;
@@ -260,6 +262,7 @@ impl State {
             remote,
             number: self.last,
             alternate,
+            cells,
             rows: 0,
             scrolled: false,
         })
@@ -296,6 +299,18 @@ impl State {
                     return Err(PASTE_TOO_LONG);
                 }
                 remote.send_text(id, &pasted(text), true, deadline)
+            }
+            Typed::Click {
+                at,
+                button,
+                pressed,
+            } => {
+                let inside = bound.cells.is_some_and(|(c, r)| at.0 < c && at.1 < r);
+                if !(bound.alternate && inside) {
+                    self.bound = Some(bound);
+                    return Ok(());
+                }
+                remote.send_text(id, &click(*at, *button, *pressed), false, deadline)
             }
         };
         sent.map_err(|_| NO_ANSWER)?;
@@ -339,6 +354,14 @@ impl State {
         self.echo.sooner(Instant::now() + self.parts.settle);
         Ok(())
     }
+}
+
+/// A button going down or up on the cell `at`, as the SGR report a program reading the mouse
+/// gets.
+fn click(at: (u16, u16), button: u8, pressed: bool) -> String {
+    let (col, row) = (u32::from(at.0) + 1, u32::from(at.1) + 1);
+    let end = if pressed { 'M' } else { 'm' };
+    format!("\x1b[<{button};{col};{row}{end}")
 }
 
 /// `text` with no control character but newline, return and tab, so that nothing in it can

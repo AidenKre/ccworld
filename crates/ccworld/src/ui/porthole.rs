@@ -64,15 +64,35 @@ pub struct PortholeView<'a> {
     pub keys: Keys<'a>,
 }
 
+/// The box in a frame of (columns, rows), as left column, top row, columns and rows; `None`
+/// when the frame cannot hold it.
+fn box_of((cols, rows): (u16, u16)) -> Option<(u16, u16, u16, u16)> {
+    let w = cols.saturating_sub(2 * MARGIN_X).min(MAX_W);
+    let h = rows.saturating_sub(2 * MARGIN_Y).min(MAX_H);
+    (w >= MIN_W && h >= MIN_H).then(|| ((cols - w) / 2, (rows - h) / 2, w, h))
+}
+
+/// The cell of `screen`, as (column, row), that a box drawn `up` rows above its bottom shows
+/// at the frame's cell `at`; `None` outside the part of the box that shows the screen.
+pub fn cell_at(
+    frame: (u16, u16),
+    screen: &ScreenText,
+    up: usize,
+    at: (u16, u16),
+) -> Option<(u16, u16)> {
+    let (x, y, w, h) = box_of(frame)?;
+    let col = at.0.checked_sub(x + INSET).filter(|&c| c < w - 2 * INSET)?;
+    let line = usize::from(at.1.checked_sub(y + 1)?);
+    let rows = usize::from(h - 3);
+    let row = hidden_rows(screen, rows).saturating_sub(up) + line;
+    let shown = line < rows && row < used_rows(screen);
+    Some((col, u16::try_from(row).ok().filter(|_| shown)?))
+}
+
 /// Draws the box over `frame`, or nothing when the frame cannot hold it. Returns the box
 /// drawn, as left column, top row, columns and rows.
 pub fn draw(frame: &mut Frame, view: &PortholeView) -> Option<(u16, u16, u16, u16)> {
-    let w = frame.cols().saturating_sub(2 * MARGIN_X).min(MAX_W);
-    let h = frame.rows().saturating_sub(2 * MARGIN_Y).min(MAX_H);
-    if w < MIN_W || h < MIN_H {
-        return None;
-    }
-    let (x, y) = ((frame.cols() - w) / 2, (frame.rows() - h) / 2);
+    let (x, y, w, h) = box_of((frame.cols(), frame.rows()))?;
     clear_blocks(frame, (x, y), (w, h));
     draw_box(frame, (x, y), (w, h));
     let typing = view.keys == Keys::Type;
@@ -111,11 +131,7 @@ pub fn draw(frame: &mut Frame, view: &PortholeView) -> Option<(u16, u16, u16, u1
 fn key_line(view: &PortholeView, cut: Cut) -> (String, Tone) {
     let (mut line, tone) = match view.keys {
         Keys::Look => (look_line(view, cut), Tone::Quiet),
-        Keys::Type => (
-            "every key and paste goes to this session, Esc, q and Ctrl-C too · Ctrl-] stops typing"
-                .to_owned(),
-            Tone::Alert,
-        ),
+        Keys::Type => (type_line(view), Tone::Alert),
         Keys::Stopped(why) => (format!("typing stopped: {why} · Esc to go on"), Tone::Alert),
     };
     let rows: Vec<String> = [(cut.above, "above"), (cut.below, "below")]
@@ -135,6 +151,16 @@ fn key_line(view: &PortholeView, cut: Cut) -> (String, Tone) {
         line = format!("{line}{and} the right side");
     }
     (line, tone)
+}
+
+/// Where what is typed goes. Clicks are named only for a screen they are sent to.
+fn type_line(view: &PortholeView) -> String {
+    let what = if view.screen.is_some_and(|s| s.scrolls) {
+        "keys, pastes, clicks go to this session, Esc, q, Ctrl-C too"
+    } else {
+        "every key and paste goes to this session, Esc, q and Ctrl-C too"
+    };
+    format!("{what} · Ctrl-] stops typing")
 }
 
 /// What the keys do while looking.

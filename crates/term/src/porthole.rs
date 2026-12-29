@@ -73,6 +73,17 @@ pub enum Typed {
     Key(Key),
     /// A paste, whole, with its newlines and tabs and no other control character.
     Paste(String),
+    /// A mouse button going down or up on a cell. Sent only while the window is on the
+    /// alternate screen, where a program that reads the mouse is taken to be, and only for a
+    /// cell the window has.
+    Click {
+        /// The cell as (column, row) of the window's screen, counted from 0.
+        at: (u16, u16),
+        /// The button's code, as [`crate::MouseAction`] has it.
+        button: u8,
+        /// Down, or up.
+        pressed: bool,
+    },
 }
 
 impl std::fmt::Debug for Typed {
@@ -80,6 +91,7 @@ impl std::fmt::Debug for Typed {
         f.write_str(match self {
             Typed::Key(_) => "Key(..)",
             Typed::Paste(_) => "Paste(..)",
+            Typed::Click { .. } => "Click(..)",
         })
     }
 }

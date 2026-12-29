@@ -2,7 +2,7 @@
 //! modified forms of the older keys, and Alt as ESC where the terminal ignores the protocol.
 
 use super::*;
-use crate::{Base, Mods};
+use crate::{Base, Mods, Mouse, MouseAction};
 
 fn typing(bytes: &[u8]) -> Vec<Input> {
     let mut decoder = Decoder::new();
@@ -116,4 +116,36 @@ fn outside_typing_the_protocols_forms_mean_what_the_older_bytes_meant() {
         looking(b"\x1b\r"),
         [Input::Key(Key::Esc), Input::Key(Key::Enter)]
     );
+}
+
+#[test]
+fn a_mouse_report_gives_the_button_and_its_cell_from_zero() {
+    let cases: [(&[u8], (u16, u16), MouseAction); 6] = [
+        (b"\x1b[<0;1;1M", (0, 0), MouseAction::Press(0)),
+        (b"\x1b[<0;12;7m", (11, 6), MouseAction::Release(0)),
+        (b"\x1b[<2;300;60M", (299, 59), MouseAction::Press(2)),
+        (b"\x1b[<16;3;4M", (2, 3), MouseAction::Press(16)),
+        (b"\x1b[<64;5;6M", (4, 5), MouseAction::WheelUp),
+        (b"\x1b[<65;5;6M", (4, 5), MouseAction::WheelDown),
+    ];
+    for (bytes, at, action) in cases {
+        let got = typing(bytes);
+        assert_eq!(got, [Input::Mouse(Mouse { at, action })], "{bytes:?}");
+    }
+}
+
+#[test]
+fn a_mouse_report_of_anything_else_gives_nothing_and_leaks_no_key() {
+    for bytes in [
+        &b"\x1b[<32;5;6M"[..],
+        b"\x1b[<66;5;6M",
+        b"\x1b[<3;5;6M",
+        b"\x1b[<0;0;6M",
+        b"\x1b[<0;5;0M",
+        b"\x1b[<0;5M",
+        b"\x1b[<999;5;6M",
+        b"\x1b[<64;5;6m",
+    ] {
+        assert_eq!(typing(bytes), [], "{bytes:?}");
+    }
 }

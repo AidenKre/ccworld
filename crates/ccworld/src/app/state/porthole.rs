@@ -22,6 +22,7 @@ use crate::ui::compose::{Fit, fit};
 use crate::ui::porthole::{self, Keys, PortholeView};
 use crate::ui::text::ship_label;
 
+mod mouse;
 mod scroll;
 
 /// Milliseconds between reads of a screen that is changing: 12 a second. Less than a tick, so
@@ -74,6 +75,8 @@ pub(crate) struct Porthole {
     typing: Typing,
     /// Where the box looks.
     view: scroll::View,
+    /// The mouse button down on the session's screen.
+    held: mouse::Held,
     /// What the box shows has changed and is owed a frame.
     echo: bool,
 }
@@ -116,6 +119,7 @@ impl App {
             every_ms: BUSY_MS,
             typing: Typing::Off,
             view: scroll::View::default(),
+            held: None,
             echo: false,
         });
     }
@@ -154,6 +158,7 @@ impl App {
                     && !unseen
                 {
                     open.go_live(term);
+                    open.held = None;
                     open.typing = Typing::On(window);
                     term.set_typing(true);
                 }
@@ -182,6 +187,8 @@ impl App {
             term.set_typing(false);
         } else {
             open.every_ms = BUSY_MS;
+            // Typing is seen at the bottom, as in a terminal.
+            open.echo |= std::mem::take(&mut open.view.up) > 0;
             term.send_typed(open.pid, window, Typed::Key(key));
         }
     }
@@ -209,6 +216,7 @@ impl App {
     pub(super) fn porthole_input(&mut self, input: &Input, term: &mut dyn Terminal, now_ms: u64) {
         match input {
             Input::WholePaste(paste) => self.type_paste(paste.as_ref(), term),
+            Input::Mouse(mouse) => self.type_mouse(*mouse, term),
             Input::Screen { pid, result } => self.porthole_screen(*pid, result, term, now_ms),
             Input::SendFailed { pid, why } => self.porthole_not_sent(*pid, why, term),
             Input::Resize { cols, rows } if fit(*cols, *rows) == Fit::TooSmall => {

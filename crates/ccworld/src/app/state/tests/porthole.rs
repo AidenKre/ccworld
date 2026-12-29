@@ -10,6 +10,7 @@ use crate::debug::Level;
 use crate::debug::capture::capture;
 
 mod keeper;
+mod mouse;
 mod scrolling;
 
 /// "c", blocked on a permission.

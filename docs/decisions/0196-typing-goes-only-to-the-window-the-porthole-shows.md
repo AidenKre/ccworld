@@ -1,7 +1,7 @@
 # 0196. Typing goes only to the window the porthole shows
 
 Date: 2026-12-24
-Status: accepted; amended by 0232
+Status: accepted; amended by 0232 and 0234
 
 ## Context
 
