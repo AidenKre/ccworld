@@ -7,6 +7,7 @@ use ccworld_term::{Cell, Frame, Input, Key, Notification, Terminal};
 
 use super::*;
 use crate::app::fake::FakeTerminal;
+use crate::app::state::NOBODY_WAITS;
 use crate::model::types::Activity;
 
 const NOW: u64 = 1_700_000_000_000;
@@ -192,6 +193,8 @@ fn the_picture_says_it_is_a_demo_and_what_to_run_next() {
 fn enter_says_there_is_no_window_and_the_session_screens_say_they_are_not_here() {
     for (key, said) in [
         (Key::Enter, NO_WINDOW),
+        (Key::Char('p'), NOT_HERE),
+        (Key::Char('n'), NOBODY_WAITS),
         (Key::Char('s'), NOT_HERE),
         (Key::Char('u'), NOT_HERE),
         (Key::Char('w'), NOT_HERE),
@@ -304,4 +307,80 @@ fn a_resized_window_is_drawn_at_its_new_size() {
     demo.tick(&mut term, NOW + 200).unwrap();
     let frame = term.frames.last().unwrap();
     assert_eq!((frame.cols(), frame.rows()), (200, 60));
+}
+
+/// A demo `t_ms` into its story that has drawn once on a window of `size`.
+fn drawn_at(t_ms: u64, size: (u16, u16)) -> (Demo, FakeTerminal) {
+    let mut term = FakeTerminal {
+        size,
+        ..FakeTerminal::default()
+    };
+    let mut demo = Demo::new(0);
+    demo.anim_ms = t_ms;
+    demo.tick(&mut term, NOW).unwrap();
+    (demo, term)
+}
+
+fn press(demo: &mut Demo, term: &FakeTerminal, key: Key) {
+    demo.handle(&Input::Key(key), term.size, NOW);
+}
+
+/// The text of the last frame after a tick at `now_ms`.
+fn after(demo: &mut Demo, term: &mut FakeTerminal, now_ms: u64) -> String {
+    demo.tick(term, now_ms).unwrap();
+    text(term.frames.last().unwrap())
+}
+
+#[test]
+fn n_goes_to_the_next_one_that_needs_you_and_switches_to_nothing() {
+    // Twenty seconds in, one ship asks, one burns and one is done.
+    let (mut demo, term) = drawn_at(20_000, (136, 40));
+    let mut visited = vec![demo.selection.get().unwrap().to_string()];
+    for _ in 0..3 {
+        press(&mut demo, &term, Key::Char('n'));
+        visited.push(demo.selection.get().unwrap().to_string());
+    }
+    let want = [
+        "demo-star-atlas",
+        "demo-tide-tables",
+        "demo-weather-bot",
+        "demo-star-atlas",
+    ];
+    assert_eq!(visited, want);
+    assert_eq!(demo.flash, None);
+    assert!(term.switches.is_empty());
+}
+
+#[test]
+fn the_question_mark_opens_the_legend_and_q_closes_it_without_quitting() {
+    let (mut demo, mut term) = drawn_at(20_000, (136, 40));
+    let selected = demo.selection.clone();
+    for close in [Key::Char('q'), Key::Char('?'), Key::Esc] {
+        press(&mut demo, &term, Key::Char('?'));
+        let shown = after(&mut demo, &mut term, NOW);
+        assert!(shown.contains("What you see"), "{shown}");
+        // The porthole's keys are not the demo's.
+        assert!(!shown.contains("porthole"), "{shown}");
+        // A snow frame would draw over the box, and keys do not reach the map behind it.
+        assert!(demo.held.is_none());
+        for key in [Key::Tab, Key::Char('n'), Key::Char('p'), Key::Enter] {
+            press(&mut demo, &term, key);
+        }
+        assert_eq!((&demo.selection, demo.flash), (&selected, None));
+        press(&mut demo, &term, close);
+        assert!(!after(&mut demo, &mut term, NOW).contains("What you see"));
+        assert!(!demo.quit, "{close:?}");
+        assert!(demo.held.is_some());
+    }
+}
+
+#[test]
+fn control_c_quits_from_the_legend_and_so_does_q_once_the_window_is_too_small() {
+    for (key, size) in [(Key::CtrlC, (136, 40)), (Key::Char('q'), (80, 24))] {
+        let (mut demo, mut term) = drawn_at(0, (136, 40));
+        press(&mut demo, &term, Key::Char('?'));
+        term.size = size;
+        press(&mut demo, &term, key);
+        assert!(demo.quit, "{key:?}");
+    }
 }

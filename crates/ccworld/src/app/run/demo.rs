@@ -16,9 +16,10 @@ use super::TICK_MS;
 use super::redraw::{KeyFrames, key_frame_ms};
 use super::snowing::SnowFrames;
 use crate::app::sight::Sight;
-use crate::app::state::{FLASH_MS, dir_of};
+use crate::app::state::{FLASH_MS, NOBODY_WAITS, dir_of};
 use crate::prefs::Prefs;
 use crate::ui::compose::{ComposeInput, Composer, Fit, fit};
+use crate::ui::legend;
 use crate::ui::select::Selection;
 use crate::ui::text::LocalTime;
 
@@ -42,6 +43,8 @@ struct Demo {
     /// Seconds the local time is east of UTC.
     offset_s: i32,
     quit: bool,
+    /// The legend is open over the picture, and keys go to it.
+    legend: bool,
     /// The wall clock of the last tick; none before the first.
     at_ms: Option<u64>,
     /// How far the story and the animation have run.
@@ -68,11 +71,17 @@ impl Demo {
         let Input::Key(key) = *input else {
             return;
         };
+        // A window too small for the picture shows no legend, so there `q` quits.
+        let room = fit(size.0, size.1) != Fit::TooSmall;
+        if self.legend && room && key != Key::CtrlC {
+            self.legend = !legend::closes(key);
+            return;
+        }
         if matches!(key, Key::Char('q') | Key::Esc | Key::CtrlC) {
             self.quit = true;
             return;
         }
-        if fit(size.0, size.1) == Fit::TooSmall {
+        if !room {
             return;
         }
         if let Some(dir) = dir_of(key) {
@@ -86,9 +95,15 @@ impl Demo {
                 let view = fleet(self.anim_ms, now_ms);
                 self.selection.step_queue(key == Key::Tab, &view);
             }
+            Key::Char('n') => {
+                if !self.selection.step_waiting(&fleet(self.anim_ms, now_ms)) {
+                    self.flash = Some((NOBODY_WAITS, now_ms));
+                }
+            }
             Key::Char('L') => self.selection.toggle_lighthouse(),
+            Key::Char('?') => self.legend = true,
             Key::Enter => self.flash = Some((NO_WINDOW, now_ms)),
-            Key::Char('r' | 's' | 'u' | 'w') => self.flash = Some((NOT_HERE, now_ms)),
+            Key::Char('p' | 'r' | 's' | 'u' | 'w') => self.flash = Some((NOT_HERE, now_ms)),
             _ => {}
         }
     }
@@ -146,16 +161,24 @@ impl Demo {
         let (cols, rows) = term.size();
         self.snow_ms = self.snow_ms.max(self.anim_ms);
         let held = self.held.take();
-        let frame = self
+        let mut frame = self
             .composer
             .compose_snowed_into(&input, self.snow_ms, cols, rows, held);
+        let boxed = self.legend && fit(cols, rows) != Fit::TooSmall;
+        if boxed {
+            let open = legend::Open { porthole: false };
+            if let Some(area) = legend::draw(&mut frame, open) {
+                self.composer.cover(area);
+            }
+        }
         term.set_sprites(if pictures {
             self.composer.sprites()
         } else {
             Vec::new()
         });
         let shown = term.present(&frame);
-        let patched = self.composer.snow().is_fast() && fit(cols, rows) == Fit::Fits;
+        // A snow frame patches the picture alone, so none follows a frame with a box.
+        let patched = self.composer.snow().is_fast() && fit(cols, rows) == Fit::Fits && !boxed;
         self.held = patched.then_some(frame);
         shown
     }

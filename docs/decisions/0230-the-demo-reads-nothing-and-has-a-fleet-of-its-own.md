@@ -30,5 +30,5 @@ function of time, in a loop of its own.
 ## Consequences
 The demo does not learn whether its tab is hidden, which takes remote control (0099), so it
 goes on drawing behind another tab. It stops for a terminal that does not read (0190) and in a
-window too small, as a run does. Keys that open a screen about real sessions say they are not
-part of it. A change to how a run draws a frame has to be looked at in the demo's loop too.
+window too small, as a run does. `n` and `?` work as in a run. Keys that open a screen about real
+sessions, the porthole among them, say they are not part of it. A change to how a run draws a frame has to be looked at in the demo's loop too.
