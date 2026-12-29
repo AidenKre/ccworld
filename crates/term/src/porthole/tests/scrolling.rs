@@ -2,6 +2,7 @@
 //! window is put back to its live end.
 
 use super::super::bound::Bound;
+use super::super::echo::Echo;
 use super::super::scroll::{MOST_LINES, MOST_PAGES, Pending, page_keys, wheel};
 use super::*;
 
@@ -59,7 +60,7 @@ fn state_of(rig: &Rig, window: u64) -> State {
             scrolled: false,
         }),
         last: window,
-        echo: None,
+        echo: Echo::default(),
         waiting: VecDeque::new(),
         settling: VecDeque::new(),
         seen: 0,

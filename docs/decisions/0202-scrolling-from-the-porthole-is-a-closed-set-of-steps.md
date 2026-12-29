@@ -1,7 +1,7 @@
 # 0202. Scrolling from the porthole is a closed set of steps, undone on the way out
 
 Date: 2026-12-26
-Status: accepted
+Status: accepted; amended by 0233
 
 ## Context
 

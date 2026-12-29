@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use super::echo::Echo;
 use super::scroll::{self, Pending, Scroll, TO_END};
 use super::{
     MAX_PASTE, MOVED, NO_ANSWER, NO_WINDOW, PASTE_TOO_LONG, PortholeParts, REMOTE_IS_OFF, Request,
@@ -70,8 +71,8 @@ pub(super) struct State {
     pub(super) bound: Option<Bound>,
     /// The number of the latest binding.
     pub(super) last: u64,
-    /// When to read the screen again after a send.
-    pub(super) echo: Option<Instant>,
+    /// The reads owed after a send.
+    pub(super) echo: Echo,
     /// Requests taken off the channel and not yet done.
     pub(super) waiting: VecDeque<Request>,
     /// Scroll steps done but perhaps not yet drawn: when each was, and its ticket.
@@ -83,7 +84,7 @@ pub(super) struct State {
 impl State {
     pub(super) fn run(mut self, requests: &Receiver<Request>) {
         loop {
-            let request = match (self.waiting.pop_front(), self.echo) {
+            let request = match (self.waiting.pop_front(), self.echo.due) {
                 (Some(request), _) => Ok(request),
                 (None, None) => requests.recv().map_err(|_| RecvTimeoutError::Disconnected),
                 (None, Some(at)) => {
@@ -91,10 +92,7 @@ impl State {
                 }
             };
             let answer = match request {
-                Ok(Request::Read(pid)) => {
-                    self.echo = None;
-                    Some(self.read(pid))
-                }
+                Ok(Request::Read(pid)) => self.read(pid, true),
                 Ok(Request::Send { pid, window, what }) => self
                     .send(pid, window, &what)
                     .err()
@@ -113,12 +111,16 @@ impl State {
                 }
                 Ok(Request::Close) => {
                     self.let_go();
-                    self.echo = None;
+                    self.echo.drop_all();
                     None
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    self.echo = None;
-                    self.bound.as_ref().map(|b| b.pid).map(|pid| self.read(pid))
+                    if let Some(pid) = self.bound.as_ref().map(|b| b.pid) {
+                        self.read(pid, false)
+                    } else {
+                        self.echo.drop_all();
+                        None
+                    }
                 }
                 Err(RecvTimeoutError::Disconnected) => break,
             };
@@ -180,12 +182,25 @@ impl State {
     }
 
     /// The screen of `pid`'s window as an `Input::Screen`, binding to it first if need be.
-    fn read(&mut self, pid: u32) -> Input {
+    /// `None` for one read by itself that holds nothing new. `asked` says the app asked.
+    fn read(&mut self, pid: u32, asked: bool) -> Option<Input> {
+        let begun = Instant::now();
+        let settle = self.parts.settle;
         let result = self.screen(pid);
-        if result.is_err() {
+        if let Ok(screen) = &result {
+            let pass = self.echo.read(screen, begun, settle, asked);
+            // A step not yet drawn is owed a read once it is, whatever ended the others.
+            if let Some(&(at, _)) = self.settling.front() {
+                self.echo.sooner(at + settle);
+            }
+            if !pass {
+                return None;
+            }
+        } else {
             self.let_go();
+            self.echo.drop_all();
         }
-        Input::Screen { pid, result }
+        Some(Input::Screen { pid, result })
     }
 
     fn screen(&mut self, pid: u32) -> Result<ScreenText, &'static str> {
@@ -286,7 +301,7 @@ impl State {
         sent.map_err(|_| NO_ANSWER)?;
         bound.scrolled |= bound.alternate && matches!(what, Typed::Key(Key::PageUp));
         self.bound = Some(bound);
-        self.echo = Instant::now().checked_add(self.parts.settle);
+        self.echo.sent(Instant::now(), self.parts.settle);
         Ok(())
     }
 
@@ -321,8 +336,7 @@ impl State {
         bound.scrolled = steps != Pending::End;
         self.bound = Some(bound);
         // Not put off by each further step, so that a long scroll is seen as it goes.
-        let due = Instant::now().checked_add(self.parts.settle);
-        self.echo = self.echo.or(due);
+        self.echo.sooner(Instant::now() + self.parts.settle);
         Ok(())
     }
 }

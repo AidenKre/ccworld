@@ -19,6 +19,7 @@ use super::*;
 use crate::pane::ScreenText;
 use crate::testutil::TempDir;
 
+mod echo;
 mod held;
 mod scrolling;
 
@@ -186,6 +187,15 @@ struct Rig {
 /// A porthole over one fake kitty, for sessions 100 and 200 whose environments name
 /// windows 3 and 4.
 fn rig(main_socket: bool) -> Rig {
+    rig_with(main_socket, Duration::from_millis(30))
+}
+
+/// [`rig`] with a main socket, settling after `settle`.
+fn rig_settling(settle: Duration) -> Rig {
+    rig_with(true, settle)
+}
+
+fn rig_with(main_socket: bool, settle: Duration) -> Rig {
     let dir = TempDir::new("porthole");
     let path = dir.path().join("kitty-1");
     let kitty = Kitty::serve(&path);
@@ -205,7 +215,7 @@ fn rig(main_socket: bool) -> Rig {
         own_uid: uid,
         reply: tx,
         deadline: Duration::from_millis(300),
-        settle: Duration::from_millis(30),
+        settle,
     });
     kitty.window(3, &[100]);
     kitty.window(4, &[200]);

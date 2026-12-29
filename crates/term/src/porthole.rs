@@ -10,6 +10,9 @@
 //! any other. Any failure drops the binding, which refuses every send still queued for it;
 //! nothing is ever tried twice.
 //!
+//! After a send it reads again by itself, soon and at short steps, until the screen shows a
+//! change.
+//!
 //! The program in the window is asked to scroll only while the window is on the alternate
 //! screen, and steps still waiting go as one send. A window this scrolled is put back to its
 //! live end, once, before it is let go.
@@ -32,6 +35,7 @@ use crate::{Input, Key};
 use bound::State;
 
 mod bound;
+mod echo;
 mod scroll;
 pub use scroll::Scroll;
 
@@ -40,7 +44,8 @@ mod tests;
 
 /// The longest one read or one send may take, the check of the window included.
 pub const DEADLINE: Duration = Duration::from_millis(500);
-/// How long after a send the screen is read again, so that the program has drawn it.
+/// How long after a send the screen is read the last time of those made by itself, so that the
+/// program has drawn it; earlier reads come at short steps until it has.
 pub const SETTLE: Duration = Duration::from_millis(60);
 /// The most bytes of one paste sent: kitty drops a command over 64 KiB, and base64 takes a
 /// third more.
@@ -211,7 +216,7 @@ impl Porthole {
                 parts,
                 bound: None,
                 last: 0,
-                echo: None,
+                echo: echo::Echo::default(),
                 waiting: VecDeque::new(),
                 settling: VecDeque::new(),
                 seen: 0,

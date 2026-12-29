@@ -437,9 +437,17 @@ pub fn run(
         let gap = key_frame_ms(term.size());
         let retry = keys.retry_ms(term);
         let wait = snow.cut(keys.cut(next.saturating_sub(now), now, gap, retry), now);
+        let wait = app
+            .porthole_wait(term, now)
+            .map_or(wait, |due| wait.min(due));
         for input in term.poll_input(Duration::from_millis(wait)) {
-            keys.note(&input);
+            // A key for another session changes nothing here, and a frame drawn for it would
+            // hold back the frame that shows what it did there.
+            let typed = app.porthole_typing() && matches!(input, Input::Key(_));
             app.handle_polled(&input, sources, term, clock());
+            if !(typed && app.porthole_typing()) {
+                keys.note(&input);
+            }
             // What was typed shows without waiting for the next tick.
             if app.take_echo() {
                 keys.owe();
@@ -449,6 +457,7 @@ pub fn run(
             return Ok(());
         }
         let now = clock();
+        app.porthole_read_soon(term, now);
         if app.sight.redraw_due() {
             next = now;
         }
