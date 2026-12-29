@@ -1,7 +1,7 @@
 //! `ccworld demo` end to end over a fake terminal: that it leaves no file behind, what the
 //! terminal is told, and how it ends.
 
-use ccworld_term::without_remote;
+use ccworld_term::{Cell as Drawn, without_remote};
 
 use super::*;
 
@@ -107,4 +107,56 @@ fn demo_takes_no_argument() {
         "{}",
         done.err
     );
+}
+
+#[test]
+fn a_demo_with_only_one_end_on_a_terminal_does_not_open_it() {
+    for (stdin_tty, stdout_tty) in [(true, false), (false, true)] {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = run_args(
+            &["demo".to_string()],
+            &mut Ctx {
+                env: BTreeMap::new(),
+                stdin: &mut io::empty(),
+                stdout: &mut out,
+                stderr: &mut err,
+                now_ms: &|| 1_700_000_000_000,
+                exe: PathBuf::from("/opt/bin/ccworld"),
+                uid: 1,
+                stdin_tty,
+                stdout_tty,
+                proc_exists: false,
+                open: &no_terminal,
+                end_by_signal: &|_| {},
+            },
+        );
+        let err = String::from_utf8(err).unwrap();
+        assert!(err.contains("needs a terminal"), "{err}");
+        assert_eq!(code, 0);
+    }
+}
+
+#[test]
+fn the_reset_times_are_in_the_zone_date_gives() {
+    let dir = TempDir::new("demo-zone");
+    let date = dir.write("bin/date", "#!/bin/sh\n[ \"$1\" = +%z ] && echo +0200\n");
+    fs::set_permissions(&date, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut env = nowhere(&dir);
+    let bin = dir.path().join("bin").display().to_string();
+    env.insert("PATH".to_string(), bin);
+    let shared = script(quit_after_one_tick());
+    shared.term.borrow_mut().size = (136, 40);
+    let (done, _) = demo(env, &shared);
+    assert_eq!(done.code, 0, "{}", done.err);
+    let term = shared.term.borrow();
+    let frame = term.frames.last().unwrap();
+    let shown: String = (0..frame.rows())
+        .flat_map(|row| (0..frame.cols()).map(move |col| (col, row)))
+        .filter_map(|(col, row)| match frame.get(col, row) {
+            Some(Drawn::Glyph { ch, .. } | Drawn::Scaled { ch, .. }) => Some(ch),
+            _ => None,
+        })
+        .collect();
+    // 22:13:20 UTC; the five-hour window resets three hours later.
+    assert!(shown.contains("resets 03:13"), "{shown}");
 }

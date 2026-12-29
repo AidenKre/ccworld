@@ -208,6 +208,16 @@ impl Demo {
     }
 }
 
+/// When the tick after the one that fell due at `due_ms` and ran at `now_ms` falls due. One more
+/// than a tick behind starts the count again, rather than making up what was missed.
+fn next_due(due_ms: u64, now_ms: u64) -> u64 {
+    if now_ms - due_ms > TICK_MS {
+        now_ms + TICK_MS
+    } else {
+        due_ms + TICK_MS
+    }
+}
+
 /// Plays the demo on `term` until the person quits, a signal arrives, `max_ticks` ticks have
 /// run or a frame cannot be presented. Ticks, frames for keys and snow frames fall due as in
 /// [`super::run`]; `clock` gives milliseconds since the epoch, and `offset_s` how far east of
@@ -245,11 +255,7 @@ pub fn run(
                 keys.shown();
             }
             snow.after_tick(clock(), demo.held.is_some());
-            next = if now - next > TICK_MS {
-                now + TICK_MS
-            } else {
-                next + TICK_MS
-            };
+            next = next_due(next, now);
             ticks += 1;
             if max_ticks.is_some_and(|m| ticks >= m) {
                 return Ok(());

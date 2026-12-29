@@ -6,7 +6,7 @@ use ccworld_term::{OpenArgs, without_remote};
 
 use super::{Ctx, fail, program, say, status, usage};
 use crate::app::run::demo::run;
-use crate::clock::{Offsets, system_date};
+use crate::clock::{parse_offset, system_date};
 
 /// Plays the demo until the person quits or a signal arrives; without a terminal, says so and
 /// prints the usage text, as a run does.
@@ -30,8 +30,8 @@ pub(super) fn demo(ctx: &mut Ctx) -> u8 {
         Err(e) => return fail(ctx, &format!("ccworld: {e}")),
     };
     let path = program(&ctx.env, "date");
-    let date = move |args: &[&str]| system_date(path.as_deref(), args);
-    let offset_s = Offsets::new().current((ctx.now_ms)() / 1000, &date);
+    let said = system_date(path.as_deref(), &["+%z"]);
+    let offset_s = said.and_then(|s| parse_offset(&s)).unwrap_or(0);
     let result = run(term.as_mut(), ctx.now_ms, offset_s, None);
     let signalled = term.signalled();
     // The terminal goes back before anything is written to standard error.

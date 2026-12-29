@@ -88,6 +88,10 @@ struct Timed<'a> {
     stalled: (u64, u64),
     /// When each whole frame was presented.
     shown_at: Vec<u64>,
+    /// How long each wait for input was asked to be.
+    waits: Vec<u64>,
+    /// The clock time at which the wall clock steps back, and by how much; once.
+    step_back: Option<(u64, u64)>,
 }
 
 impl<'a> Timed<'a> {
@@ -101,6 +105,8 @@ impl<'a> Timed<'a> {
             clock,
             stalled: (0, 0),
             shown_at: Vec::new(),
+            waits: Vec::new(),
+            step_back: None,
         }
     }
 }
@@ -114,6 +120,7 @@ impl Terminal for Timed<'_> {
     }
     fn poll_input(&mut self, wait: Duration) -> Vec<Input> {
         let waited = u64::try_from(wait.as_millis()).unwrap();
+        self.waits.push(waited);
         let inputs = self.fake.poll_input(wait);
         let waited = if inputs.is_empty() {
             waited
@@ -121,10 +128,13 @@ impl Terminal for Timed<'_> {
             waited.min(10)
         };
         self.clock.set(self.clock.get() + waited);
+        if let Some((_, by)) = self.step_back.take_if(|(at, _)| self.clock.get() >= *at) {
+            self.clock.set(self.clock.get() - by);
+        }
         inputs
     }
     fn present(&mut self, frame: &Frame) -> io::Result<()> {
-        self.shown_at.push(self.clock.get() - NOW);
+        self.shown_at.push(self.clock.get().saturating_sub(NOW));
         self.fake.present(frame)
     }
     fn present_touched(&mut self, frame: &Frame, cells: &[(u16, u16)]) -> io::Result<()> {
@@ -132,7 +142,7 @@ impl Terminal for Timed<'_> {
     }
     fn keeping_up(&mut self) -> bool {
         let (from, to) = self.stalled;
-        !(from..to).contains(&(self.clock.get() - NOW))
+        !(from..to).contains(&self.clock.get().saturating_sub(NOW))
     }
     fn notify(&mut self, n: &Notification) -> io::Result<()> {
         self.fake.notify(n)
@@ -348,7 +358,7 @@ fn n_goes_to_the_next_one_that_needs_you_and_switches_to_nothing() {
     ];
     assert_eq!(visited, want);
     assert_eq!(demo.flash, None);
-    assert!(term.switches.is_empty());
+    assert_eq!(term.switches, [] as [u32; 0]);
 }
 
 #[test]
@@ -382,5 +392,81 @@ fn control_c_quits_from_the_legend_and_so_does_q_once_the_window_is_too_small() 
         term.size = size;
         press(&mut demo, &term, key);
         assert!(demo.quit, "{key:?}");
+    }
+}
+
+#[test]
+fn tab_goes_forwards_through_those_that_need_you_and_back_tab_backwards() {
+    let (mut demo, term) = drawn_at(20_000, (136, 40));
+    let mut visited = Vec::new();
+    for key in [Key::Tab, Key::BackTab, Key::BackTab] {
+        press(&mut demo, &term, key);
+        visited.push(demo.selection.get().unwrap().to_string());
+    }
+    let want = ["demo-tide-tables", "demo-star-atlas", "demo-weather-bot"];
+    assert_eq!(visited, want);
+}
+
+#[test]
+fn what_was_said_is_gone_exactly_when_its_time_is_up() {
+    let (mut demo, mut term) = drawn_at(0, (136, 40));
+    press(&mut demo, &term, Key::Enter);
+    assert!(after(&mut demo, &mut term, NOW + FLASH_MS - 1).contains(NO_WINDOW));
+    assert!(!after(&mut demo, &mut term, NOW + FLASH_MS).contains(NO_WINDOW));
+}
+
+#[test]
+fn a_frame_is_held_only_where_a_snow_frame_may_patch_it() {
+    let (demo, _) = drawn_at(0, (136, 40));
+    assert!(demo.held.is_some());
+    let (small, _) = drawn_at(0, (80, 24));
+    assert!(small.held.is_none());
+    let (mut demo, mut term) = drawn_at(0, (136, 40));
+    demo.composer.set_snow(crate::world::snowfall::Snow::Off);
+    demo.tick(&mut term, NOW + TICK_MS).unwrap();
+    assert!(demo.held.is_none());
+}
+
+#[test]
+fn a_snow_frame_is_at_the_moment_it_is_drawn() {
+    let (mut demo, mut term) = drawn_at(1_000, (136, 40));
+    demo.snow_frame(&mut term, NOW + 70).unwrap();
+    assert_eq!(demo.snow_ms, 1_070);
+}
+
+#[test]
+fn a_tick_up_to_a_tick_late_keeps_the_beat_and_a_later_one_starts_it_again() {
+    let due = NOW;
+    let ran = [due, due + TICK_MS, due + TICK_MS + 1];
+    let want = [due + TICK_MS, due + TICK_MS, due + 2 * TICK_MS + 1];
+    assert_eq!(ran.map(|now| next_due(due, now)), want);
+}
+
+#[test]
+fn no_wait_is_longer_than_a_tick_after_the_clock_steps_back() {
+    let clock = Clock::new(NOW);
+    let mut term = Timed::new(&clock, (136, 40));
+    term.step_back = Some((NOW + 300, 60_000));
+    run(&mut term, &|| clock.get(), 0, Some(5)).unwrap();
+    assert!(term.step_back.is_none());
+    let longest = term.waits.iter().max().copied();
+    assert_eq!(longest, Some(TICK_MS));
+}
+
+#[test]
+fn only_a_ship_at_work_has_a_rate_a_turn_and_a_task() {
+    // Twenty seconds in, some ships are at work and some are not.
+    for ship in fleet(20_000, NOW).ships {
+        let working = ship.activity == Activity::Working;
+        assert_eq!(
+            (
+                ship.tokens_per_min > 0,
+                ship.turn_started_ms.is_some(),
+                ship.doing.is_some()
+            ),
+            (working, working, working),
+            "{}",
+            ship.name
+        );
     }
 }
