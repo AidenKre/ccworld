@@ -11,8 +11,8 @@ about what the whole app retires in two seconds.
 
 ## Decision
 - Where it takes the program, the footprint is read every 11 samples, about 330 times an hour.
-  Eleven is odd so that thinning, which drops every second old sample, takes every second
-  reading and not all of them. Where `/proc` has it, every sample reads it.
+  Where `/proc` has it, every sample reads it. Thinning keeps readings spread over time
+  (0235).
 - A sample that read it carries `footprint`. The time of a call that started the program is
   kept out of `self_wall_us`, in `self_footprint_wall_total_us`: the report takes `self_wall_us`
   off the process's CPU, and the wait for another program would make the CPU read lower than it
