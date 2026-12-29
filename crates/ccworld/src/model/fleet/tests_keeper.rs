@@ -131,3 +131,40 @@ fn the_view_says_whether_the_user_started_the_keeper() {
     f.update(&with_keeper(START + 1, &files, vec![]));
     assert!(!f.view(START + 1).keeper_adopted);
 }
+
+/// The event `name` of the subagent `agent` of session `id` at `ts_ms`.
+fn agent_ev(id: &str, ts_ms: u64, name: &str, agent: &str) -> EventLine {
+    EventLine {
+        agent_id: Some(agent.to_owned()),
+        ..ev(id, ts_ms, name)
+    }
+}
+
+#[test]
+fn the_keepers_count_is_its_own_running_subagents_from_their_hooks() {
+    let files = [file("k", KEEPER, true, 1), file("s", 7, true, 2)];
+    let mut f = fleet();
+    let count = |f: &mut Fleet, at: u64, events: Vec<EventLine>| {
+        f.update(&with_keeper(at, &files, events));
+        f.view(at).keeper.map(|k| k.subagents)
+    };
+    // Agents that started before ccworld did are told by the lines it replays.
+    let running = ["a", "b", "c"].map(|a| agent_ev("k", START - 60_000, "SubagentStart", a));
+    let theirs = agent_ev("s", START - 60_000, "SubagentStart", "z");
+    let mut first = running.to_vec();
+    first.push(theirs);
+    assert_eq!(count(&mut f, START, first), Some(3));
+    let stopped = agent_ev("k", START + 1, "SubagentStop", "a");
+    assert_eq!(count(&mut f, START + 1, vec![stopped]), Some(2));
+    // A turn that ends with agents still running keeps naming them.
+    let ended = EventLine {
+        background_tasks: 2,
+        ..ev("k", START + 2, "Stop")
+    };
+    assert_eq!(count(&mut f, START + 2, vec![ended]), Some(2));
+    let done = ev("k", START + 3, "Stop");
+    let prompt = ev("k", START + 3, "UserPromptSubmit");
+    assert_eq!(count(&mut f, START + 3, vec![prompt, done]), Some(0));
+    f.update(&with_keeper(START + 4, &[file("s", 7, true, 2)], vec![]));
+    assert_eq!(f.view(START + 4).keeper, None, "it ended");
+}

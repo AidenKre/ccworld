@@ -1,0 +1,231 @@
+//! The hand-drawn pixel grids of the snowy owl: five wing positions for each of five drawn
+//! headings, and the owl sitting. East is seen from the side and a little above, so a beat
+//! swings the wing from above the back to below the belly; north shows the back of the head and
+//! south the face, with the wings to either side; the two diagonals lean between them, the wing
+//! toward the far side of the turn raised. Every picture that shows the face shows both eyes, a
+//! feather apart with feathers round each, as the owl turns its face to the viewer. The north
+//! pictures show none. `A` marks the feather the lantern hangs under; see `sprite.rs` for the
+//! other letters.
+//!
+//! Must not know: anything but the pictures.
+
+/// One picture: its rows, top first.
+pub(super) type Grid = &'static [&'static str];
+
+/// The flying owl by drawn heading (E, NE, N, SE, S) and wings (up, raised, level, low, down).
+pub(super) const FLYING: [[Grid; 5]; 5] = [
+    [
+        &[
+            ".d.......",
+            ".WW......",
+            "..WW.WWW.",
+            "..WWWyWyW",
+            ".dWWWWWW.",
+            "...ggg...",
+            "....A....",
+        ],
+        &[
+            ".dW......",
+            "..WW.WWW.",
+            "...WWyWyW",
+            ".dWWWWWW.",
+            "...ggg...",
+            "....A....",
+        ],
+        &[
+            ".....WWW.",
+            "dW..WyWyW",
+            ".WW.WWWW.",
+            ".dWWWWWW.",
+            "...ggg...",
+            "....A....",
+        ],
+        &[
+            ".....WWW.",
+            "....WyWyW",
+            ".dWWWWWW.",
+            "..wWWWWg.",
+            "..WWggg..",
+            ".dg.A....",
+        ],
+        &[
+            ".....WWW.",
+            "....WyWyW",
+            ".dWWWWWW.",
+            "..wWWWWg.",
+            "...WWg...",
+            "...WA....",
+            "..dW.....",
+        ],
+    ],
+    [
+        &[
+            "d........",
+            "WW.......",
+            ".WW..WWW.",
+            ".WWWWWWWd",
+            "...WWWW..",
+            "...gWg...",
+            "....A....",
+        ],
+        &[
+            "d........",
+            "WWW.WWW..",
+            ".WWWWWWW.",
+            "...WWWWWd",
+            "...gWg...",
+            "....A....",
+        ],
+        &[
+            "....WWW..",
+            "d..WWWWW.",
+            ".WWWWWWW.",
+            "...gWgWWd",
+            "....A....",
+        ],
+        &[
+            "....WWW..",
+            "...WWWWW.",
+            ".WWWWWW..",
+            "Wg.gWgWW.",
+            "d...A..Wd",
+        ],
+        &[
+            "....WWW..",
+            "...WWWWW.",
+            "..WWWWW..",
+            ".W.gWg.W.",
+            ".W..A..WW",
+            ".d......d",
+        ],
+    ],
+    [
+        &[
+            "d.......d",
+            "W.......W",
+            ".W.WWW.W.",
+            "..WWWWW..",
+            "...WWW...",
+            "...gWg...",
+            "....A....",
+        ],
+        &[
+            "d.......d",
+            "WW.WWW.WW",
+            ".wWWWWWw.",
+            "...WWW...",
+            "...gWg...",
+            "....A....",
+        ],
+        &[
+            "...WWW...",
+            "..WWWWW..",
+            "WWwWWWwWW",
+            "d..gWg..d",
+            "....A....",
+        ],
+        &[
+            "...WWW...",
+            "..WWWWW..",
+            ".WWWWWWW.",
+            "Wg.gWg.gW",
+            "d...A...d",
+        ],
+        &[
+            "...WWW...",
+            "..WWWWW..",
+            "..WWWWW..",
+            ".W.gWg.W.",
+            ".W..A..W.",
+            ".d.....d.",
+        ],
+    ],
+    [
+        &[
+            "........d",
+            ".......WW",
+            "d...WWWW.",
+            ".W.WyWyW.",
+            "..WWWWW..",
+            "...gWg...",
+            "....A....",
+        ],
+        &[
+            "........d",
+            "....WWWWW",
+            "WWWWyWyW.",
+            "d...WWW..",
+            "...gWg...",
+            "....A....",
+        ],
+        &[
+            "....WWW..",
+            "...WyWyWd",
+            "..WWWWWW.",
+            ".WWgWg...",
+            "dW..A....",
+        ],
+        &[
+            "....WWW..",
+            "...WyWyW.",
+            "..WWWWWWW",
+            ".WWgWg.gd",
+            ".d..A....",
+        ],
+        &[
+            "....WWW..",
+            "...WyWyW.",
+            "...WWWWW.",
+            ".WWgWg.WW",
+            ".W..A...d",
+            ".d.......",
+        ],
+    ],
+    [
+        &[
+            "d.......d",
+            "W.......W",
+            ".W.WWW.W.",
+            "..WyWyW..",
+            "...WWW...",
+            "...gWg...",
+            "....A....",
+        ],
+        &[
+            "d.......d",
+            "WW.WWW.WW",
+            ".wWyWyWw.",
+            "...WWW...",
+            "...gWg...",
+            "....A....",
+        ],
+        &[
+            "...WWW...",
+            "..WyWyW..",
+            "WWwWWWwWW",
+            "d..gWg..d",
+            "....A....",
+        ],
+        &[
+            "...WWW...",
+            "..WyWyW..",
+            ".WWWWWWW.",
+            "Wg.gWg.gW",
+            "d...A...d",
+        ],
+        &[
+            "...WWW...",
+            "..WyWyW..",
+            "..WWWWW..",
+            ".W.gWg.W.",
+            ".W..A..W.",
+            ".d.....d.",
+        ],
+    ],
+];
+
+/// The owl sitting with its wings folded, facing the viewer.
+pub(super) const PERCHED: Grid = &[".WWW.", "WyWyW", "wWgWw", ".wAw."];
+
+/// The owl sitting with its wings half open, about to leave or just landed.
+pub(super) const SPREAD: Grid = &["..WWW..", ".WyWyW.", "dWWWWWd", "W.wAw.W"];

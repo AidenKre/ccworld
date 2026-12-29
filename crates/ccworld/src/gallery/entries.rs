@@ -37,6 +37,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::cold::entries());
     all.extend(super::sweep::entries());
     all.extend(super::dory::entries());
+    all.extend(super::owl::entries());
     all.extend(super::catch::entries());
     all.extend(super::docks::entries());
     all.extend(super::pictures::entries());
@@ -109,6 +110,10 @@ mod tests {
                 "compaction-sweep",
                 "dories-at-berths",
                 "dories",
+                "owl-trip",
+                "owls-three",
+                "owls-six",
+                "owl-sheet",
                 "catch-levels",
                 "dock-berths",
                 "ship-pictures",

@@ -29,7 +29,7 @@ pub(in crate::gallery) fn composed(
 
 /// Blends the picture of `sprite` over `out`, whose cells are `cell` pixels, leaving out what
 /// falls outside it or outside the sprite's own cells.
-fn overlay(out: &mut RgbFrame, sprite: &Sprite, cell: (u16, u16)) {
+pub(in crate::gallery) fn overlay(out: &mut RgbFrame, sprite: &Sprite, cell: (u16, u16)) {
     let (cw, ch) = (i32::from(cell.0), i32::from(cell.1));
     // Two picture pixels across a cell and four down, as the terminal's adapter places them.
     let (left, top) = ((sprite.x * cw).div_euclid(2), (sprite.y * ch).div_euclid(4));

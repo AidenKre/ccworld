@@ -1,0 +1,81 @@
+size 270x112 ticks 1
+
+tile 0,0 c8ba06130b5633bd
+
+tile 1,0 ed7d348944022d51
+
+tile 2,0 96fdba273bff0d3e
+
+tile 3,0 a4ee607b8540e305
+
+tile 4,0 77ecb731c133a362
+
+tile 5,0 adb7e930f8d50404
+
+tile 6,0 3534dacc3a9327c0
+
+tile 7,0 69fda8dc999ba0ca
+
+tile 0,1 917e237470dcd173
+
+tile 1,1 9c4324367d316bd5
+
+tile 2,1 865b0874cf724748
+
+tile 3,1 9716ad7a1758e719
+
+tile 4,1 a42bfc0971dc942c
+
+tile 5,1 34a4792acd3d1697
+
+tile 6,1 bf372e678c51c079
+
+tile 7,1 fee2b7043152726a
+
+tile 0,2 9c44e5a13ec8645b
+
+tile 1,2 ebc0efdbbca97e73
+
+tile 2,2 afb6ea5fd66cbafd
+
+tile 3,2 c37d4734aae4e037
+
+tile 4,2 bbcbb4c431f3429b
+
+tile 5,2 e798064409fd87ee
+
+tile 6,2 a2eb7a4ee2a6aed4
+
+tile 7,2 3884c0ccee42f209
+
+tile 0,3 c58836e8519218f3
+
+tile 1,3 e249f8d863024e27
+
+tile 2,3 d5dc620f57034e95
+
+tile 3,3 c2b8f9db9cc4ef0d
+
+tile 4,3 779674dddb89a104
+
+tile 5,3 a316f9c23bbed3f1
+
+tile 6,3 a457dc57be6be71f
+
+tile 7,3 41cca6357ad50679
+
+tile 0,4 067e4aaaa1134d07
+
+tile 1,4 22af37d7a6bc5fff
+
+tile 2,4 ef9c6da18427b964
+
+tile 3,4 801b99e03d386424
+
+tile 4,4 e5c4bcd006cecf96
+
+tile 5,4 fcef77905f5d9557
+
+tile 6,4 3d177377b88878a1
+
+tile 7,4 5bed63c55ae4e7b9
