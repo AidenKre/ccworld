@@ -170,6 +170,9 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
     }
 }
 
+/// How one owl is painted.
+const OWL: &str = "world/owl/sprite.rs:paint";
+
 /// The entries from `dories-at-berths` on.
 fn dories_and_after(name: &str) -> &'static [&'static str] {
     match name {
@@ -184,6 +187,14 @@ fn dories_and_after(name: &str) -> &'static [&'static str] {
             "world/dory.rs:paint_dory",
             "world/dory.rs:paint_dories",
         ],
+        "owl-trip" => &["gallery/owl.rs:trip", "world/owl/flock.rs:Flock::step", OWL],
+        "owls-three" => &["gallery/owl.rs:three", "world/owl/track.rs:Site::at", OWL],
+        "owls-six" => &[
+            "gallery/owl.rs:six",
+            "ui/compose/afloat.rs:Composer::sprites",
+            OWL,
+        ],
+        "owl-sheet" => &["gallery/owl.rs:sheet", "world/owl/grids.rs:FLYING", OWL],
         "catch-levels" => &[
             "gallery/catch.rs:frames",
             "world/catch.rs:paint_catch",

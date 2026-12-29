@@ -29,7 +29,7 @@ const LABEL_W: u16 = 28;
 const KEYS: &str = "esc, q or ? close";
 
 /// The signs of the picture and what each means.
-const SIGNS: [(&str, &str); 13] = [
+const SIGNS: [(&str, &str); 14] = [
     ("ship with sails set", "working"),
     (
         "at the pier, yellow flag",
@@ -58,6 +58,10 @@ const SIGNS: [(&str, &str); 13] = [
         "tokens a minute: more of them, more tokens",
     ),
     ("dories", "its subagents (at most six drawn in all)"),
+    (
+        "owls at the lighthouse",
+        "the keeper's subagents (at most six)",
+    ),
     (
         "fish rack on the crest",
         "tokens in each of the last eight hours",
