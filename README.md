@@ -92,7 +92,7 @@ ccworld's window title, which kitty shows on the tab, says who waits for you whi
 | `n` | Highlight the next session that needs you, in the order `Tab` uses, without switching to its window: `Enter` does that. From a selection that does not need you, the one that has waited longest; after the last, round to the first |
 | `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper in a kitty tab, or focus the tab it is in |
 | `L` | Select the lighthouse; again to go back to the ship. A walk key while it is selected goes to the ship that way as seen from the lighthouse |
-| `p` | Open [the porthole](#the-porthole) on the selected session; `p`, `q` or `Esc` closes it |
+| `p` | Open [the porthole](#the-porthole) on the selected session, or from the lighthouse on [the keeper](#the-keeper); `p`, `q` or `Esc` closes it |
 | `r` | Rename the selected session |
 | `s` | Open the settings screen |
 | `u` | Open the token usage table; `u` or `Esc` closes it |

@@ -9,6 +9,7 @@ use crate::app::state::trace::Mode;
 use crate::debug::Level;
 use crate::debug::capture::capture;
 
+mod keeper;
 mod scrolling;
 
 /// "c", blocked on a permission.
