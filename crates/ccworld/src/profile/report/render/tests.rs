@@ -9,6 +9,8 @@ use ccworld_json::{Value, parse};
 fn stats(time_ms: u64) -> Stats {
     Stats {
         time_ms,
+        cpu_read_ms: time_ms,
+        footprint_read_ms: time_ms,
         cpu_mean: Some(150),
         cpu_mean_wo: Some(125),
         cpu_own: Some(25),
@@ -37,6 +39,7 @@ fn report() -> Report {
         runs: 3,
         skipped: 1,
         all: stats(3_725_000),
+        from_totals: 0,
         buckets: [stats(1000), stats(2000), Stats::default(), stats(4000)],
         states: [stats(5000), stats(6000)],
         visibility: [stats(3_000_000), stats(725_000)],

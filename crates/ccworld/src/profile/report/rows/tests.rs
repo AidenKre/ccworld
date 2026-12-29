@@ -77,6 +77,7 @@ fn report() -> Report {
         runs: 1,
         skipped: 0,
         all,
+        from_totals: 0,
         buckets: Default::default(),
         states: Default::default(),
         visibility: Default::default(),

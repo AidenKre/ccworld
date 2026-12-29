@@ -8,8 +8,10 @@ use std::fs;
 
 mod drawn;
 mod hidden;
+mod long;
 mod select;
 mod sizes;
+mod totals;
 mod writes;
 
 /// The members of a sample line a test cares about; the rest is zero or absent.
@@ -325,6 +327,7 @@ fn all_runs_at_once(dir: &TempDir) -> Report {
         runs: loaded.len() as u64,
         skipped: (picked.len() - loaded.len()) as u64,
         all: all.stats(),
+        from_totals: 0,
         buckets: buckets.map(|a| a.stats()),
         states: states.map(|a| a.stats()),
         visibility: visibility.map(|a| a.stats()),
