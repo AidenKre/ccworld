@@ -4,7 +4,7 @@
 use super::trace::{Mode, key_name, log_rename};
 use super::*;
 use crate::debug::Level;
-use crate::debug::capture::capture;
+use crate::debug::capture::{capture, capture_own};
 
 #[test]
 fn a_command_character_is_named_by_itself_and_any_other_is_just_char() {
@@ -92,7 +92,7 @@ fn a_key_over_the_token_table_is_written_with_its_own_mode() {
     let mut app = app(&dir.path().join("names.json"));
     let mut term = term();
     press(&mut app, &mut term, &[Key::Char('u')]);
-    let got = capture(Level::Trace, || press(&mut app, &mut term, &[Key::Tab]));
+    let got = capture_own(Level::Trace, || press(&mut app, &mut term, &[Key::Tab]));
     let lines = got.find("keys", "key", r#""key":"Tab""#);
     assert!(
         lines[0].ends_with(r#""fields":{"key":"Tab","mode":"usage"}}"#),

@@ -112,3 +112,20 @@ fn text_made_safe_with_the_helpers_never_reaches_the_file() {
         "{text}"
     );
 }
+
+#[test]
+fn a_capture_of_its_own_thread_leaves_out_what_others_log_until_it_ends() {
+    let theirs = || {
+        std::thread::spawn(|| log(Level::Info, "test", "theirs", Vec::new))
+            .join()
+            .unwrap();
+    };
+    let own = capture::capture_own(Level::Info, || {
+        theirs();
+        log(Level::Info, "test", "mine", Vec::new);
+    });
+    assert_eq!(own.find("test", "mine", "").len(), 1, "{}", own.text());
+    assert_eq!(own.find("test", "theirs", "").len(), 0, "{}", own.text());
+    let all = capture::capture(Level::Info, theirs);
+    assert!(!all.find("test", "theirs", "").is_empty(), "{}", all.text());
+}

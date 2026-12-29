@@ -7,7 +7,7 @@ use ccworld_term::{Cell, Frame, Rgb, ScreenText, Style, Typed};
 use super::*;
 use crate::app::state::trace::Mode;
 use crate::debug::Level;
-use crate::debug::capture::capture;
+use crate::debug::capture::capture_own;
 
 mod scrolling;
 
@@ -392,7 +392,7 @@ fn the_log_names_no_typed_key() {
 #[test]
 fn a_paste_into_a_session_is_logged_by_its_length_alone() {
     let (mut app, mut term, _dir) = typing();
-    let got = capture(Level::Trace, || {
+    let got = capture_own(Level::Trace, || {
         let paste = Typed::Paste("Quokka\nAudit".to_owned());
         app.handle(&Input::WholePaste(Some(paste)), &mut term, NOW);
         app.handle(&Input::WholePaste(None), &mut term, NOW);
