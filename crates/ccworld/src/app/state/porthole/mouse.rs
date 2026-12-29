@@ -1,4 +1,4 @@
-//! The mouse while typing: a click in the box is the session\'s, at the cell of its window that
+//! The mouse while typing: a click in the box is the session's, at the cell of its window that
 //! is shown there, and the wheel scrolls as it does while looking.
 //!
 //! Must not know: how a click is sent, how the box is drawn.
@@ -8,7 +8,7 @@ use ccworld_term::{Mouse, MouseAction, Scroll, Terminal, Typed};
 use super::{App, BUSY_MS, TOO_SMALL, Typing, hidden};
 use crate::ui::porthole::{cell_at, rows_shown};
 
-/// A button that went down on the session\'s screen and has not come up: its number and cell.
+/// A button that went down on the session's screen and has not come up: its number and cell.
 pub(super) type Held = Option<(u8, (u16, u16))>;
 
 impl App {
@@ -39,7 +39,7 @@ impl App {
                     Scroll::LineDown
                 };
                 open.scroll(step, rows_shown(size.1), term);
-                // The box\'s own view may have moved, with no screen to bring the frame.
+                // The box's own view may have moved, with no screen to bring the frame.
                 open.echo = true;
                 return;
             }
