@@ -101,11 +101,23 @@ fn a_notice_blocks_and_any_result_clears_it() {
 }
 
 #[test]
-fn a_stop_with_background_tasks_leaves_the_session_working() {
+fn a_stop_with_agents_out_ends_the_turn_until_the_next() {
     agree(&[
         hook(0, Ev::Prompt),
         hook(0, Ev::StopBg),
         Step::Wait(1_500),
+        hook(0, Ev::ResolveSub),
+        Step::Wait(1_500),
+        line(0, Line::Tool),
+        Step::Wait(1_500),
+        hook(0, Ev::StopBg),
+        Step::Wait(1_500),
+        file(0, FileKind::Busy),
+        Step::Wait(1_500),
+        hook(0, Ev::StopBg),
+        Step::Wait(1_500),
+        file(0, FileKind::Idle),
+        Step::Wait(6_500),
         hook(0, Ev::Stop),
         Step::Wait(1_500),
         hook(0, Ev::Fail),
@@ -379,6 +391,9 @@ fn a_crowd_of_thirteen_is_followed_whatever_state_it_is_given() {
         let judged = take_judged();
         assert!(judged.lost.is_empty(), "seed {seed}: {:?}", judged.lost);
         assert!(judged.tally.judged > 100, "seed {seed}: {:?}", judged.tally);
+        // The crowd is judged at rest, where no ship's label is let off: most of the 100 ticks
+        // of the last wait.
+        assert!(judged.at_rest > 90, "seed {seed}: {}", judged.at_rest);
     }
 }
 

@@ -26,6 +26,7 @@ use crate::app::marks::{Job, mark};
 use crate::app::recorder::Tick;
 use crate::app::sources::Sources;
 use crate::app::state::{App, LateSnow};
+use crate::app::title::title;
 use crate::debug::{self, Level};
 use crate::model::notify::Notice;
 use crate::model::types::{Activity, FleetView, Transition};
@@ -37,7 +38,8 @@ use snowing::SnowFrames;
 pub const TICK_MS: u64 = 200;
 /// Longest a notice waits for the answer to whether its window has focus.
 pub const HOLD_MS: u64 = 500;
-/// Least time between focus checks made only to see whether a Done session was looked at.
+/// Least time between focus checks made only to see whether a Done or cut off session was
+/// looked at.
 pub const FOCUS_POLL_MS: u64 = 1_000;
 /// Milliseconds between marking the live sessions' renames seen and saving them.
 pub const NAMES_SAVE_MS: u64 = 3_600_000;
@@ -53,6 +55,10 @@ pub const PREFS_CHECK_MS: u64 = 5_000;
 const PRUNE_MS: u64 = 60_000;
 /// Most notices held at once; past it the oldest is sent without waiting.
 const HELD_MAX: usize = 64;
+/// Shown while a settings file that was read before cannot be read now.
+pub const SETTINGS_KEPT: &str = "settings.json cannot be read: using the last good settings";
+/// Shown while the settings file has never been read.
+pub const SETTINGS_UNREAD: &str = "settings.json cannot be read: using the defaults";
 /// Shown when Claude Code runs no ccworld hooks, so blocked sessions go unseen.
 pub const NO_HOOKS: &str = "no hooks: run ccworld setup";
 
@@ -77,6 +83,7 @@ impl App {
         let restarted = self.fleet.take_restarted();
         for (from, to) in &restarted {
             self.selection.follow(from, to);
+            self.porthole_follow(from, to);
             for id in self.pending_switch.values_mut().filter(|id| *id == from) {
                 id.clone_from(to);
             }
@@ -166,6 +173,9 @@ impl App {
         self.ask_focus(&view, term, now_ms);
         drop(marked);
         self.ask_visibility(term, now_ms);
+        self.poll_porthole(term, now_ms);
+        // Ahead of every way out of the tick: a hidden tab's title is the one that is read.
+        term.set_title(&title(&view));
         timer.end(trace::Phase::Poll);
 
         self.send_notices(send, &view, term, now_ms);
@@ -257,7 +267,9 @@ impl App {
 
     /// Reads the settings file again if it changed, whenever it was last looked at.
     pub(crate) fn take_prefs_change(&mut self) {
-        if self.prefs_file.reload_if_changed() {
+        // What is in force stays so while the file cannot be read, a choice that could not be
+        // saved included.
+        if self.prefs_file.reload_if_changed() && self.prefs_file.problem().is_none() {
             let was = self.prefs.snow;
             self.prefs = self.prefs_file.prefs();
             if self.prefs.snow != was {
@@ -267,6 +279,16 @@ impl App {
                 screen.set_prefs(&self.prefs);
             }
         }
+    }
+
+    /// The top bar's words about a settings file that cannot be read.
+    fn settings_notice(&self) -> Option<&'static str> {
+        self.prefs_file.problem()?;
+        Some(if self.prefs_file.has_read() {
+            SETTINGS_KEPT
+        } else {
+            SETTINGS_UNREAD
+        })
     }
 
     /// Persists renames `/clear` carried to a new id, marks the live sessions' renames seen on
@@ -331,8 +353,8 @@ impl App {
     }
 
     /// Asks which windows have focus when a held notice needs the answer, or at most once per
-    /// [`FOCUS_POLL_MS`] while a session, a ship or the keeper's, is Done. One check at a time:
-    /// the next waits for the answer, or gives the check up after [`ASK_DEADLINE_MS`], since
+    /// [`FOCUS_POLL_MS`] while a session, a ship or the keeper's, is Done or cut off. One check
+    /// at a time: the next waits for the answer, or gives the check up after [`ASK_DEADLINE_MS`], since
     /// while remote control is down an answer may never come.
     fn ask_focus(&mut self, view: &FleetView, term: &mut dyn Terminal, now_ms: u64) {
         let age = |at: &u64| now_ms.saturating_sub(*at);
@@ -348,7 +370,7 @@ impl App {
         let quiet = since.is_none_or(|s| s >= FOCUS_POLL_MS);
         let done: BTreeSet<u32> = view
             .sessions()
-            .filter(|s| matches!(s.activity, Activity::Done { .. }))
+            .filter(|s| is_over(&s.activity))
             .map(|s| s.pid)
             .collect();
         let held: BTreeSet<u32> = self.held.iter().filter_map(|(n, _)| n.pid).collect();
@@ -360,6 +382,20 @@ impl App {
         self.asked.push_back((pids, now_ms));
         self.last_focus_ask_ms = Some(now_ms);
     }
+}
+
+/// A finished or cut-off turn not yet looked at, which looking at its window clears.
+fn is_over(activity: &Activity) -> bool {
+    matches!(
+        activity,
+        Activity::Done { .. }
+            | Activity::CutOff { .. }
+            | Activity::Background {
+                agents: 0,
+                seen: false,
+                ..
+            }
+    )
 }
 
 /// The settings screen's note on the sea-ice row when `p` asks for a window the plan lacks;
@@ -405,6 +441,10 @@ pub fn run(
         for input in term.poll_input(Duration::from_millis(wait)) {
             keys.note(&input);
             app.handle_polled(&input, sources, term, clock());
+            // What was typed shows without waiting for the next tick.
+            if app.take_echo() {
+                keys.owe();
+            }
         }
         if app.quit_requested() || term.signalled().is_some() {
             return Ok(());

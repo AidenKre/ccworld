@@ -107,6 +107,12 @@ impl Pose {
         }
     }
 
+    /// At rest at its slot, with no voyage.
+    fn moor(&mut self) {
+        self.rest = self.target;
+        self.leg = Leg::Moored;
+    }
+
     /// Where the ship is at `t_ms`, and which way it faces.
     fn spot(&self, t_ms: u64) -> Spot {
         match &self.leg {
@@ -201,6 +207,8 @@ pub struct Motion {
     resnap: bool,
     /// Whether the next `advance` snaps every ship, new ones included.
     settle: bool,
+    /// The keys the next `advance` puts at their slot, or forgets, without a voyage.
+    jumps: Vec<u64>,
     /// Whether an `advance` has had a ship: the ships of the first such call sail in within
     /// `STARTUP_SAIL_MAX_MS`.
     started: bool,
@@ -216,6 +224,7 @@ impl Default for Motion {
             poses: BTreeMap::new(),
             resnap: false,
             settle: false,
+            jumps: Vec::new(),
             started: false,
         }
     }
@@ -255,6 +264,12 @@ impl Motion {
         self.settle = true;
     }
 
+    /// Has the next `advance` put the ships of `keys` straight at their slot when they come,
+    /// and forget them with no ghost when they go.
+    pub fn jump(&mut self, keys: Vec<u64>) {
+        self.jumps = keys;
+    }
+
     /// Moves each of `draws` from its slot (the target) to where the ship is at `t_ms`, and
     /// returns the ghosts to draw after them. A new key sails in from the side edge nearer its
     /// slot, at the slot's y. A changed slot sets the ship sailing from where it is. Either way
@@ -273,6 +288,10 @@ impl Motion {
             STARTUP_SAIL_MAX_MS
         };
         self.started |= !draws.is_empty();
+        let jumps = std::mem::take(&mut self.jumps);
+        let here = |key: &u64| draws.iter().any(|d| d.key == *key);
+        self.poses
+            .retain(|key, _| here(key) || !jumps.contains(key));
         for (key, pose) in &mut self.poses {
             if pose.gone.is_none() && !draws.iter().any(|d| d.key == *key) {
                 pose.sail_off(t_ms, edges);
@@ -300,6 +319,11 @@ impl Motion {
         if std::mem::take(&mut self.settle) {
             snap(&mut self.poses);
         }
+        for key in &jumps {
+            if let Some(pose) = self.poses.get_mut(key) {
+                pose.moor();
+            }
+        }
         drop_oldest_ghosts(&mut self.poses);
         plan(grid, &mut self.poses, t_ms);
         for d in draws.iter_mut() {
@@ -322,6 +346,29 @@ impl Motion {
             sailing
         });
         ghosts
+    }
+
+    /// The thousandths of its voyage the ship `key` has done at `t_ms`: 0 while it waits for a
+    /// route, and `None` for a moored ship or a key not seen.
+    pub fn voyage(&self, key: u64, t_ms: u64) -> Option<i32> {
+        match &self.poses.get(&key)?.leg {
+            Leg::Moored => None,
+            Leg::Waiting { .. } => Some(0),
+            Leg::Sailing {
+                start, duration, ..
+            } => {
+                let gone = t_ms.saturating_sub(*start).min(*duration);
+                i32::try_from(gone * 1000 / (*duration).max(1)).ok()
+            }
+        }
+    }
+
+    /// Whether the ship `key` was sailing its route at the last `advance`; one that waits for
+    /// a route lies still.
+    pub fn is_sailing(&self, key: u64) -> bool {
+        self.poses
+            .get(&key)
+            .is_some_and(|p| matches!(p.leg, Leg::Sailing { .. }))
     }
 
     /// Ships of the last `advance` that are sailing.
@@ -356,8 +403,7 @@ impl Motion {
 fn snap(poses: &mut BTreeMap<u64, Pose>) {
     poses.retain(|_, p| p.gone.is_none());
     for pose in poses.values_mut() {
-        pose.rest = pose.target;
-        pose.leg = Leg::Moored;
+        pose.moor();
     }
 }
 

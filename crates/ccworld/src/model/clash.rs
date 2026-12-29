@@ -84,6 +84,15 @@ impl Clashes {
             .collect();
     }
 
+    /// How many different files session `id` edited since `since_ms`, and whether it may have
+    /// edited more than that: only the newest [`KEPT_FILES`] are remembered.
+    pub(super) fn edited(&self, id: &str, since_ms: u64) -> (u32, bool) {
+        let edits = self.edits.get(id).map_or(&[][..], Vec::as_slice);
+        let count = edits.iter().filter(|e| e.at_ms >= since_ms).count();
+        let more = count == KEPT_FILES;
+        (u32::try_from(count).unwrap_or(u32::MAX), more)
+    }
+
     /// Forgets the edits of sessions `live` refuses.
     pub(super) fn retain(&mut self, live: impl Fn(&str) -> bool) {
         self.edits.retain(|id, _| live(id));

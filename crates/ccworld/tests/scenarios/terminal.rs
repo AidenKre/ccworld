@@ -7,7 +7,7 @@ use ccworld_term::{Input, Key};
 
 use super::world::{PANEL_ROW, PID, SID, State, World, start};
 
-const SMALL: &str = "window too small: need 136 x 40, have 100 x 30";
+const SMALL: &str = "window too small: need 136 x 40, have 100 x 30; use a smaller font; q quits";
 
 /// R30: a window under 136 x 40 gets one centred line and nothing else, through the real tick.
 #[test]

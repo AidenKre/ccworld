@@ -13,8 +13,8 @@
 //!
 //! Must not know: the app's types.
 
-use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -23,15 +23,19 @@ use std::time::{Duration, Instant};
 
 use crate::Input;
 use crate::kitty::Incoming;
-use crate::locate::{
-    KittyEnv, ProcessInfo, SystemProcesses, instance_socket, kitty_env, tab_hidden, window_for,
-};
-use crate::rc::{Remote, find_socket};
-use crate::tty::{find_program, run_with_deadline};
+use crate::locate::{KittyEnv, ProcessInfo, instance_socket, kitty_env, tab_hidden, window_for};
+use crate::rc::Remote;
+use elsewhere::elsewhere;
 use listed::Lists;
+pub use system::{kitty_alive, system_parts};
+pub(crate) use system::{ps_on_path, system_processes};
 
+mod elsewhere;
 mod listed;
+mod system;
 
+#[cfg(test)]
+mod elsewhere_tests;
 #[cfg(test)]
 mod hidden_tests;
 #[cfg(test)]
@@ -55,16 +59,14 @@ pub const BACKOFF_MAX: Duration = Duration::from_secs(300);
 
 /// Said when ccworld runs in a kitty that does not listen: remote control switched on in
 /// `kitty.conf` takes effect only once kitty restarts.
-pub const RESTART: &str = "Enter cannot switch windows: restart kitty with remote control on";
+pub const RESTART: &str =
+    "Enter cannot switch windows: restart kitty with remote control on (see `ccworld setup`)";
 
 /// Said when a switch finds no window for the pid.
 const NO_WINDOW: &str = "cannot find the kitty window of this session";
 
 /// Said when the worker thread is not running.
 const STOPPED: &str = "Enter cannot switch windows: the remote control thread stopped";
-
-/// How long `ps -p` may take to say whether a kitty is alive.
-const ALIVE_DEADLINE: Duration = Duration::from_secs(1);
 
 /// What `Worker::spawn` needs; tests hand in fakes for every piece.
 pub struct WorkerParts {
@@ -336,7 +338,8 @@ impl State {
         // check prunes the cache while no ship is Done.
         let started = self.started(&[pid], end).remove(&pid);
         let env = self.read_env(pid, started);
-        let (remote, env) = self.route(&env)?;
+        let procs = self.parts.procs.as_ref();
+        let (remote, env) = self.route(&env).map_err(|why| elsewhere(why, procs, pid))?;
         let id = if let Some(id) = env.window_id {
             id
         } else {
@@ -436,54 +439,5 @@ impl ProcessInfo for StopAt<'_> {
         self.procs
             .parent(pid, self.end.map_or(end, |own| own.min(end)))
             .filter(|&parent| Some(parent) != self.kitty)
-    }
-}
-
-/// Whether the process `pid` runs: `<proc_root>/<pid>` exists, or without a `/proc`,
-/// `<ps> -p <pid>` succeeds. With neither, no process is known to run.
-pub fn kitty_alive(pid: u32, proc_root: Option<&Path>, ps: Option<&Path>) -> bool {
-    match (proc_root, ps) {
-        (Some(root), _) => root.join(pid.to_string()).exists(),
-        (None, Some(ps)) => {
-            let args = ["-p", &pid.to_string()];
-            run_with_deadline(&ps.to_string_lossy(), &args, false, ALIVE_DEADLINE).is_ok()
-        }
-        (None, None) => false,
-    }
-}
-
-/// The `ps` on `env`'s PATH, by absolute path (ADR 0023).
-fn ps_on_path(env: &BTreeMap<String, String>) -> Option<PathBuf> {
-    find_program("ps", env.get("PATH").map(String::as_str), &|p| p.is_file())
-}
-
-/// The parts for the real machine: the main socket (`rc::find_socket`, its error in words fit
-/// for a notice) and `TMPDIR` from `env` (`/tmp` when absent), `/proc` when it exists, else
-/// the `ps` on `env`'s PATH, and the real clock.
-pub fn system_parts(
-    env: &BTreeMap<String, String>,
-    own_uid: u32,
-    reply: Sender<Incoming>,
-) -> WorkerParts {
-    let proc_root = Some(Path::new("/proc")).filter(|p| p.is_dir());
-    let ps = ps_on_path(env);
-    let ps = ps.as_deref();
-    let has = |name: &str| env.contains_key(name);
-    let remote = find_socket(env, own_uid, &|pid| kitty_alive(pid, proc_root, ps)).map_err(|e| {
-        if has("KITTY_WINDOW_ID") && !has("KITTY_LISTEN_ON") && !has("CCWORLD_KITTY_SOCKET") {
-            RESTART.to_string()
-        } else {
-            format!("Enter cannot switch windows: {e}")
-        }
-    });
-    WorkerParts {
-        focus_deadline: FOCUS_DEADLINE,
-        switch_deadline: SWITCH_DEADLINE,
-        remote: remote.map(|path| Remote::new(path, own_uid)),
-        tmpdir: PathBuf::from(env.get("TMPDIR").map_or("/tmp", String::as_str)),
-        procs: Box::new(SystemProcesses::new(proc_root.is_some(), ps)),
-        own_uid,
-        reply,
-        now: Box::new(Instant::now),
     }
 }

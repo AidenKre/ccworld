@@ -9,6 +9,7 @@ mod late;
 mod notices;
 mod polled;
 mod profile;
+mod read;
 mod redraw;
 mod settings;
 mod signal;
@@ -26,6 +27,7 @@ use std::rc::Rc;
 
 use ccworld_term::{Caps, Frame, Input, Key, Notification};
 
+use self::read::{activity, held, row0};
 use super::*;
 use crate::app::fake::FakeTerminal;
 use crate::app::slow::Slow;
@@ -35,7 +37,7 @@ use crate::claude::settings::install;
 use crate::events::{EventLine, encode};
 use crate::model::fleet::Fleet;
 use crate::model::notify::{NoticeKind, Notifier};
-use crate::model::types::{BlockReason, PlanLimit, Transition};
+use crate::model::types::{PlanLimit, Transition};
 use crate::names_file::NamesFile;
 use crate::paths::Paths;
 use crate::prefs::PrefsFile;
@@ -113,6 +115,9 @@ impl Terminal for Term {
     }
     fn request_visibility(&mut self) {
         self.fake.request_visibility();
+    }
+    fn set_title(&mut self, title: &str) {
+        self.fake.set_title(title);
     }
     fn last_present(&self) -> ccworld_term::PresentStats {
         ccworld_term::PresentStats {
@@ -243,36 +248,6 @@ impl Rig {
         let now = Rc::clone(&self.now);
         run(app, src, term, &move || now.get(), Some(ticks))
     }
-}
-
-fn row0(frame: &Frame) -> String {
-    let text: String = (0..frame.cols())
-        .filter_map(|c| match frame.get(c, 0)? {
-            // The picture's own cells (blocks and octants) read as blanks.
-            ccworld_term::Cell::Glyph { ch, .. } | ccworld_term::Cell::Scaled { ch, .. } => {
-                let picture = matches!(ch, '\u{2580}'..='\u{259F}' | '\u{1CD00}'..='\u{1CDE5}');
-                Some(if picture { ' ' } else { ch })
-            }
-            ccworld_term::Cell::Covered => None,
-        })
-        .collect();
-    text.trim().to_owned()
-}
-
-fn activity(app: &App, id: &str, now: u64) -> Activity {
-    let ships = app.fleet.view(now).ships;
-    ships.into_iter().find(|s| s.id == id).unwrap().activity
-}
-
-fn held(pid: Option<u32>, n: u32, at: u64) -> (Notice, u64) {
-    let notice = Notice {
-        id: format!("ccw-{n}"),
-        kind: NoticeKind::Blocked(BlockReason::Question),
-        session_id: None,
-        pid,
-        since_ms: at,
-    };
-    (notice, at)
 }
 
 #[test]

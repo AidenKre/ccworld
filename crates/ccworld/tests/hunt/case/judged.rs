@@ -20,6 +20,8 @@ use crate::rules::Tally;
 pub(crate) struct Judged {
     /// Ticks judged by each rule.
     pub(crate) tally: Tally,
+    /// Of the judged ticks, those with no ship under way, which were judged in full.
+    pub(crate) at_rest: u64,
     /// Runs in which the oracle gave up, by reason.
     pub(crate) lost: BTreeMap<&'static str, u64>,
     /// What the runs reached.
@@ -31,6 +33,7 @@ impl Judged {
     pub(crate) fn plus(mut self, more: Judged) -> Judged {
         self.tally = self.tally.plus(more.tally);
         self.cover = self.cover.plus(more.cover);
+        self.at_rest += more.at_rest;
         for (why, n) in more.lost {
             *self.lost.entry(why).or_insert(0) += n;
         }
@@ -44,9 +47,10 @@ thread_local! {
 }
 
 /// Adds a run's tally, and the reason its oracle gave up if it did, to this thread's.
-fn add_tally(tally: Tally, lost: Option<&'static str>, cover: Cover) {
+fn add_tally((tally, at_rest): (Tally, u64), lost: Option<&'static str>, cover: Cover) {
     let mut run = Judged {
         tally,
+        at_rest,
         lost: BTreeMap::new(),
         cover,
     };
@@ -91,7 +95,7 @@ pub(crate) fn run_case(steps: &[Step]) -> Option<String> {
         let verdict = case.carry_out(steps);
         LOST.with(|l| l.set(case.oracle.lost_because()));
         add_tally(
-            case.watch.tally(),
+            (case.watch.tally(), case.at_rest),
             case.oracle.lost_because(),
             std::mem::take(&mut case.cover),
         );

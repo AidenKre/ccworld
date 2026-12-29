@@ -3,6 +3,7 @@
 //! only by visiting or by working).
 
 use super::tests::{BUSY, W, check_polls, done, quiet, run_polls};
+use super::tests_ended::agents_out;
 use crate::model::types::Activity;
 
 #[test]
@@ -56,7 +57,7 @@ fn a_late_answer_to_a_subagents_prompt_still_clears_it_after_a_stop_with_backgro
         "answer in time order",
         &["200 PermissionRequest t=Bash a=a1", "300 Stop bg=1"],
         "250 PostToolUse t=Bash a=a1",
-        quiet(W),
+        quiet(agents_out(300, 1)),
     );
 }
 

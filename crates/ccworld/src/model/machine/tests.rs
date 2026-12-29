@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use super::tests_ended::agents_out;
 use super::tests_parallel::{A1, A2_EDIT, A2_EDIT_DONE};
 use super::{Step, Tracker};
 use crate::claude::sessions::{SessionFile, SessionStatus};
@@ -284,9 +285,10 @@ fn only_evidence_clears_a_block() {
 #[test]
 fn turns_end_done_or_errored() {
     table! {
-        "Stop with background tasks": BUSY ["300 Stop bg=1"] => quiet(W);
+        "Stop with background tasks": BUSY ["300 Stop bg=1"] => quiet(agents_out(300, 1));
         "Stop without background tasks": BUSY ["300 Stop bg=0"] => quiet(done(300));
-        "Stop with background tasks, main block": BUSY [BASH, "300 Stop bg=2"] => bash_left(W);
+        "Stop with background tasks, main block": BUSY [BASH, "300 Stop bg=2"]
+            => bash_left(agents_out(300, 2));
         "Stop with background tasks, subagent block": BUSY [SUB_BASH, "300 Stop bg=2"]
             => bash_held();
         "Stop without background tasks, block": BUSY [SUB_BASH, "300 Stop"]

@@ -53,3 +53,18 @@ fn a_plan_limit_is_logged_at_the_time_the_first_session_under_it_hit_it() {
     let reading = log.written(T0 - 10_000, T0 + 1_000).unwrap();
     assert_eq!(reading.resets, [(T0 - 5_000, 50)]);
 }
+
+#[test]
+fn a_session_cut_off_is_logged_and_read_back_as_that() {
+    let (_tmp, paths) = world("cut-off");
+    let cut_off = Activity::CutOff {
+        since_ms: T0 + 2_000,
+    };
+    let mut log = Logbook::open(&paths, T0);
+    log.note(&view(&[(A, idle(T0 + 2_100))]), false, T0 + 2_100);
+    log.note(&view(&[(A, cut_off)]), false, T0 + 122_000);
+    let reading = log.written(0, T0 + 122_000).unwrap();
+    let about = reading.entries.iter().filter(|e| e.id.is_some());
+    let got: Vec<_> = about.map(|e| (e.kind, e.at_ms - T0)).collect();
+    assert_eq!(got, [(Kind::Arrived, 2_100), (Kind::CutOff, 2_000)]);
+}

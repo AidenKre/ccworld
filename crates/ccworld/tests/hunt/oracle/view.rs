@@ -9,7 +9,7 @@ use ccworld::ui::compose::{Fit, fit};
 use super::slot::{Cap, Slot};
 use super::{ANY, BERTHS, Oracle, SAIL_TICKS, names};
 use crate::rules::shown::cap_draws;
-use crate::rules::{Known, State};
+use crate::rules::{Known, State, Way};
 use crate::steps::{FileKind, Step, Stray};
 
 impl Oracle {
@@ -117,6 +117,7 @@ impl Oracle {
                     && !crowd.may_drop(m.state)
                     && inside.is_empty(),
                 maybe: moving && s.came,
+                way: Way::Moored,
             });
         }
         for (n, st) in self.strays.iter().enumerate().filter(|(_, s)| s.there) {
@@ -128,6 +129,7 @@ impl Oracle {
                 also: Vec::new(),
                 settled: st.wait == 0 && self.wait == 0 && crowd.anchorage <= MAX_SHIPS,
                 maybe: st.wait > 0,
+                way: Way::Moored,
             });
         }
         for g in &self.ghosts {
@@ -138,6 +140,7 @@ impl Oracle {
                 also: ANY.iter().copied().filter(|x| *x != State::Idle).collect(),
                 settled: false,
                 maybe: true,
+                way: Way::Moored,
             });
         }
         out
@@ -151,7 +154,7 @@ impl Oracle {
         let states: Vec<State> = self.slots.iter().filter_map(Slot::state).collect();
         let of = |f: fn(State) -> bool| states.iter().filter(|s| f(**s)).count();
         Crowd {
-            working: of(|s| s == State::Working),
+            working: of(|s| matches!(s, State::Working | State::Ended)),
             blocked: of(|s| s == State::Blocked),
             anchorage: of(|s| matches!(s, State::Idle | State::Done | State::Limit)) + strays,
         }
@@ -224,7 +227,7 @@ impl Crowd {
     fn may_drop(&self, state: State) -> bool {
         let full = self.anchorage > MAX_SHIPS;
         match state {
-            State::Working => self.working > MAX_SHIPS,
+            State::Working | State::Ended => self.working > MAX_SHIPS,
             State::Blocked => self.blocked > BERTHS,
             State::Idle | State::Limit | State::Done => full,
             State::Error => full || self.working > MAX_SHIPS || self.blocked > BERTHS,

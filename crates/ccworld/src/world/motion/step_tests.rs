@@ -41,3 +41,50 @@ fn a_voyage_steps_as_far_in_every_window_size_and_no_further_at_double_zoom() {
     assert_eq!(longest_step(&View::sized(272, 80)), small);
     assert!(longest_step(&View::new(2)) <= small);
 }
+
+#[test]
+fn a_voyage_is_told_in_thousandths_from_the_wait_for_a_route_to_the_mooring() {
+    let ship = |slot: Slot| ShipDraw {
+        look: crate::world::ship::ShipLook {
+            rig: crate::world::ship::Rig::Brig,
+            sails: crate::world::ship::Sails::Set,
+            ports_lit: 0,
+            ports_red: false,
+            flag: None,
+            masthead: None,
+            seed: 1,
+        },
+        x: slot.x,
+        y: slot.y,
+        mirror: slot.mirror,
+        wake: false,
+        cable: false,
+        phase: 0,
+        key: 7,
+        fx: ShipFx::default(),
+    };
+    let mut m = Motion::new();
+    m.settle();
+    m.advance(&mut [ship(FISHING[0])], 0);
+    assert_eq!(m.voyage(7, 0), None, "moored");
+    assert_eq!(m.voyage(8, 0), None, "never seen");
+    m.advance(&mut [ship(PIER[1])], 1_000);
+    let route = SeaGrid::new().route((FISHING[0].x, FISHING[0].y), (PIER[1].x, PIER[1].y));
+    let ms = duration_ms(route.len_units());
+    assert_eq!(m.voyage(7, 1_000), Some(0));
+    assert!(m.is_sailing(7) && !m.is_sailing(8));
+    let quarter = i32::try_from(ms / 4 * 1000 / ms).unwrap();
+    assert_eq!(m.voyage(7, 1_000 + ms / 4), Some(quarter));
+    assert!((249..=250).contains(&quarter));
+    assert_eq!(m.voyage(7, 1_000 + ms * 2), Some(1_000));
+    // More ships than routes in one call: the last waits where it is.
+    let mut all: Vec<ShipDraw> = (0..=ROUTES_PER_TICK as u64)
+        .map(|i| ShipDraw {
+            key: 20 + i,
+            ..ship(PIER[1])
+        })
+        .collect();
+    m.advance(&mut all, 2_000);
+    assert_eq!(m.voyage(20 + ROUTES_PER_TICK as u64, 2_400), Some(0));
+    assert!(!m.is_sailing(20 + ROUTES_PER_TICK as u64), "it waits");
+}

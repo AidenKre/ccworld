@@ -23,7 +23,8 @@ fn story(t_ms: u64) -> Vec<&'static str> {
             Activity::Blocked { .. } => "asks",
             Activity::Error { .. } => "burns",
             Activity::Anchored { .. } => "rests",
-            Activity::Limited { .. } => "frozen",
+            Activity::Limited { .. } | Activity::CutOff { .. } => "frozen",
+            Activity::Background { .. } => "background",
         })
         .collect()
 }

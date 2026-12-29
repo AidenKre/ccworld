@@ -12,7 +12,7 @@
 //! Must not know: the app's types, how answers are cached, or the socket protocol.
 
 use std::collections::HashMap;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -60,6 +60,12 @@ pub trait ProcessInfo: Send {
     /// `end` is left out. The default knows none, so a caller cannot tell a reused pid apart.
     fn started(&self, _pids: &[u32], _end: Instant) -> HashMap<u32, String> {
         HashMap::new()
+    }
+
+    /// The terminal `pid` runs on, such as `ttys004` or `pts/3`; `None` when it has none or it
+    /// cannot be read, which is what the default says.
+    fn tty(&self, _pid: u32) -> Option<String> {
+        None
     }
 }
 
@@ -117,6 +123,14 @@ impl ProcessInfo for SystemProcesses {
         parse_ppid(&self.ps(&["-o", "ppid=", "-p", &pid.to_string()], left)?)
     }
 
+    fn tty(&self, pid: u32) -> Option<String> {
+        if let Some(root) = &self.proc_root {
+            let input = fs::read_link(root.join(pid.to_string()).join("fd/0")).ok()?;
+            return tty_name(input.to_str()?.strip_prefix("/dev/")?);
+        }
+        tty_name(&self.ps(&["-o", "tty=", "-p", &pid.to_string()], DEADLINE)?)
+    }
+
     /// One `/proc/<pid>/stat` read per pid, or one `ps` call for all of them.
     fn started(&self, pids: &[u32], end: Instant) -> HashMap<u32, String> {
         if let Some(root) = &self.proc_root {
@@ -131,6 +145,13 @@ impl ProcessInfo for SystemProcesses {
         self.ps(&["-o", "pid=,lstart=", "-p", &list.join(",")], left)
             .map_or_else(HashMap::new, |out| parse_ps_started(&out))
     }
+}
+
+/// `text` as a terminal's name: a serial line or pseudo-terminal, not the `??` of a process
+/// without one, nor `null` or a pipe.
+fn tty_name(text: &str) -> Option<String> {
+    let name = text.trim();
+    (name.starts_with("tty") || name.starts_with("pts/")).then(|| name.to_string())
 }
 
 /// `<root>/<pid>/<file>` as text if at most `MAX_PROC_FILE` bytes; the values looked for

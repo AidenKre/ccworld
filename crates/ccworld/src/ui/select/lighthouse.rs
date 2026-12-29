@@ -13,7 +13,7 @@ mod tests;
 
 /// Where Tab stops, in visiting order as [`super::attention_queue`] orders ships: an index into
 /// `view.ships`, or `None` for the lighthouse while the keeper's session needs attention.
-pub(super) fn stops(view: &FleetView) -> Vec<Option<usize>> {
+pub(crate) fn stops(view: &FleetView) -> Vec<Option<usize>> {
     let ships = view.ships.iter().enumerate().map(|(i, s)| (Some(i), s));
     let keeper = view.keeper.iter().map(|s| (None, s));
     let mut keyed: Vec<(u8, u64, Option<usize>)> = ships
@@ -21,7 +21,14 @@ pub(super) fn stops(view: &FleetView) -> Vec<Option<usize>> {
         .filter_map(|(at, s)| match s.activity {
             Activity::Blocked { since_ms, .. } => Some((0, since_ms, at)),
             Activity::Error { since_ms, .. } => Some((1, since_ms, at)),
-            Activity::Done { since_ms } => Some((2, since_ms, at)),
+            Activity::Done { since_ms }
+            | Activity::Background {
+                since_ms,
+                agents: 0,
+                seen: false,
+                ..
+            } => Some((2, since_ms, at)),
+            Activity::CutOff { since_ms } => Some((3, since_ms, at)),
             _ => None,
         })
         .collect();

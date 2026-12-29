@@ -8,6 +8,7 @@
 use crate::graphics::{self, Sprite};
 use crate::input::Decoder;
 use crate::notify::notification_bytes;
+use crate::porthole::{Scroll, Typed};
 use crate::textsize::{PROBE, scale_supported};
 use crate::tty::outbox::Outbox;
 use crate::tty::{ENTER, MARK, Runner, save_and_raw, size, write_all_blocking};
@@ -15,11 +16,10 @@ use crate::worker::Worker;
 use crate::{Caps, Frame, Input, Notification, PresentStats, Terminal, WriteTimer};
 use leave::{EXIT_QUIET, EXIT_WAIT, put_back_after, read_out};
 pub use leave::{put_back, put_back_once};
+pub use parts::Parts;
 pub use signals::{end_by_signal, first_signal, register_signals};
 use std::collections::VecDeque;
-use std::fs::File;
 use std::io::{self, Write};
-use std::os::fd::AsFd;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -27,10 +27,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod images;
+mod incoming;
 mod leave;
+mod parts;
+mod plain;
+mod porthole;
 mod room;
 mod shown;
 mod signals;
+mod title;
 mod touched;
 
 #[cfg(test)]
@@ -68,44 +73,6 @@ pub enum Incoming {
     Reply(Input),
 }
 
-/// What `Kitty::start` needs, so that tests can hand in fakes for every piece.
-pub struct Parts {
-    /// Where escape bytes go: the terminal.
-    pub out: Box<dyn Write + Send>,
-    /// Standard input's bytes and remote answers.
-    pub incoming: mpsc::Receiver<Incoming>,
-    /// Runs `stty`.
-    pub runner: Box<dyn Runner>,
-    /// How long to wait for the answers to the text-size probe.
-    pub probe_timeout: Duration,
-    /// Holds the number of the latest termination signal, 0 until one arrives; see
-    /// `register_signals`.
-    pub signalled: Arc<AtomicUsize>,
-}
-
-impl Parts {
-    /// Parts writing to standard output, with `PROBE_TIMEOUT`, whose `signalled` number is set
-    /// by SIGTERM, SIGHUP and SIGQUIT from here on (`register_signals`). Fails when a handler
-    /// cannot be installed.
-    pub fn stdout(
-        incoming: mpsc::Receiver<Incoming>,
-        runner: Box<dyn Runner>,
-    ) -> io::Result<Parts> {
-        let signalled = Arc::default();
-        register_signals(&signalled)?;
-        // A descriptor of its own: `io::stdout` has a lock, which the thread that called
-        // holds for as long as the program runs.
-        let out = File::from(io::stdout().as_fd().try_clone_to_owned()?);
-        Ok(Parts {
-            out: Box::new(out),
-            incoming,
-            runner,
-            probe_timeout: PROBE_TIMEOUT,
-            signalled,
-        })
-    }
-}
-
 /// The kitty terminal, in raw mode on the alternate screen from `start` until dropped.
 pub struct Kitty {
     /// Where escape bytes go.
@@ -136,6 +103,8 @@ pub struct Kitty {
     last_bytes: Instant,
     /// Makes the remote calls, or `None` when remote control is not set up.
     worker: Option<Worker>,
+    /// Reads and types into another session's window; `None` as `worker` is.
+    porthole: porthole::Slot,
     /// Set once the terminal has been put back, by `drop` or the panic hook.
     restored: Arc<AtomicBool>,
     /// Set by the panic hook when another thread panicked: the screen may hold text the
@@ -150,6 +119,10 @@ pub struct Kitty {
     first_signal: OnceLock<i32>,
     /// The pictures over the cells.
     images: images::Images,
+    /// What differs in a terminal that is not kitty.
+    plain: plain::Plain,
+    /// The window's title.
+    title: title::Title,
 }
 
 impl Kitty {
@@ -173,12 +146,15 @@ impl Kitty {
             pending: VecDeque::new(),
             last_bytes: Instant::now(),
             worker: None,
+            porthole: porthole::Slot::default(),
             restored: Arc::default(),
             dirty: Arc::default(),
             held: Arc::default(),
             signalled: parts.signalled,
             first_signal: OnceLock::new(),
             images: images::Images::default(),
+            plain: plain::Plain::default(),
+            title: title::Title::default(),
         };
         // From here every early return drops `kitty`, which leaves the full screen and
         // restores whatever was saved.
@@ -213,10 +189,12 @@ impl Kitty {
         let (dirty, held) = (Arc::clone(&self.dirty), Arc::clone(&self.held));
         let owner = thread::current().id();
         let drew = self.images.drew();
+        let titled = self.title.saved();
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             if thread::current().id() == owner {
                 images::drop_once(&mut io::stdout(), &done, &drew);
+                title::restore_once(&mut io::stdout(), &done, &titled);
                 put_back_once(&mut io::stdout(), &runner, saved.as_deref(), (&done, owner));
                 previous(info);
             } else if done.load(Ordering::SeqCst) {
@@ -279,47 +257,6 @@ impl Kitty {
         self.out.take_failure().inspect_err(|_| self.prev = None)?;
         Ok(true)
     }
-
-    /// Decodes `msg` into `pending`. Cursor reports go to `reports`, or are dropped without it.
-    fn take(&mut self, msg: Incoming, mut reports: Option<&mut Vec<u16>>) {
-        match msg {
-            Incoming::Bytes(bytes, read) => {
-                // A pause this long before the read ends whatever is pending, even when the
-                // chunk sat queued through a slow tick, so a lone Escape is not joined to the
-                // next key.
-                if read.saturating_duration_since(self.last_bytes) >= IDLE {
-                    let inputs = self.decoder.flush();
-                    self.keep(inputs, reports.as_deref_mut());
-                }
-                self.last_bytes = read;
-                let inputs = self.decoder.feed(&bytes);
-                self.images.note(&self.decoder);
-                self.keep(inputs, reports);
-            }
-            Incoming::Reply(input) => self.pending.push_back(input),
-        }
-    }
-
-    /// Moves decoded `inputs` into `pending`, noting resizes on the way.
-    fn keep(&mut self, inputs: Vec<Input>, mut reports: Option<&mut Vec<u16>>) {
-        for input in inputs {
-            match input {
-                Input::CursorReport { col, .. } => {
-                    if let Some(reports) = reports.as_deref_mut() {
-                        reports.push(col);
-                    }
-                }
-                Input::Resize { cols, rows } => {
-                    self.size = (cols, rows);
-                    // Kitty blanks or crops the screen on a size change, even one that
-                    // comes back to the old size, so the next frame must repaint it all.
-                    self.prev = None;
-                    self.pending.push_back(input);
-                }
-                _ => self.pending.push_back(input),
-            }
-        }
-    }
 }
 
 impl Terminal for Kitty {
@@ -333,6 +270,7 @@ impl Terminal for Kitty {
 
     fn poll_input(&mut self, timeout: Duration) -> Vec<Input> {
         let begun = Instant::now();
+        self.follow_signalled_size();
         loop {
             let left = timeout.saturating_sub(begun.elapsed());
             // Only a partial sequence needs a wait cut to `IDLE`, to be given up on in time;
@@ -387,6 +325,7 @@ impl Terminal for Kitty {
             .as_ref()
             .is_none_or(|p| (p.cols(), p.rows()) != size);
         let (cells, by_damage) = shown::bytes(self.prev.as_ref(), frame, self.caps, &mut self.buf);
+        self.plain.fit(&mut self.buf);
         self.images
             .append(erased, self.cell_pixels(), &mut self.buf);
         self.last = PresentStats {
@@ -428,6 +367,10 @@ impl Terminal for Kitty {
         self.out.time_writes(timer);
     }
 
+    fn set_title(&mut self, title: &str) {
+        self.title.set(&mut self.out, title);
+    }
+
     fn notify(&mut self, n: &Notification) -> io::Result<()> {
         self.out.post(&mut notification_bytes(n)?)
     }
@@ -457,11 +400,42 @@ impl Terminal for Kitty {
         self.worker.iter().for_each(Worker::ask_hidden);
     }
 
+    fn reaches_screens(&self) -> bool {
+        // Another terminal is not offered the porthole, whatever socket was named to it.
+        self.porthole.open() && self.switches_windows()
+    }
+
+    fn request_screen(&mut self, pid: u32) {
+        self.porthole.read(pid);
+    }
+
+    fn send_typed(&mut self, pid: u32, window: u64, what: Typed) {
+        self.porthole.send(pid, window, what);
+    }
+
+    fn scroll_screen(&mut self, pid: u32, window: u64, step: Scroll) -> u64 {
+        self.porthole.scroll(pid, window, step)
+    }
+
+    fn set_typing(&mut self, typing: bool) {
+        self.decoder.set_every_key(typing);
+    }
+
+    fn close_screen(&mut self) {
+        self.porthole.close();
+    }
+
     fn remote_status(&self) -> Option<String> {
-        match &self.worker {
+        let status = match &self.worker {
             Some(worker) => worker.status(),
             None => Some(REMOTE_OFF.to_string()),
-        }
+        };
+        self.plain.say_once(status, Instant::now())
+    }
+
+    fn switches_windows(&self) -> bool {
+        // Only a terminal that is not kitty follows `SIGWINCH`.
+        self.plain.resized.is_none()
     }
 
     fn signalled(&self) -> Option<i32> {
@@ -473,6 +447,7 @@ impl Drop for Kitty {
     fn drop(&mut self) {
         if !self.restored.swap(true, Ordering::SeqCst) {
             images::drop_all(&mut self.out, &self.images.drew());
+            title::restore(&mut self.out, &self.title.saved());
             let incoming = &self.incoming;
             put_back_after(
                 &mut self.out,

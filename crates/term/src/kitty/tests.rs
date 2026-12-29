@@ -11,10 +11,13 @@ mod images;
 mod leave;
 mod notify;
 mod panic_hook;
+mod plain;
+mod porthole;
 mod resize;
 mod signals;
 mod stalled;
 mod stats;
+mod title;
 
 use super::{Incoming, Kitty, Parts, REMOTE_OFF};
 use crate::diff::diff;

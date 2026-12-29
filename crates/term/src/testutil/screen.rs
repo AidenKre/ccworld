@@ -67,6 +67,10 @@ pub struct Screen {
     typed: String,
     /// Whether the `ccworld` user variable is set.
     marked: bool,
+    /// The window title set last; `None` for the one from before.
+    window_title: Option<String>,
+    /// The title stack.
+    saved_titles: Vec<Option<String>>,
 }
 
 impl Screen {
@@ -92,6 +96,8 @@ impl Screen {
             title: None,
             typed: String::new(),
             marked: false,
+            window_title: None,
+            saved_titles: Vec::new(),
         }
     }
 
@@ -156,6 +162,11 @@ impl Screen {
     /// Whether the window carries the `ccworld` user variable.
     pub fn marked(&self) -> bool {
         self.marked
+    }
+
+    /// The window title set last; `None` while it is the one from before the bytes played.
+    pub fn window_title(&self) -> Option<&str> {
+        self.window_title.as_deref()
     }
 
     /// Whether the alternate screen is showing.
@@ -266,6 +277,11 @@ impl Screen {
                 self.at.1 = col;
             }
             ("2", 'J') => self.cells.fill(None),
+            ("22;2", 't') => self.saved_titles.push(self.window_title.clone()),
+            ("23;2", 't') => {
+                let kept = self.saved_titles.pop();
+                self.window_title = kept.ok_or("a title popped that was never pushed")?;
+            }
             ("", 'H') => self.at = (0, 0),
             (_, 'H') => {
                 let (row, col) = params.split_once(';').ok_or_else(unknown)?;
@@ -316,6 +332,12 @@ impl Screen {
                 "" => self.marked = false,
                 _ => return Err(unknown()),
             }
+            Ok(())
+        } else if let Some(title) = payload.strip_prefix("2;") {
+            if title.chars().any(char::is_control) {
+                return Err(format!("raw control char in the title {title:?}"));
+            }
+            self.window_title = Some(title.to_owned());
             Ok(())
         } else if let Some(rest) = payload.strip_prefix("99;") {
             let (meta, text) = rest.split_once(';').ok_or_else(unknown)?;

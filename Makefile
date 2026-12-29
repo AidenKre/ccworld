@@ -46,13 +46,14 @@ check-static: check-fast lint docs secrets deps
 
 # Before the first push of a pull request: check-task, then mutation testing of the diff alone, at
 # the lowest priority and two jobs so the machine stays usable. Judged by CI's rule and minimum.
-# The mutant copies go to target/mutants-tmp, removed when the run ends or is interrupted. Exit 3
-# means the change has too many mutants to run here: split it.
+# The mutant copies go to a new temporary folder outside the repository, since some tests need one
+# that no git repository holds. It is removed when the run ends or is interrupted. Exit 3 from the
+# gate means the change has too many mutants to run here: split it.
 pre-push:
 	nice -n 19 env CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 NEXTEST_TEST_THREADS=2 $(MAKE) check-task
-	rm -rf target/mutants-tmp; mkdir -p target/mutants-tmp; \
-	trap 'rm -rf target/mutants-tmp' EXIT INT TERM; \
-	$(HERMETIC) nice -n 19 env TMPDIR="$(CURDIR)/target/mutants-tmp" MUTATION_JOBS=2 node scripts/mutation-gate.mjs --base $(BASE) --min 80
+	tmp="$$(mktemp -d)" || exit 1; \
+	trap 'rm -rf "$${tmp:?}"' EXIT; trap 'exit 130' INT; trap 'exit 143' HUP TERM; \
+	$(HERMETIC) nice -n 19 env TMPDIR="$$tmp" MUTATION_JOBS=2 node scripts/mutation-gate.mjs --base $(BASE) --min 80
 
 guard:
 	node scripts/floor-guard.mjs --base $(BASE) $(GUARD_FLAGS)

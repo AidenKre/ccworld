@@ -7,6 +7,7 @@
 
 mod bar;
 
+use super::keys;
 use super::labels::TextGrid;
 use super::rename::RenameState;
 use super::text::{LocalTime, SEP, Seg, Tone, cells, detail_lines, fit, truncate};
@@ -30,14 +31,14 @@ pub struct Hud<'a> {
     pub local: LocalTime<'a>,
 }
 
-/// The keys, shown centred on the panel's bottom border.
-pub const KEYS_HINT: &str = "hjkl move · Tab next · Enter go · r rename · L lighthouse · s settings · u usage · w watch · q quit";
 /// Fewest columns a notice needs; with fewer left it is dropped, not squeezed.
 pub const MIN_NOTICE_COLS: u16 = 12;
 /// Blank columns kept between the top bar and the notices.
 const NOTICE_GAP: u16 = 3;
 /// Shown on the panel's second row at the right when a session is selected.
 const SWITCH_HINT: &str = "Enter: switch to it";
+/// Shown there instead where the terminal cannot switch windows.
+const WHERE_HINT: &str = "Enter: where it runs";
 /// Shown at the right of the second row while renaming.
 const RENAME_HINT: &str = "Enter save · Esc cancel";
 /// Shown on the panel when no session exists.
@@ -85,6 +86,20 @@ struct HudParts {
     lines: Option<(Vec<Seg>, Vec<Seg>)>,
     /// The rename editor's session name and its cleaned buffer, while it is open.
     rename: Option<(String, String)>,
+    /// Whether the key hint names the porthole.
+    porthole: bool,
+    /// Whether Enter says where a session runs rather than switching to it.
+    says_where: bool,
+}
+
+impl HudWords {
+    /// These words with the porthole's key in the hint, when `offered`: only where the
+    /// terminal can open one.
+    pub fn offer_porthole(&mut self, offered: bool) {
+        if let Some(parts) = self.parts.as_mut() {
+            parts.porthole = offered;
+        }
+    }
 }
 
 /// The words of the top bar and panel of `hud` for a grid of `cols` x `rows`, with the time and
@@ -127,6 +142,8 @@ pub fn hud_words(hud: &Hud, cols: u16, rows: u16) -> HudWords {
             name,
             lines,
             rename,
+            porthole: false,
+            says_where: false,
         }),
     }
 }
@@ -144,6 +161,13 @@ pub fn put_hud(grid: &mut TextGrid, words: &HudWords) {
 }
 
 impl HudWords {
+    /// Has the panel offer where a session runs, for a terminal that cannot switch to it.
+    pub fn say_where(&mut self) {
+        if let Some(parts) = &mut self.parts {
+            parts.says_where = true;
+        }
+    }
+
     /// Whether `other` writes the same cells as `self` on every row but the top one, which
     /// [`put_bar`] writes.
     #[must_use]
@@ -159,12 +183,16 @@ impl HudWords {
                     name,
                     lines,
                     rename,
+                    porthole,
+                    says_where,
                 } = a;
                 *cols == b.cols
                     && *rows == b.rows
                     && *name == b.name
                     && *lines == b.lines
                     && *rename == b.rename
+                    && *porthole == b.porthole
+                    && *says_where == b.says_where
             }
             _ => false,
         }
@@ -193,9 +221,15 @@ fn put_panel(grid: &mut TextGrid, words: &HudWords) {
     let top = p.rows - 3;
     let one = p.lines.as_ref().map(|l| l.0.as_slice());
     grid.put(0, top, &title_row(w, &p.name, one));
-    let body = body_row(w, p.rename.as_ref(), p.lines.as_ref().map(|l| &l.1));
+    let second = p.lines.as_ref().map(|l| &l.1);
+    let enter = if p.says_where {
+        WHERE_HINT
+    } else {
+        SWITCH_HINT
+    };
+    let body = body_row(w, p.rename.as_ref(), second, enter);
     grid.put(0, top + 1, &body);
-    grid.put(0, top + 2, &bottom_row(w));
+    grid.put(0, top + 2, &bottom_row(w, p.porthole));
 }
 
 /// Writes the lighthouse's two panel rows over the ones [`draw_hud`] wrote with no session
@@ -297,10 +331,15 @@ fn tail_of(s: &str, max: usize) -> String {
 
 /// The panel's inner row: line two, or the rename prompt of the session named `.0` with the
 /// text `.1` typed so far, or the empty-fleet words.
-fn body_row(w: usize, rename: Option<&(String, String)>, two: Option<&Vec<Seg>>) -> Vec<Seg> {
+fn body_row(
+    w: usize,
+    rename: Option<&(String, String)>,
+    two: Option<&Vec<Seg>>,
+    enter: &str,
+) -> Vec<Seg> {
     let hint = match (rename, two) {
         (Some(_), _) => RENAME_HINT,
-        (None, Some(_)) => SWITCH_HINT,
+        (None, Some(_)) => enter,
         (None, None) => "",
     };
     let room = room_beside(w, hint);
@@ -342,9 +381,9 @@ fn boxed_row(w: usize, content: &[Seg], hint: &str) -> Vec<Seg> {
 }
 
 /// The panel's bottom border with the key hint centred.
-fn bottom_row(w: usize) -> Vec<Seg> {
+fn bottom_row(w: usize, porthole: bool) -> Vec<Seg> {
     let inner = w - 2;
-    let hint = truncate(&format!(" {KEYS_HINT} "), inner);
+    let hint = truncate(&format!(" {} ", keys::hint(porthole)), inner);
     let rest = inner - width(&hint);
     let left = rest / 2;
     vec![

@@ -6,11 +6,15 @@
 //!
 //! Must not know: files, terminal bytes, pixels.
 
+mod hang;
 #[cfg(test)]
 mod tests;
 mod trace;
 
+pub use hang::{Hang, WHOLE};
+
 use crate::debug::{self, Level};
+use crate::model::cap;
 use crate::model::types::{Activity, Context, FleetView, Session, Zone};
 use crate::ui::cold::Bands;
 use crate::ui::fx::FxClock;
@@ -35,6 +39,9 @@ pub struct Placed {
     pub pitch: Option<i32>,
     /// World x and y of the slot it holds, where it is or is sailing to.
     pub berth: (Fx, Fx),
+    /// The rule its label is hung by while a voyage is on; `None` for a moored ship, whose
+    /// label is hung as `pitch` says.
+    pub hang: Option<Hang>,
 }
 
 /// The vessel for a model name: opus and fable are ships, haiku a sloop, anything else a brig.
@@ -77,8 +84,16 @@ pub fn ship_look(s: &Session) -> ShipLook {
     let (sails, flag, masthead) = match s.activity {
         Activity::Working => (Sails::Set, None, None),
         Activity::Blocked { .. } => (Sails::Half, Some(FLAG_BLOCKED), None),
-        Activity::Done { .. } => (Sails::Furled, None, Some(LANTERN_DONE)),
-        Activity::Anchored { .. } | Activity::Limited { .. } => (Sails::Furled, None, None),
+        Activity::Done { .. }
+        | Activity::Background {
+            agents: 0,
+            seen: false,
+            ..
+        } => (Sails::Furled, None, Some(LANTERN_DONE)),
+        Activity::Anchored { .. }
+        | Activity::CutOff { .. }
+        | Activity::Limited { .. }
+        | Activity::Background { .. } => (Sails::Furled, None, None),
         Activity::Error { .. } => (Sails::Half, Some(FLAG_ERROR), None),
     };
     let percent = s.context.as_ref().and_then(Context::percent);
@@ -105,8 +120,14 @@ pub struct Harbour {
     pub motion: Motion,
     /// The dories each ship has out.
     pub crews: Crews,
+    /// The rule each sailing ship's label goes from and to.
+    hangs: hang::Hangs,
     /// The cold band each ship was in, for the debug log.
     pub bands: Bands,
+    /// The selected session, which is drawn even when the cap hides it.
+    selected: Option<String>,
+    /// The hidden ship drawn last time for being selected, and the one that stood down for it.
+    guest: Option<(String, String)>,
 }
 
 impl Harbour {
@@ -115,6 +136,35 @@ impl Harbour {
     pub fn resize(&mut self, view: &View) {
         self.layout.set_view(view);
         self.motion.resize(view);
+    }
+
+    /// Tells the harbour which session is selected: one the cap hides is drawn in place of the
+    /// least important ship of its zone while it stays selected (docs/decisions/0200).
+    pub fn select(&mut self, selected: Option<&str>) {
+        if self.selected.as_deref() != selected {
+            self.selected = selected.map(str::to_owned);
+        }
+    }
+
+    /// The guest of this frame of `view`. A ship that becomes or stops being a guest, or stands
+    /// down for one, changes places with no voyage, so that walking past hidden ships does not
+    /// fill the sea with ships under way.
+    fn seat(&mut self, view: &FleetView) -> Option<(String, String)> {
+        let guest = self.selected.as_deref().and_then(|id| {
+            let goes = cap::stand_down(&view.ships, &view.hidden, id)?;
+            Some((id.to_owned(), goes.to_owned()))
+        });
+        if guest != self.guest {
+            let changed = [&self.guest, &guest];
+            let ids = changed.into_iter().flatten().flat_map(|(a, b)| [a, b]);
+            let keys = ids
+                .filter_map(|id| view.ships.iter().find(|s| s.id == *id))
+                .map(|s| ship_look(s).seed)
+                .collect();
+            self.motion.jump(keys);
+            self.guest.clone_from(&guest);
+        }
+        guest
     }
 
     /// Forgets all that is kept only to save work, leaving what the next picture depends on,
@@ -127,7 +177,10 @@ impl Harbour {
             fx: _,
             motion,
             crews: _,
+            hangs: _,
             bands: _,
+            selected: _,
+            guest: _,
         } = self;
         layout.cool();
         motion.cool();
@@ -158,8 +211,13 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
     harbour.fx.observe(view, t_ms);
     // A ship past the cap (R35) is left out of the call, so it holds no slot and, if it had
     // one, sails off like a session that ended.
+    let guest = harbour.seat(view);
+    let in_sight = |id: &str| match &guest {
+        Some((comes, goes)) if comes == id || goes == id => comes == id,
+        _ => !view.hidden.contains(id),
+    };
     let shown: Vec<usize> = (0..view.ships.len())
-        .filter(|&i| !view.hidden.contains(&view.ships[i].id))
+        .filter(|&i| in_sight(&view.ships[i].id))
         .collect();
     let wanted: Vec<(&str, Option<Area>)> = shown
         .iter()
@@ -200,6 +258,7 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
                     _ => None,
                 },
                 berth: (slot.x, slot.y),
+                hang: None,
             })
         })
         .collect();
@@ -207,7 +266,13 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
     let ghosts = harbour.motion.advance(&mut draws, t_ms);
     for (p, d) in placed.iter_mut().zip(draws) {
         p.draw = d;
+        let done = harbour.motion.voyage(p.draw.key, t_ms);
+        let to = Hang::of(p.pitch);
+        p.hang = harbour.hangs.sail(p.draw.key, p.berth, to, done);
     }
+    harbour
+        .hangs
+        .retain(|key| placed.iter().any(|p| p.draw.key == key));
     Drawn { placed, ghosts }
 }
 

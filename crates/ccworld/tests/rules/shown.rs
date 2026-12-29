@@ -17,6 +17,8 @@ pub(crate) enum State {
     Idle,
     /// Waiting for a permission, an answer or a plan's approval.
     Blocked,
+    /// The turn ended and its background agents still work.
+    Ended,
     /// A turn finished and not yet looked at.
     Done,
     /// The plan's limit was hit.
@@ -41,7 +43,7 @@ impl State {
     /// The words that follow the name under the ship; none for the quiet states.
     fn label_words(self) -> &'static [&'static str] {
         match self {
-            State::Working | State::Idle => &[],
+            State::Working | State::Ended | State::Idle => &[],
             State::Blocked => &["question", "permission", "plan"],
             State::Done => &["done"],
             State::Limit => &["limit"],
@@ -53,6 +55,7 @@ impl State {
     fn panel_words(self) -> &'static [&'static str] {
         match self {
             State::Working => &["working"],
+            State::Ended => &["turn ended"],
             State::Idle => &["idle"],
             State::Blocked => &["wants", "asks", "plan ready"],
             State::Done => &["finished"],
@@ -60,6 +63,15 @@ impl State {
             State::Error => &["error"],
         }
     }
+}
+
+/// Whether a session's ship lies still or is on its way, as the app says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Way {
+    /// At its place, or waiting for a route to the next.
+    Moored,
+    /// Sailing: its label lies under those of moored ships.
+    Sailing,
 }
 
 /// One session as the model has it.
@@ -78,6 +90,9 @@ pub(crate) struct Known {
     pub(crate) settled: bool,
     /// Whether the session may not be in the app yet, or no longer.
     pub(crate) maybe: bool,
+    /// Whether the app says its ship is sailing, when rule 3 does not require its state word
+    /// (docs/decisions/0231).
+    pub(crate) way: Way,
 }
 
 impl Known {
@@ -90,6 +105,7 @@ impl Known {
             also: Vec::new(),
             settled: true,
             maybe: false,
+            way: Way::Moored,
         }
     }
 
@@ -316,14 +332,23 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
                     k.name
                 ));
             }
-        } else if k.state != State::Blocked
-            && drawn == Some(true)
-            && !has_word(&rows, &k.name, k.state, known)
-        {
-            return Err(format!(
-                "rule 3: {:?} is {:?} but no label says so",
-                k.name, k.state
-            ));
+        } else if k.state != State::Blocked && drawn == Some(true) {
+            if k.way == Way::Sailing {
+                let wrong = ALL_WORDS
+                    .iter()
+                    .find(|w| !k.state.label_words().contains(w) && says(&rows, &k.name, w, known));
+                if let Some(w) = wrong {
+                    return Err(format!(
+                        "rule 3: {:?} is {:?} but its label says {w}",
+                        k.name, k.state
+                    ));
+                }
+            } else if !has_word(&rows, &k.name, k.state, known) {
+                return Err(format!(
+                    "rule 3: {:?} is {:?} but no label says so",
+                    k.name, k.state
+                ));
+            }
         }
         if k.selected && !panel_says(&panel_row(screen, at), &k.name, k.state) {
             return Err(format!(
@@ -343,7 +368,7 @@ const MAX_SHIPS: usize = 12;
 fn keep_rank(state: State) -> u8 {
     match state {
         State::Blocked | State::Error => 0,
-        State::Working => 1,
+        State::Working | State::Ended => 1,
         State::Done => 2,
         State::Idle | State::Limit => 3,
     }

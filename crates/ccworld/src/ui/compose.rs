@@ -37,9 +37,10 @@ use crate::world::things::racks::Catch;
 use bars::Bars;
 use frames::{Snowing, Trace, ring_age};
 use parts::{answer_rows, finish_picture, in_picture, selected_body, with_crews};
+use shown::Enter;
 #[cfg(test)]
 use text::label_grid;
-use text::{TextKept, anchor, plan_text};
+use text::{PortholeHint, TextKept, anchor, plan_text};
 use window::{blank, scene_for, too_small};
 
 /// How long before a sea step its sea is painted: over the 200 ms between ticks, so that the
@@ -196,8 +197,12 @@ pub struct Composer {
     keeper_answer: Option<String>,
     /// Who is told where each part of a frame ends.
     marks: Marks,
+    /// Whether the panel offers where a session runs instead of a switch to it.
+    enter: Enter,
     /// Which snow falls.
     snow: Snow,
+    /// Whether the key hint names the porthole.
+    porthole_hint: PortholeHint,
     /// What the fish rack shows.
     catch: Catch,
     /// What a snow frame works from, left by the last whole compose.
@@ -378,6 +383,7 @@ impl Composer {
         shown::dress(scene, (self.snow, &self.catch), self.afloat.on);
         // Before the ships move: a new size snaps them to their slots instead of sailing them.
         self.harbour.resize(scene.view());
+        self.harbour.select(input.selected);
         let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
         chill(&mut placed, view, input.now_ms);
         self.harbour.bands.note(&placed, view);
@@ -443,7 +449,7 @@ impl Composer {
                 .map(|body| Marker::round(body, pic.k, rows))
         };
         self.marker = marker;
-        let plan = plan_text(
+        let mut plan = plan_text(
             input,
             selected,
             (&labelled, &anchors),
@@ -452,6 +458,7 @@ impl Composer {
             (&pic, cell, size),
             &said,
         );
+        plan.word_keys(self.porthole_hint, self.enter == Enter::SaysWhere);
         let named = self.text_kept.bring(
             &mut self.text_grid,
             plan,

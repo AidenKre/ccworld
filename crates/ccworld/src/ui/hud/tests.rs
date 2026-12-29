@@ -141,15 +141,14 @@ fn panel_rows_have_every_cell_filled() {
 fn the_key_hint_is_centred_on_the_bottom_border() {
     let grid = blocked_grid();
     let r39 = row_text(&grid, 39);
-    assert!(r39.contains(KEYS_HINT));
+    assert!(r39.contains(keys::hint(false)));
     let left = r39.chars().take_while(|&c| c == '╰' || c == '─').count();
     let right = r39
         .chars()
         .rev()
         .take_while(|&c| c == '╯' || c == '─')
         .count();
-    assert_eq!(left + KEYS_HINT.chars().count() + 2 + right, 136);
-    // One space and the corner on each side are part of the surround.
+    assert_eq!(left + keys::hint(false).chars().count() + 2 + right, 136);
     assert!(left.abs_diff(right) <= 1, "{left} vs {right}: {r39}");
     assert!(left > 10 && right > 10);
     assert!(r39.starts_with("╰─"));
@@ -464,8 +463,9 @@ fn the_empty_fleet_row_is_filled_to_the_border() {
 
 #[test]
 fn the_help_line_names_the_lighthouse_key_and_no_other() {
-    let named = KEYS_HINT.contains(" · r rename · L lighthouse · s settings · ");
-    assert!(named && !KEYS_HINT.contains("o lighthouse"), "{KEYS_HINT}");
+    let help = keys::hint(false);
+    let named = help.contains(" · r rename · L lighthouse · s settings · ");
+    assert!(named && !help.contains("o lighthouse"), "{help}");
     assert!(row_text(&blocked_grid(), 39).contains("L lighthouse"));
 }
 

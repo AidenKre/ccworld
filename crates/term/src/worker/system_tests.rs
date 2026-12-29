@@ -8,6 +8,7 @@ use super::{
     system_parts,
 };
 use crate::Terminal;
+use crate::host::NO_SWITCHING;
 use crate::kitty::{Kitty, Parts, put_back, put_back_once};
 use crate::rc::Remote;
 use crate::testutil::TempDir;
@@ -43,11 +44,21 @@ fn the_main_socket_asks_for_a_restart_when_ccworlds_own_kitty_does_not_listen() 
     let inside = env_of(&[("KITTY_WINDOW_ID", "1"), ("TMPDIR", tmp)]);
     assert_eq!(remote_of(&inside, uid).unwrap_err(), RESTART);
     let outside = env_of(&[("TMPDIR", tmp)]);
-    let err = remote_of(&outside, uid).unwrap_err();
+    assert_eq!(remote_of(&outside, uid).unwrap_err(), NO_SWITCHING);
+    let started_from_kitty = env_of(&[
+        ("KITTY_WINDOW_ID", "1"),
+        ("TERM_PROGRAM", "Apple_Terminal"),
+        ("TMPDIR", tmp),
+    ]);
+    let err = remote_of(&started_from_kitty, uid).unwrap_err();
+    assert_eq!(err, NO_SWITCHING);
+    let bare_kitty = env_of(&[("TERM", "xterm-kitty"), ("TMPDIR", tmp)]);
     assert_eq!(
-        err,
-        "Enter cannot switch windows: kitty remote control socket not found"
+        remote_of(&bare_kitty, uid).unwrap_err(),
+        "Enter cannot switch windows: kitty remote control socket not found; \
+         `ccworld setup` shows what to add to kitty.conf"
     );
+    assert!(RESTART.contains("`ccworld setup`"), "{RESTART}");
     let plain = dir.write("plain", "x");
     for name in ["KITTY_LISTEN_ON", "CCWORLD_KITTY_SOCKET"] {
         let value = format!("unix:{}", plain.display());

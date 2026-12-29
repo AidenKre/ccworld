@@ -31,7 +31,7 @@ use ccworld_term::testutil::{Screen, Shown};
 use place::{Placed, Rect};
 
 pub(crate) use flow::is_leap;
-pub(crate) use shown::{Known, State};
+pub(crate) use shown::{Known, State, Way};
 
 /// What a run has after one tick.
 pub(crate) struct Tick<'a> {
