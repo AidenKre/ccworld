@@ -19,6 +19,7 @@ use super::*;
 use crate::pane::ScreenText;
 use crate::testutil::TempDir;
 
+mod held;
 mod scrolling;
 
 const WAIT: Duration = Duration::from_secs(5);

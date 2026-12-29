@@ -3,9 +3,10 @@
 //!
 //! Must not know: what keys mean.
 
-use crate::{Input, Key};
+use crate::{Base, Input, Key, Mods};
 use std::time::Duration;
 
+mod extended;
 mod paste;
 
 pub use paste::PASTE_KEEP;
@@ -121,7 +122,7 @@ impl Decoder {
             let control = rest.first().and_then(|&b| control_key(b));
             let next = match control.filter(|_| self.every_key) {
                 Some(k) => key(k),
-                None => step(rest),
+                None => step(rest, self.every_key),
             };
             match next {
                 Step::Wait => break,
@@ -229,10 +230,10 @@ fn control_key(byte: u8) -> Option<Key> {
     }
 }
 
-fn step(buf: &[u8]) -> Step {
+fn step(buf: &[u8], typing: bool) -> Step {
     match buf.first() {
         None => Step::Wait,
-        Some(&ESC) => escape(buf),
+        Some(&ESC) => escape(buf, typing),
         Some(0x0d | 0x0a) => key(Key::Enter),
         Some(0x09) => key(Key::Tab),
         Some(0x7f | 0x08) => key(Key::Backspace),
@@ -271,19 +272,24 @@ fn text(buf: &[u8], len: usize) -> Step {
     }
 }
 
-fn escape(buf: &[u8]) -> Step {
+fn escape(buf: &[u8], typing: bool) -> Step {
     match buf.get(1) {
         None => Step::Wait,
-        Some(b'[') => csi(buf),
+        Some(b'[') => csi(buf, typing),
         Some(b']' | b'P' | b'_' | b'^' | b'X') => string(buf),
         Some(b'O') => match buf.get(2) {
             None => Step::Wait,
             Some(&b) if (0x40..=0x7e).contains(&b) => {
-                let key = if b == b'F' { Some(Key::End) } else { arrow(b) };
+                let key = match b {
+                    b'F' => Some(Key::End),
+                    b'H' if typing => Some(Key::of(Mods::NONE, Base::Home)),
+                    _ => arrow(b),
+                };
                 Step::Took(3, key.map(Input::Key))
             }
             Some(_) => key(Key::Esc),
         },
+        Some(&b) if typing => extended::alt(b).unwrap_or_else(|| key(Key::Esc)),
         // ESC and a printable byte both pending before the idle flush is Alt+key, which is
         // neither Esc nor that key; the decoder cannot tell it from an Esc typed just before
         // the key. A control byte (Ctrl-C, Enter) is not Alt+key and stays its own key. A real
@@ -303,7 +309,7 @@ fn arrow(final_byte: u8) -> Option<Key> {
     }
 }
 
-fn csi(buf: &[u8]) -> Step {
+fn csi(buf: &[u8], typing: bool) -> Step {
     for (i, &b) in buf.iter().enumerate().skip(2) {
         match b {
             0x20..=0x3f => {}
@@ -312,7 +318,12 @@ fn csi(buf: &[u8]) -> Step {
                 if params == b"200" && b == b'~' {
                     return Step::Paste(i + 1);
                 }
-                return match csi_input(params, b) {
+                let input = if extended::takes(params, b, typing) {
+                    extended::read(params, b, typing)
+                } else {
+                    csi_input(params, b)
+                };
+                return match input {
                     Some(input @ Input::Resize { .. }) => {
                         Step::Resize(i + 1, input, pixels(params))
                     }
@@ -415,6 +426,8 @@ fn osc_input(buf: &[u8], end: usize) -> Option<Input> {
 
 #[cfg(test)]
 mod every_key_tests;
+#[cfg(test)]
+mod extended_tests;
 #[cfg(test)]
 mod paste_tests;
 #[cfg(test)]

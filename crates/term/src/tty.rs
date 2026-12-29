@@ -35,9 +35,19 @@ const MAX_STDOUT: u64 = 1 << 20;
 /// cursor home and the screen cleared.
 pub const ENTER: &[u8] = b"\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2004h\x1b[?2048h\x1b[H\x1b[2J";
 
-/// Ends any synchronized update a frame left open, undoes `ENTER` in reverse order and resets
+/// Has the terminal tell every key apart while what is typed goes to another window: pushes
+/// the disambiguate flag of kitty's keyboard protocol
+/// (<https://sw.kovidgoyal.net/kitty/keyboard-protocol/>). A terminal without it ignores this.
+pub const TYPING_ON: &[u8] = b"\x1b[>1u";
+
+/// Undoes `TYPING_ON`.
+pub const TYPING_OFF: &[u8] = b"\x1b[<u";
+
+/// Ends any synchronized update a frame left open, pops `TYPING_ON` while still on the screen
+/// whose stack it is on (with nothing pushed this does nothing), undoes `ENTER` in reverse order and resets
 /// colours, so the shell gets back the screen it had.
-pub const LEAVE: &[u8] = b"\x1b[?2026l\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m";
+pub const LEAVE: &[u8] =
+    b"\x1b[?2026l\x1b[<u\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m";
 
 /// Sets the kitty user variable `ccworld` to `1` on this window, so a key mapping can match it
 /// with `var:ccworld` (docs/decisions/0091). Written after `ENTER` by the full-screen

@@ -17,7 +17,7 @@ use crate::locate::{instance_socket, kitty_env};
 use crate::ls::{OsWindow, Window};
 use crate::pane::{ScreenText, parse_screen};
 use crate::rc::Remote;
-use crate::{Input, Key};
+use crate::{Base, Input, Key, Mods};
 
 /// The window the thread reads and types into.
 pub(super) struct Bound {
@@ -352,7 +352,42 @@ fn key_name(key: Key) -> Option<String> {
         Key::End => "end",
         Key::CtrlC => "ctrl+c",
         Key::Ctrl(c) => return c.is_ascii_lowercase().then(|| format!("ctrl+{c}")),
+        Key::Held(mods, base) => return Some(held_name(mods, base)),
         Key::Char(_) => return None,
     };
     Some(name.to_string())
+}
+
+/// A key with modifiers as kitty names it, such as `alt+enter`. kitty then encodes it as the
+/// program in the window has asked keys to be.
+fn held_name(mods: Mods, base: Base) -> String {
+    let named = |name: &str| name.to_string();
+    let key = match base {
+        Base::Char(' ') => named("space"),
+        // `+` joins the parts of a name.
+        Base::Char('+') => named("plus"),
+        Base::Char(c) => c.to_string(),
+        Base::Enter => named("enter"),
+        Base::Tab => named("tab"),
+        Base::Esc => named("escape"),
+        Base::Backspace => named("backspace"),
+        Base::Insert => named("insert"),
+        Base::Delete => named("delete"),
+        Base::Home => named("home"),
+        Base::End => named("end"),
+        Base::Up => named("up"),
+        Base::Down => named("down"),
+        Base::Left => named("left"),
+        Base::Right => named("right"),
+        Base::PageUp => named("page_up"),
+        Base::PageDown => named("page_down"),
+    };
+    let held = [
+        (Mods::CTRL, "ctrl+"),
+        (Mods::ALT, "alt+"),
+        (Mods::SHIFT, "shift+"),
+        (Mods::SUPER, "super+"),
+    ];
+    let mods = held.iter().filter(|(m, _)| mods.has(*m)).map(|(_, n)| *n);
+    mods.chain([key.as_str()]).collect()
 }

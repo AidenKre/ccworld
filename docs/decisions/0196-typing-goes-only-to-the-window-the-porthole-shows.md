@@ -1,7 +1,7 @@
 # 0196. Typing goes only to the window the porthole shows
 
 Date: 2026-12-24
-Status: accepted
+Status: accepted; amended by 0232
 
 ## Context
 
@@ -45,5 +45,5 @@ with every control character but newline, return and tab removed, up to 32 KiB.
   have changed since.
 - Anything that can use the socket could already type into any window; the porthole gives
   nobody a new power.
-- `Shift-Enter` is read as `Enter`, and `Delete`, `Home` and `Alt`
-  combinations are not passed on, because ccworld reads the keyboard in the legacy form.
+- Keys with modifiers are told apart and passed on as
+  [record 0232](0232-while-typing-the-terminal-tells-every-key-apart.md) says.

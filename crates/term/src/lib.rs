@@ -1,6 +1,6 @@
 //! Everything terminal-specific: escape sequences, kitty protocols, raw mode, the
 //! remote-control socket, a process's `KITTY_*` environment and the words of terminal notices.
-//! The app sees only `Terminal`, `Frame`, `Cell`, `Rgb`, `Input`, `Key`, `Caps`,
+//! The app sees only `Terminal`, `Frame`, `Cell`, `Rgb`, `Input`, `Key` with `Mods` and `Base`, `Caps`,
 //! `Notification`, `OpenArgs`, `ScreenText` with `Typed` for another session's window, `open()`, `find_program()`, `hide_from_children()` with
 //! `without_hidden()` for the processes it starts, `Sprite` and `Picture` for images over the cells,
 //! and for a tab of its own
@@ -14,6 +14,7 @@ pub mod frame;
 pub mod graphics;
 pub mod host;
 pub mod input;
+mod key;
 pub mod kitty;
 pub mod locate;
 pub mod ls;
@@ -31,6 +32,7 @@ pub mod worker;
 
 pub use frame::{Cell, Frame, GlyphCode, MAX_SCALE, Rgb, Style, glyph_code};
 pub use graphics::{Picture, Sprite};
+pub use key::{Base, Key, Mods};
 pub use kitty::end_by_signal;
 pub use pane::{PaneCell, PaneColor, PaneStyle, ScreenText};
 pub use porthole::{Scroll, Typed};
@@ -48,42 +50,6 @@ pub struct Caps {
     /// Whether characters can be enlarged across several cells, so `Cell::Scaled` is drawn
     /// big rather than as its plain character.
     pub text_scale: bool,
-}
-
-/// A key the app reacts to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    /// A printable character.
-    Char(char),
-    /// Return or Enter.
-    Enter,
-    /// Tab.
-    Tab,
-    /// Shift and Tab.
-    BackTab,
-    /// Escape.
-    Esc,
-    /// Backspace.
-    Backspace,
-    /// Arrow up.
-    Up,
-    /// Arrow down.
-    Down,
-    /// Arrow left.
-    Left,
-    /// Arrow right.
-    Right,
-    /// Page Up.
-    PageUp,
-    /// Page Down.
-    PageDown,
-    /// End.
-    End,
-    /// Control and C.
-    CtrlC,
-    /// Control and a letter, in lower case, or `]`. Given only while the terminal is typing
-    /// into another window ([`Terminal::set_typing`]).
-    Ctrl(char),
 }
 
 /// Something that happened at the terminal, or the answer to a queued remote call.

@@ -94,6 +94,7 @@ pub(super) fn key_name(key: Key, mode: Mode) -> &'static str {
         Key::End => "End",
         Key::CtrlC => "CtrlC",
         Key::Ctrl(_) => "Ctrl",
+        Key::Held(..) => "other",
     }
 }
 
