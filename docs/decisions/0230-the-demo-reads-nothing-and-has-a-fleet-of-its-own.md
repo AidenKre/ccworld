@@ -10,8 +10,9 @@ Seeing one ship took a line in `kitty.conf`, `ccworld setup` and a Claude Code s
 ## Decision
 The demo reads and writes none of the person's files: no settings, state folder, transcripts or
 hooks. It opens no socket, asks the terminal nothing by remote control and sends no
-notification. The terminal is opened with only `PATH`, to find `stty`, and an entry that names
-no socket. `date` is asked once for the time zone, so that the made-up reset times read as the
+notification. The terminal is opened with an entry that names no socket, `PATH`, to find
+`stty`, and `TERM`, `TERM_PROGRAM`, `KITTY_WINDOW_ID` and `CCWORLD_BLOCKS`, which say what
+kind of terminal it is (0210). `date` is asked once for the time zone, so that the made-up reset times read as the
 person's clock. What every command does before it starts (the short-lived probe file that learns the
 user id) it does too.
 

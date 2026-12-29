@@ -1,7 +1,7 @@
 //! `ccworld demo` end to end over a fake terminal: that it leaves no file behind, what the
 //! terminal is told, and how it ends.
 
-use ccworld_term::NO_REMOTE;
+use ccworld_term::without_remote;
 
 use super::*;
 
@@ -49,10 +49,11 @@ fn the_demo_draws_a_fleet_and_creates_nothing_anywhere() {
     assert_ne!(term.frames.len(), 0);
     assert!(term.notes.is_empty() && term.switches.is_empty() && term.focus_asks.is_empty());
     assert_eq!(term.visibility_asks, 0);
-    // Only where `stty` is, and that there is no socket.
-    let want = [NO_REMOTE, ("PATH", "/bin:/usr/bin")];
-    let told: Vec<(&str, &str)> = told.iter().map(|(k, v)| (&**k, &**v)).collect();
-    assert_eq!(told, want);
+    // Only where `stty` is, what kind of terminal this is, and that there is no socket.
+    assert_eq!(told, without_remote(&nowhere(&dir)));
+    let names: Vec<&str> = told.keys().map(String::as_str).collect();
+    assert_eq!(names.len(), 3, "{names:?}");
+    assert!(names.contains(&"PATH") && names.contains(&"TERM"));
 }
 
 #[test]

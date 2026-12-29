@@ -31,10 +31,10 @@ pub mod worker;
 
 pub use frame::{Cell, Frame, GlyphCode, MAX_SCALE, Rgb, Style, glyph_code};
 pub use graphics::{Picture, Sprite};
+pub use host::without_remote;
 pub use kitty::end_by_signal;
 pub use pane::{PaneCell, PaneColor, PaneStyle, ScreenText};
 pub use porthole::{Scroll, Typed};
-pub use rc::NO_REMOTE;
 pub use switching::switching_step;
 pub use tab::{Outcome, Reason, TabProgram, TabRequest, focus_marked, open_or_focus};
 pub use tty::{find_program, hide_from_children, without_hidden};

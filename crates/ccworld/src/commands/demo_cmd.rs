@@ -2,9 +2,7 @@
 //!
 //! Must not know: paths, the state directory or Claude's files.
 
-use std::collections::BTreeMap;
-
-use ccworld_term::{NO_REMOTE, OpenArgs};
+use ccworld_term::{OpenArgs, without_remote};
 
 use super::{Ctx, fail, program, say, status, usage};
 use crate::app::run::demo::run;
@@ -20,13 +18,7 @@ pub(super) fn demo(ctx: &mut Ctx) -> u8 {
         );
         return usage(ctx);
     }
-    // All the terminal is told: where `stty` is, and that there is no socket to look for.
-    let mut env = BTreeMap::from([(NO_REMOTE.0.to_string(), NO_REMOTE.1.to_string())]);
-    env.extend(
-        ctx.env
-            .get_key_value("PATH")
-            .map(|(k, v)| (k.clone(), v.clone())),
-    );
+    let env = without_remote(&ctx.env);
     let args = OpenArgs {
         env: &env,
         own_uid: ctx.uid,
