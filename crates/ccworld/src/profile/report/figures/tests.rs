@@ -238,6 +238,8 @@ fn a_hostile_run_file_adds_up_without_overflowing() {
         log_busy_us: u64::MAX,
         footprint: Some(u64::MAX),
         footprint_ms: u64::MAX,
+        footprint_read_ms: u64::MAX,
+        cpu_read_ms: u64::MAX,
         footprint_call_us: u64::MAX,
     };
     let s = stats_of(&[hostile.clone(), hostile]);

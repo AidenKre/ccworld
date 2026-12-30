@@ -283,7 +283,7 @@ fn enter_and_leave_are_pinned() {
     );
     assert_eq!(
         LEAVE,
-        b"\x1b[?2026l\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m"
+        b"\x1b[?2026l\x1b[?1000l\x1b[?1006l\x1b[<u\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m"
     );
 }
 

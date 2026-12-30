@@ -21,6 +21,8 @@ pub struct Window {
     pub foreground_pids: Vec<u32>,
     /// Whether the window shows the alternate screen; `None` where kitty does not say.
     pub in_alternate_screen: Option<bool>,
+    /// The window's size as (columns, lines); `None` where kitty does not say both.
+    pub cells: Option<(u16, u16)>,
     /// The user variables set on the window; one whose value is not text is left out.
     pub user_vars: BTreeMap<String, String>,
 }
@@ -83,6 +85,8 @@ fn read_by_us(depth: usize, key: &str) -> bool {
                 | "foreground_processes"
                 | "user_vars"
                 | "in_alternate_screen"
+                | "columns"
+                | "lines"
         ),
         6 => true,
         7 => key == "pid",
@@ -108,6 +112,12 @@ fn flag(v: &Value, key: &str) -> bool {
 /// The `pid` member, if it is a number that fits a pid.
 fn pid(v: &Value) -> Option<u32> {
     u32::try_from(v.get("pid")?.as_u64()?).ok()
+}
+
+/// The `columns` and `lines` members, if both are numbers that fit a screen's size.
+fn size(v: &Value) -> Option<(u16, u16)> {
+    let cells = |key| u16::try_from(v.get(key)?.as_u64()?).ok();
+    Some((cells("columns")?, cells("lines")?))
 }
 
 /// The `id` member, if it is a whole number.
@@ -141,6 +151,7 @@ fn window(v: &Value) -> Option<Window> {
             .filter_map(pid)
             .collect(),
         in_alternate_screen: v.get("in_alternate_screen").and_then(Value::as_bool),
+        cells: size(v),
         user_vars: v
             .get("user_vars")
             .and_then(Value::as_object)
@@ -175,6 +186,7 @@ mod tests {
             pid: Some(100),
             foreground_pids: vec![101, 102],
             in_alternate_screen: None,
+            cells: None,
             user_vars: BTreeMap::new(),
         };
         let w4 = Window {
@@ -183,6 +195,7 @@ mod tests {
             pid: Some(200),
             foreground_pids: vec![],
             in_alternate_screen: None,
+            cells: None,
             user_vars: BTreeMap::new(),
         };
         let tab = Tab {
@@ -249,6 +262,7 @@ mod tests {
             pid: None,
             foreground_pids: vec![],
             in_alternate_screen: None,
+            cells: None,
             user_vars: BTreeMap::new(),
         };
         let tab = Tab {
@@ -277,6 +291,7 @@ mod tests {
             pid: None,
             foreground_pids: vec![9],
             in_alternate_screen: None,
+            cells: None,
             user_vars: BTreeMap::new(),
         };
         let w6 = Window {
@@ -285,6 +300,7 @@ mod tests {
             pid: None,
             foreground_pids: vec![],
             in_alternate_screen: None,
+            cells: None,
             user_vars: BTreeMap::new(),
         };
         let tab = Tab {

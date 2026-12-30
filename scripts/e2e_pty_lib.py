@@ -21,7 +21,7 @@ import termios
 import time
 
 # Copied from crates/term/src/tty.rs; crates/term/tests/e2e_ending.rs fails when these differ.
-LEAVE = b"\x1b[?2026l\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m"
+LEAVE = b"\x1b[?2026l\x1b[?1000l\x1b[?1006l\x1b[<u\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m"
 UNMARK = b"\x1b]1337;SetUserVar=ccworld\x07"
 ENTER = b"\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2004h\x1b[?2048h\x1b[H\x1b[2J"
 # The last bytes a run writes; every look at how a run ends goes through this.

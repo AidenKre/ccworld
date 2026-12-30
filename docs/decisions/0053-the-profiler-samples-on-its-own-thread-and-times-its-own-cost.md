@@ -36,8 +36,9 @@ gets them from `/usr/bin/time -l` outside the process, and the standard library 
   such limit. Readers must say "window" when they quote either.
 - A run is `<state_dir>/profile/run-<start unix s, 10 digits>.jsonl`, mode 0600 in a private
   directory; a start already taken moves on a second. The newest 50 are kept. A file never
-  passes 4 MiB: the next line first thins the file, dropping every second old sample from the
-  oldest, then old summaries, never the first line, the last summary or the newest lines.
+  passes 4 MiB: the next line first thins the file, dropping every second old sample that
+  read nothing from the oldest, then old summaries, then readings spaced out in time (0235),
+  never the first line, the last summary or the newest lines.
   Samples are one line a second; a `summary` is appended every 60 seconds and at the end, the
   last one wins, so a run killed with SIGKILL leaves one at most a minute old.
 - A line is built from numbers, flags and words fixed in the program (`profile::line`), so no

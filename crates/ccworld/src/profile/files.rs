@@ -1,7 +1,7 @@
 //! The run files: one per run, named by start time, private to the owner, pruned to the newest
 //! few, and held under a size cap by thinning their oldest samples.
 //!
-//! Must not know: what the lines say, beyond which of the three kinds each one is.
+//! Must not know: what the lines say, beyond what thinning needs of each (see `plan`).
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, BufWriter, ErrorKind, Read, Write};
@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::sys;
+use plan::{Meta, plan};
+
+mod plan;
 
 /// Run files kept, this run's included.
 pub const KEEP_RUNS: usize = 50;
@@ -17,13 +20,6 @@ pub const KEEP_RUNS: usize = 50;
 pub const MAX_FILE_BYTES: u64 = 4 << 20;
 /// How many following seconds a start is moved on when a file of its name exists.
 const NAME_TRIES: u64 = 100;
-/// The newest lines thinning leaves alone while there are older ones to take; in a short file
-/// a quarter of its lines.
-const RECENT_LINES: usize = 300;
-/// What a sample line begins with.
-const SAMPLE: &str = r#"{"kind":"sample""#;
-/// What a summary line begins with.
-const SUMMARY: &str = r#"{"kind":"summary""#;
 /// The longest line thinning reads; a file with a longer one is not ours and is started over.
 const MAX_LINE: usize = 64 * 1024;
 /// Appends dropped after a failed thinning before it is tried again, so a disk that cannot be
@@ -97,26 +93,6 @@ fn remove_stale_tmp(dir: &Path) {
             fs::remove_file(entry.path()).ok();
         }
     }
-}
-
-/// What thinning knows of one line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    /// A sample.
-    Sample,
-    /// A summary.
-    Summary,
-    /// Anything else, the first line included.
-    Other,
-}
-
-/// One line as thinning sees it: its kind and its length without the newline.
-#[derive(Clone, Copy, Debug)]
-struct Meta {
-    /// What it is.
-    kind: Kind,
-    /// Bytes, newline not counted.
-    len: usize,
 }
 
 /// The file of the run in progress.
@@ -254,7 +230,7 @@ impl RunFile {
         Ok(())
     }
 
-    /// Rewrites the file with its oldest samples dropped until it holds at most `target`
+    /// Rewrites the file with old samples dropped until it holds at most `target`
     /// bytes, and goes on appending to the new one. The file is read twice a line at a time,
     /// once to know what each line is and once to copy the ones kept into a temp file beside
     /// it, so memory holds a few bytes a line, never the file. A file that cannot be read back
@@ -316,17 +292,7 @@ fn survey(path: &Path) -> io::Result<Vec<Meta>> {
         if buf.last() == Some(&b'\n') {
             buf.pop();
         }
-        let kind = if buf.starts_with(SAMPLE.as_bytes()) {
-            Kind::Sample
-        } else if buf.starts_with(SUMMARY.as_bytes()) {
-            Kind::Summary
-        } else {
-            Kind::Other
-        };
-        metas.push(Meta {
-            kind,
-            len: buf.len(),
-        });
+        metas.push(Meta::of(&buf));
     }
 }
 
@@ -352,84 +318,11 @@ fn copy_kept(from: &Path, to: &Path, keep: &[bool], metas: &[Meta]) -> io::Resul
                 buf.push(b'\n');
             }
             out.write_all(&buf)?;
-            written += meta.len as u64 + 1;
+            written += u64::from(meta.len) + 1;
         }
     }
     out.flush()?;
     Ok(written)
-}
-
-/// Which lines to keep, so that what is kept is at most `target` bytes: the first line and the
-/// last summary stay, and the newest [`RECENT_LINES`] go last. Samples go first, every second
-/// one starting with the oldest, then summaries the same way, then whatever else is oldest.
-fn plan(lines: &[Meta], target: usize) -> Vec<bool> {
-    let mut keep = vec![true; lines.len()];
-    let size = |keep: &[bool]| -> usize {
-        lines
-            .iter()
-            .zip(keep)
-            .filter(|(_, k)| **k)
-            .map(|(l, _)| l.len + 1)
-            .sum()
-    };
-    let last_summary = lines.iter().rposition(|l| l.kind == Kind::Summary);
-    let recent_from = lines.len() - RECENT_LINES.min(lines.len() / 4);
-    for kind in [Kind::Sample, Kind::Summary] {
-        while size(&keep) > target {
-            let eligible: Vec<usize> = (1..recent_from)
-                .filter(|&i| keep[i] && Some(i) != last_summary)
-                .filter(|&i| lines[i].kind == kind)
-                .collect();
-            let gone: Vec<usize> = match eligible.len() {
-                0 | 1 => eligible,
-                _ => eligible.into_iter().step_by(2).collect(),
-            };
-            if gone.is_empty() {
-                break;
-            }
-            for i in gone {
-                keep[i] = false;
-            }
-        }
-    }
-    for i in 1..lines.len() {
-        if size(&keep) <= target {
-            break;
-        }
-        if Some(i) != last_summary {
-            keep[i] = false;
-        }
-    }
-    keep
-}
-
-/// `text` thinned as [`plan`] says.
-#[cfg(test)]
-fn thinned(text: &str, target: usize) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let kind = |l: &str| {
-        if l.starts_with(SAMPLE) {
-            Kind::Sample
-        } else if l.starts_with(SUMMARY) {
-            Kind::Summary
-        } else {
-            Kind::Other
-        }
-    };
-    let metas: Vec<Meta> = lines
-        .iter()
-        .map(|l| Meta {
-            kind: kind(l),
-            len: l.len(),
-        })
-        .collect();
-    let keep = plan(&metas, target);
-    let mut out = String::new();
-    for (line, _) in lines.iter().zip(&keep).filter(|(_, k)| **k) {
-        out.push_str(line);
-        out.push('\n');
-    }
-    out
 }
 
 #[cfg(test)]

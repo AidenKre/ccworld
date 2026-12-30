@@ -1,5 +1,5 @@
 //! `Screen`: a strict model of the terminal as ccworld's own output leaves it. It knows the
-//! frame diff's sequences, `tty::ENTER` and `tty::LEAVE`, `tty::MARK` and `tty::UNMARK`, and OSC 99 notices; any other
+//! frame diff's sequences, `tty::ENTER` and `tty::LEAVE`, `tty::TYPING_ON`, `tty::MARK` and `tty::UNMARK`, and OSC 99 notices; any other
 //! sequence is an error, so the model also guards the output vocabulary. Writing any cell of
 //! a wide or enlarged character erases all of it, as kitty does.
 //!
@@ -16,8 +16,9 @@ use crate::frame::{Rgb, Style};
 pub type Shown = Option<(char, Style, usize)>;
 
 /// The DEC private modes ccworld sets: cursor shown (25), focus reports (1004), the alternate
-/// screen (1049), bracketed paste (2004), synchronized update (2026) and resize reports (2048).
-const MODES: [u16; 6] = [25, 1004, 1049, 2004, 2026, 2048];
+/// screen (1049), bracketed paste (2004), synchronized update (2026), resize reports (2048) and
+/// the mouse's button reports (1000) in their SGR form (1006).
+const MODES: [u16; 8] = [25, 1000, 1004, 1006, 1049, 2004, 2026, 2048];
 /// The OSC 99 keys `notify::notification_bytes` writes: id, chunk done, payload kind,
 /// actions, occasion and sound.
 const NOTICE_KEYS: [&str; 6] = ["i", "d", "p", "a", "o", "s"];
@@ -67,6 +68,8 @@ pub struct Screen {
     typed: String,
     /// Whether the `ccworld` user variable is set.
     marked: bool,
+    /// Keyboard protocol entries pushed and not popped.
+    keyboard_pushed: usize,
     /// The window title set last; `None` for the one from before.
     window_title: Option<String>,
     /// The title stack.
@@ -96,6 +99,7 @@ impl Screen {
             title: None,
             typed: String::new(),
             marked: false,
+            keyboard_pushed: 0,
             window_title: None,
             saved_titles: Vec::new(),
         }
@@ -157,6 +161,11 @@ impl Screen {
                 .map(|(col, _)| *col)?;
             Some((u16::try_from(row).ok()?, u16::try_from(col).ok()?))
         })
+    }
+
+    /// Whether the terminal is telling every key apart, as `tty::TYPING_ON` asks.
+    pub fn keys_told_apart(&self) -> bool {
+        self.keyboard_pushed > 0
     }
 
     /// Whether the window carries the `ccworld` user variable.
@@ -292,6 +301,9 @@ impl Screen {
                 }
                 self.at = (row - 1, col - 1);
             }
+            (">1", 'u') => self.keyboard_pushed += 1,
+            // Popping an empty stack does nothing.
+            ("<", 'u') => self.keyboard_pushed = self.keyboard_pushed.saturating_sub(1),
             (_, 'h' | 'l') => {
                 let mode = params.strip_prefix('?').and_then(|n| n.parse().ok());
                 let mode = mode.filter(|m| MODES.contains(m)).ok_or_else(unknown)?;

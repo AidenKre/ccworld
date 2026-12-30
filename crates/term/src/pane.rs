@@ -27,7 +27,7 @@ pub const MAX_ROWS: usize = 500;
 pub const MAX_COLS: usize = 1000;
 
 /// A colour as the other program chose it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PaneColor {
     /// The terminal's own foreground or background.
     #[default]
@@ -39,7 +39,7 @@ pub enum PaneColor {
 }
 
 /// How one cell of the other window is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct PaneStyle {
     /// The colour of the character.
     pub fg: PaneColor,
@@ -54,7 +54,7 @@ pub struct PaneStyle {
 }
 
 /// One cell of the other window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PaneCell {
     /// The character, never a control character; `None` for the right half of the two-cell
     /// character just before.
@@ -64,7 +64,7 @@ pub struct PaneCell {
 }
 
 /// The screen of another window.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub struct ScreenText {
     /// The rows from the top, each at most [`MAX_COLS`] cells; trailing cells may be absent.
     pub rows: Vec<Vec<PaneCell>>,

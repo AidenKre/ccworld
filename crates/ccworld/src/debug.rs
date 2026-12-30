@@ -95,6 +95,11 @@ pub fn log(level: Level, area: &str, event: &str, fields: impl FnOnce() -> Vec<(
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
+    // Asked after the log is in hand, so a capture's filter is in force for its own log.
+    #[cfg(test)]
+    if capture::left_out() {
+        return;
+    }
     if let Some(logger) = logger {
         logger.log(level, area, event, fields());
     }

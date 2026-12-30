@@ -13,6 +13,9 @@ use crate::ui::settings::SettingsScreen;
 /// What `n` says when there is nobody to go to.
 pub(crate) const NOBODY_WAITS: &str = "no session needs you";
 
+/// Said for `p` on the lighthouse while no keeper runs.
+const NO_KEEPER: &str = "the keeper is not running · Enter starts it";
+
 /// The direction a map key moves the selection: vim keys and arrows.
 pub(crate) fn dir_of(key: Key) -> Option<Dir> {
     match key {
@@ -46,7 +49,7 @@ impl App {
             Key::Char('s') => self.settings = Some(SettingsScreen::open(&self.prefs)),
             Key::Char('u') => self.open_usage(now_ms),
             Key::Char('w') => self.open_watch(now_ms),
-            Key::Char('p') => self.open_porthole(selected, term, now_ms),
+            Key::Char('p') => self.look_into(selected, term, now_ms),
             Key::Char('?') => {
                 let porthole = term.reaches_screens();
                 self.legend = Some(legend::Open { porthole });
@@ -59,6 +62,17 @@ impl App {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Opens the porthole on the selected session, or on the keeper from its lighthouse.
+    fn look_into(&mut self, selected: Option<String>, term: &mut dyn Terminal, now_ms: u64) {
+        if !self.selection.on_lighthouse() {
+            self.open_porthole(selected, term, now_ms);
+        } else if let Some(keeper) = self.fleet.view(now_ms).keeper {
+            self.open_porthole(Some(keeper.id), term, now_ms);
+        } else {
+            self.raise(NO_KEEPER.to_owned(), now_ms);
         }
     }
 

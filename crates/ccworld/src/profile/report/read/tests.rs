@@ -100,6 +100,8 @@ fn every_member_of_a_sample_is_read() {
         rss: Some(7),
         footprint: None,
         footprint_ms: 0,
+        footprint_read_ms: 0,
+        cpu_read_ms: 2000,
         footprint_call_us: 0,
         frames: 3,
         hidden: false,

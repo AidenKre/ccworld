@@ -8,6 +8,7 @@ use super::super::line::quote;
 use super::figures::Stats;
 use super::rows::{DrawnRow, Row, Unit, drawn_rows, rows};
 use super::sizes::Sizes;
+use super::sources;
 use super::{BUCKETS, Report, STATES, VISIBILITY};
 
 /// The phases of a frame, in the order the sampler times them.
@@ -21,10 +22,10 @@ footprint program, it is read every 11 samples, the calls' own wall time is the 
 that program's CPU is in no CPU figure (decision 0117).";
 
 /// The longest line the notes of the drawn verdicts have.
-const WIDTH: usize = 80;
+pub(super) const WIDTH: usize = 80;
 
 /// A figure of `unit` for a person.
-fn show(unit: Unit, value: Option<u64>) -> String {
+pub(super) fn show(unit: Unit, value: Option<u64>) -> String {
     let Some(v) = value else {
         return "-".to_string();
     };
@@ -38,7 +39,7 @@ fn show(unit: Unit, value: Option<u64>) -> String {
 }
 
 /// A duration in milliseconds as `1h 05m 09s`.
-fn duration(ms: u64) -> String {
+pub(super) fn duration(ms: u64) -> String {
     let s = ms / 1000;
     format!("{}h {:02}m {:02}s", s / 3600, s % 3600 / 60, s % 60)
 }
@@ -110,7 +111,7 @@ time is only made while drawn, so its p99 is the one above.";
 
 /// `text` broken at spaces into lines of at most `width` characters; a longer word has a line
 /// to itself.
-fn wrap(text: &str, width: usize) -> String {
+pub(super) fn wrap(text: &str, width: usize) -> String {
     let mut out = String::new();
     let mut line = String::new();
     for word in text.split_whitespace() {
@@ -155,6 +156,7 @@ fn drawn_verdicts(report: &Report) -> String {
         table(&cells),
         wrap(DRAWN_NOTE, WIDTH),
     );
+    out.push_str(&sources::drawn(report));
     if report.undated_ms > 0 {
         let left_out = format!(
             "{} of the time covered is from runs that did not count hidden ticks (decision \
@@ -293,6 +295,7 @@ pub fn text(report: &Report) -> String {
         ]);
     }
     out.push_str(&table(&cells));
+    out.push_str(&sources::notes(report));
     out.push_str(&drawn_verdicts(report));
     out.push_str(&report.writes.text(report.runs));
     write!(out, "\n{ESTIMATE_NOTE}\n{FOOTPRINT_NOTE}\n").ok();
@@ -415,6 +418,16 @@ pub fn json(report: &Report) -> String {
         ("skipped", number(Some(report.skipped))),
         ("time_ms", number(Some(report.all.time_ms))),
         ("estimate_note", string(ESTIMATE_NOTE)),
+        ("runs_from_totals", number(Some(report.from_totals))),
+        ("cpu_readings_ms", number(Some(report.all.cpu_read_ms))),
+        (
+            "footprint_readings_ms",
+            number(Some(report.all.footprint_read_ms)),
+        ),
+        (
+            "drawn_cpu_readings_ms",
+            number(Some(report.drawn.cpu_read_ms)),
+        ),
         (
             "figures",
             array(

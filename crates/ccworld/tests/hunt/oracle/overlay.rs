@@ -194,7 +194,8 @@ impl Oracle {
             | Key::PageUp
             | Key::PageDown
             | Key::End
-            | Key::Ctrl(_) => {}
+            | Key::Ctrl(_)
+            | Key::Held(..) => {}
         }
     }
 

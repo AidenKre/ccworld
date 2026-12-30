@@ -37,6 +37,7 @@ mod shown;
 mod signals;
 mod title;
 mod touched;
+mod typing;
 
 #[cfg(test)]
 mod tests;
@@ -123,6 +124,8 @@ pub struct Kitty {
     plain: plain::Plain,
     /// The window's title.
     title: title::Title,
+    /// Whether the terminal was asked to tell every key apart.
+    typing: typing::Modes,
 }
 
 impl Kitty {
@@ -155,6 +158,7 @@ impl Kitty {
             images: images::Images::default(),
             plain: plain::Plain::default(),
             title: title::Title::default(),
+            typing: typing::Modes::default(),
         };
         // From here every early return drops `kitty`, which leaves the full screen and
         // restores whatever was saved.
@@ -313,6 +317,7 @@ impl Terminal for Kitty {
         if !self.free()? {
             return Ok(());
         }
+        self.typing.sync(&mut self.out);
         self.behind = false;
         if self.dirty.swap(false, Ordering::SeqCst) {
             self.prev = None;
@@ -419,6 +424,7 @@ impl Terminal for Kitty {
 
     fn set_typing(&mut self, typing: bool) {
         self.decoder.set_every_key(typing);
+        self.typing.set(&mut self.out, typing);
     }
 
     fn close_screen(&mut self) {
