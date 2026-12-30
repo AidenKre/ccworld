@@ -65,6 +65,8 @@ pub(super) struct Riding {
     pub(super) cable: bool,
     /// How far its fire has grown; `None` without one.
     pub(super) fire: Option<u64>,
+    /// The corks of the net at its stern; `None` without one.
+    pub(super) corks: Option<Rgb>,
 }
 
 /// A picture and where its top left lies from the point it is placed by.
@@ -154,7 +156,8 @@ pub(super) fn hold(built: &mut Built, view: &View, riding: Riding) {
 /// The picture of the hull of `built` as `riding` has it, and where its top left lies from
 /// the sprite's left column and waterline row: in the order the cells are painted, the
 /// shadow and the reflection, the anchor cable, the sprite, its crystal, the staff of its
-/// flag, the ice round it, the light of its fire and of its lanterns.
+/// flag, the ice round it, the light of its fire, the net at its stern and the light of its
+/// lanterns.
 fn body(built: &Built, view: &View, riding: &Riding) -> Option<(Picture, (i32, i32))> {
     let sprite = built.sprite_at(riding.share);
     let (tw, th) = (sprite.width(), sprite.height());
@@ -193,6 +196,7 @@ fn body(built: &Built, view: &View, riding: &Riding) -> Option<(Picture, (i32, i
         {
             fire.light(c, view);
         }
+        around::scrap(c, view, &placed, riding.corks);
         around::glow(c, view, &placed, &built.lanterns);
     };
     let (picture, at) = cutout((tw + 2 * pad, th + 2 * pad), &paint)?;

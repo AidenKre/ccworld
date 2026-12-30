@@ -29,8 +29,16 @@ const LABEL_W: u16 = 28;
 const KEYS: &str = "esc, q or ? close";
 
 /// The signs of the picture and what each means.
-const SIGNS: [(&str, &str); 16] = [
+const SIGNS: [(&str, &str); 17] = [
     ("ship with sails set", "working"),
+    (
+        "limp sails, no wake",
+        "working, but no sign of life for ten minutes",
+    ),
+    (
+        "net with corks at the stern",
+        "edited a file that the ship with the same corks edited too",
+    ),
     (
         "at the pier, yellow flag",
         "needs you: a permission, an answer or a plan",
@@ -71,10 +79,9 @@ const SIGNS: [(&str, &str); 16] = [
         "tokens in each of the last eight hours",
     ),
     (
-        "sea ice",
-        "your plan limit is near; it closes in as you reach it",
+        "sea ice, then a red lamp",
+        "your plan limit: closing in as you reach it, then hit",
     ),
-    ("red lamp on the lighthouse", "the plan limit is hit"),
     (
         "tents on the ice",
         "each is half an hour until the limit resets (at most eight)",

@@ -6,6 +6,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::rc::NO_REMOTE;
+
 /// The variable that says which characters to draw pictures with: `octants` or `quadrants`.
 pub const BLOCKS_VAR: &str = "CCWORLD_BLOCKS";
 
@@ -42,6 +44,25 @@ pub fn place(why: &str) -> Option<&str> {
     why.strip_prefix(RUNS)
 }
 
+/// The variables of `env` to open the terminal with when it must not be reached by remote
+/// control: `PATH`, to find `stty`, those [`Host::of`] reads, without which kitty would be
+/// taken for another terminal, and [`NO_REMOTE`] in place of whatever named a socket.
+#[must_use]
+pub fn without_remote(env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let told = [
+        "PATH",
+        "TERM",
+        "TERM_PROGRAM",
+        "KITTY_WINDOW_ID",
+        BLOCKS_VAR,
+    ];
+    let kept = told.iter().filter_map(|name| env.get_key_value(*name));
+    let off = (NO_REMOTE.0.to_string(), NO_REMOTE.1.to_string());
+    kept.map(|(name, value)| (name.clone(), value.clone()))
+        .chain([off])
+        .collect()
+}
+
 /// What the environment says about the terminal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Host {
@@ -74,7 +95,7 @@ impl Host {
 
 #[cfg(test)]
 mod tests {
-    use super::{Host, place, runs_on};
+    use super::{Host, NO_REMOTE, place, runs_on, without_remote};
     use std::collections::BTreeMap;
 
     fn host(pairs: &[(&str, &str)]) -> (bool, bool) {
@@ -113,6 +134,34 @@ mod tests {
     fn an_unknown_terminal_gets_quadrants() {
         assert_eq!(host(&[]), (false, false));
         assert_eq!(host(&[("TERM", "xterm-256color")]), (false, false));
+    }
+
+    #[test]
+    fn without_remote_control_only_the_kind_of_terminal_and_the_path_are_told() {
+        let pairs = |list: &[(&str, &str)]| -> BTreeMap<String, String> {
+            list.iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect()
+        };
+        let kept = [
+            ("PATH", "/bin"),
+            ("TERM", "xterm-kitty"),
+            ("TERM_PROGRAM", "tmux"),
+            ("KITTY_WINDOW_ID", "3"),
+            ("CCWORLD_BLOCKS", "octants"),
+        ];
+        let dropped = [
+            ("HOME", "/h"),
+            ("TMPDIR", "/t"),
+            ("KITTY_PID", "5"),
+            ("KITTY_LISTEN_ON", "unix:/s"),
+            ("CCWORLD_KITTY_SOCKET", "/s"),
+        ];
+        let env = pairs(&[kept, dropped].concat());
+        let mut want = pairs(&kept);
+        want.extend(pairs(&[NO_REMOTE]));
+        assert_eq!(without_remote(&env), want);
+        assert_eq!(without_remote(&pairs(&[])), pairs(&[NO_REMOTE]));
     }
 
     #[test]

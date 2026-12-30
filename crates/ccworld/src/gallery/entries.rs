@@ -26,6 +26,8 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::distress::entries());
     all.extend(super::voyage::entries());
     all.extend(super::ship_looks::entries());
+    all.extend(super::limp::entries());
+    all.extend(super::nets::entries());
     all.extend(super::scene::entries());
     all.extend(super::scene_reference::entries());
     all.extend(super::compose::entries());
@@ -95,6 +97,10 @@ mod tests {
                 "gap-fills",
                 "home-waters",
                 "ship-states",
+                "limp-sails",
+                "limp-sails-close",
+                "crossed-nets",
+                "crossed-nets-close",
                 "scene-tick",
                 "scene-alarm",
                 "scene-vs-reference",

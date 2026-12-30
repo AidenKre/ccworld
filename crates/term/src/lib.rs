@@ -32,6 +32,7 @@ pub mod worker;
 
 pub use frame::{Cell, Frame, GlyphCode, MAX_SCALE, Rgb, Style, glyph_code};
 pub use graphics::{Picture, Sprite};
+pub use host::without_remote;
 pub use key::{Base, Key, Mods};
 pub use kitty::end_by_signal;
 pub use pane::{PaneCell, PaneColor, PaneStyle, ScreenText};

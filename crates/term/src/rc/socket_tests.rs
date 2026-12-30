@@ -1,4 +1,4 @@
-use super::{find_socket, trusted_dir, trusted_socket};
+use super::{NO_REMOTE, find_socket, trusted_dir, trusted_socket};
 use crate::testutil::TempDir;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -48,6 +48,20 @@ fn the_ccworld_override_wins_over_everything_else() {
         ("TMPDIR", s(dir.path())),
     ]);
     assert_eq!(find_socket(&e, uid_of(&dir), &always), Ok(ours));
+}
+
+#[test]
+fn the_no_remote_entry_finds_nothing_and_asks_about_no_kitty() {
+    let dir = TempDir::new("no-remote");
+    let _l = bind(&dir.path().join("kitty-5"));
+    let e = env(&[NO_REMOTE, ("KITTY_PID", "5"), ("TMPDIR", s(dir.path()))]);
+    let asked = RefCell::new(0);
+    let alive = |_| {
+        *asked.borrow_mut() += 1;
+        true
+    };
+    assert!(find_socket(&e, uid_of(&dir), &alive).is_err());
+    assert_eq!(*asked.borrow(), 0);
 }
 
 #[test]
