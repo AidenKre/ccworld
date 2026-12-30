@@ -11,6 +11,7 @@ pub mod distress;
 pub mod dory;
 pub mod effects;
 pub mod extent;
+pub mod fair;
 pub mod fixed;
 pub mod fleet_draw;
 pub mod frost;

@@ -9,6 +9,7 @@
 mod base;
 #[cfg(test)]
 mod cold;
+mod shown;
 mod snow;
 #[cfg(test)]
 mod snow_tests;
@@ -32,7 +33,7 @@ use super::mark::{Mark, Marks, Part};
 use super::shore::{paint_harbour, paint_snow};
 use super::snowfall::{Snow, Snowfall};
 use super::spotlight::{Glide, paint_spotlight};
-use super::things::racks::{Catch, Rack};
+use super::things::racks::Rack;
 use super::things::{paint_lamp, paint_things};
 use super::wharfman::{Print, paint_prints};
 
@@ -154,6 +155,8 @@ pub struct Scene {
     drifting: Option<Snowfall>,
     /// The footprints in the snow of the land.
     prints: Vec<Print>,
+    /// The tents of the frost fair, which stand on full ice only.
+    fair: shown::Pitched,
     /// The pixels the drifting snow on `frame` blended, with what they held before.
     flaked: Vec<(i32, i32, Rgb)>,
     /// Whether a build must write the sea into the frame even when the frame holds it: the
@@ -227,6 +230,7 @@ impl Scene {
             snow: Snow::default(),
             drifting: None,
             prints: Vec::new(),
+            fair: shown::Pitched::default(),
             flaked: Vec::new(),
             #[cfg(test)]
             always_unpack: false,
@@ -241,22 +245,6 @@ impl Scene {
             self.snow = snow;
             self.drifting = None;
         }
-    }
-
-    /// Has the fish rack show `catch` from the next `paint` on.
-    pub fn set_catch(&mut self, catch: &Catch) {
-        self.rack.show(catch);
-    }
-
-    /// Has the snow of the land show exactly `prints` from the next `paint` on.
-    pub fn set_prints(&mut self, prints: &[Print]) {
-        self.prints.clear();
-        self.prints.extend_from_slice(prints);
-    }
-
-    /// The picture of the fish rack in the last `paint`; `None` while it is in the frame.
-    pub fn rack(&self) -> Option<&Piece> {
-        self.rack.piece()
     }
 
     /// From now on a paint within `lead_ms` of the next sea step repaints that step's sea
@@ -287,7 +275,7 @@ impl Scene {
         true
     }
 
-    /// Builds the base from the sea, the ice, the statics and the rack; `holds_sea` as for [`Base::build`].
+    /// Builds the base from the sea and what lies over it; `holds_sea` as for [`Base::build`].
     fn build_base(&mut self, holds_sea: bool) {
         #[cfg(test)]
         let holds_sea = {
@@ -296,7 +284,7 @@ impl Scene {
             self.unpacks_skipped += u64::from(holds_sea);
             holds_sea
         };
-        let over = ([&self.ice, &self.statics], &self.rack);
+        let over = ([&self.ice, &self.statics], &self.rack, self.fair.standing());
         self.base.build(&self.sea, over, &mut self.frame, holds_sea);
     }
 
@@ -454,7 +442,8 @@ impl Scene {
         };
         marks.mark(Mark::of(painted, Part::Sea));
         let iced = self.step_ice(input.ice, input.t_ms);
-        let hung = self.rack.take_changed();
+        // Both, though the first may already have changed.
+        let hung = self.rack.take_changed() | self.fair.take_changed(self.ice_key.0);
         if turned || iced || hung {
             // New ice or rack on a frame that painted ahead: this step's sea has to come back. A
             // sea just painted was packed from the frame, which nothing has written on

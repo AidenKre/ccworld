@@ -10,6 +10,7 @@ use ccworld_term::Rgb;
 
 use crate::world::canvas::Canvas;
 use crate::world::cutout::cutout;
+use crate::world::extent::Rect;
 use crate::world::fleet_draw::Piece;
 use crate::world::geo::{SHADOW, SNOW, View};
 
@@ -180,6 +181,17 @@ impl Rack {
             None
         };
         self.changed = true;
+    }
+
+    /// The box of everything the rack paints, full or empty.
+    pub fn reach(&self) -> Rect {
+        let Place { x0, yy, k } = self.place;
+        Rect {
+            x0,
+            y0: yy - self.place.depth() - 1,
+            x1: x0 + self.place.span() + k,
+            y1: yy + 1,
+        }
     }
 
     /// The picture of the rack; `None` while it is painted into the cells.
