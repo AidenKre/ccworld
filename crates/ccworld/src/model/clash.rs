@@ -11,6 +11,7 @@ use crate::events::EventLine;
 use crate::events::name::HookEvent;
 use crate::model::types::Clash;
 
+mod tangle;
 #[cfg(test)]
 mod tests;
 
@@ -77,11 +78,13 @@ impl Clashes {
         }
         self.stale = false;
         self.among = live.map(str::to_owned).collect();
-        self.found = self
+        let mut found = self
             .among
             .iter()
             .filter_map(|id| Some((id.clone(), self.strongest(id, now_ms)?)))
             .collect();
+        tangle::number(&self.found, &mut found);
+        self.found = found;
     }
 
     /// How many different files session `id` edited since `since_ms`, and whether it may have
@@ -108,7 +111,7 @@ impl Clashes {
     }
 
     /// The clash of session `id` to name: a same file before the same place in another
-    /// worktree, then the other session's newest edit.
+    /// worktree, then the other session's newest edit. Its tangle is not worked out yet.
     fn strongest(&self, id: &str, now_ms: u64) -> Option<Clash> {
         let fresh = |e: &&Edit| now_ms < e.at_ms.saturating_add(CLASH_MS);
         let mine: Vec<&Edit> = self.edits.get(id)?.iter().filter(fresh).collect();
@@ -132,6 +135,7 @@ impl Clashes {
                             at_ms: theirs.at_ms,
                             until_ms,
                             weak,
+                            tangle: 0,
                         };
                         best = Some((rank, clash));
                     }

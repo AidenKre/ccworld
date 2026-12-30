@@ -254,6 +254,9 @@ pub struct Clash {
     pub until_ms: u64,
     /// The two edits were in two worktrees of one repository, not to one file.
     pub weak: bool,
+    /// The number of the tangle it belongs to: every session that a chain of clashes joins to
+    /// this one has the same, and no other session has it. It stays while the tangle does.
+    pub tangle: u32,
 }
 
 /// A plan limit that has been hit.

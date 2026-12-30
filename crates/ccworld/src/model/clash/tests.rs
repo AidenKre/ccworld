@@ -94,6 +94,7 @@ fn two_sessions_on_one_file_are_both_told_and_a_third_is_not() {
             at_ms: START + MIN,
             until_ms: START + CLASH_MS,
             weak: false,
+            tangle: 0,
         }
     );
     assert_eq!(got["b"].at_ms, START);
@@ -248,6 +249,29 @@ fn a_line_that_arrives_late_does_not_turn_the_time_back() {
         vec![edit("a", START, 1, 0, "x"), edit("b", START, 1, 0, "x")],
     );
     assert_eq!(got["b"].at_ms, START + MIN);
+}
+
+#[test]
+fn a_pair_keeps_the_number_of_its_tangle_from_poll_to_poll() {
+    let mut w = World::new(&["a", "b", "c", "d"]);
+    let numbers = |clashes: &BTreeMap<String, Clash>| -> Vec<(String, u32)> {
+        let each = clashes.iter();
+        each.map(|(id, c)| (id.clone(), c.tangle)).collect()
+    };
+    let of = |pairs: &[(&str, u32)]| -> Vec<(String, u32)> {
+        pairs.iter().map(|&(id, n)| (id.to_owned(), n)).collect()
+    };
+    let first = vec![edit("a", START, 1, 0, "x"), edit("c", START, 1, 0, "x")];
+    let got = w.poll(START, first);
+    assert_eq!(numbers(&got), of(&[("a", 0), ("c", 0)]));
+    let later = START + 10 * MIN;
+    let second = vec![edit("b", later, 2, 0, "y"), edit("d", later, 2, 0, "y")];
+    let got = w.poll(later, second);
+    let both = of(&[("a", 0), ("b", 1), ("c", 0), ("d", 1)]);
+    assert_eq!(numbers(&got), both);
+    // Only the first pair's time is up.
+    let got = w.poll(START + CLASH_MS, vec![]);
+    assert_eq!(numbers(&got), of(&[("b", 1), ("d", 1)]));
 }
 
 #[test]
