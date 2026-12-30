@@ -37,8 +37,9 @@ const CATCH_UP: u64 = 120;
 /// How many steps the man before must be from the door for the next to come out, so that two
 /// on one way are seen as two.
 const APART: usize = 7;
-/// The colour a print presses into the snow: a shadow's, darker than a footpath.
-const PRINT: Rgb = Rgb::new(70, 88, 132);
+/// The colour a print presses into the snow: a clear blue. A grey or a dark one is taken for the
+/// needles, trunks and rocks the ways pass between.
+const PRINT: Rgb = Rgb::new(28, 88, 222);
 /// How strongly a print shows as it fills with snow, out of 256: each for `FADE_STEPS`.
 const FADING: [Alpha; 4] = [230, 170, 110, 60];
 /// How many steps' time a print keeps each strength: half a minute.

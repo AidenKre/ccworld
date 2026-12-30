@@ -43,6 +43,12 @@ const CORNERS: [&[Spot]; PLACES] = [
 /// Where the fire of the west and of the east wharf burns.
 pub const FIRES: [Spot; 2] = [(-26, -2), (30, 2)];
 
+/// How many pixels of a way lie from the start of one print to the start of the next.
+const PRINT_EVERY: usize = 4;
+/// How many of them the print takes. Prints and gaps of a cell's width make an even broken
+/// line; shorter ones get lost in the speckle of the snow.
+const PRINT_LONG: usize = 2;
+
 /// Whether `place` is on the west wharf.
 pub fn is_west(place: usize) -> bool {
     place.is_multiple_of(2)
@@ -53,7 +59,7 @@ pub fn is_west(place: usize) -> bool {
 pub struct Step {
     /// Where the man's feet are.
     pub at: Spot,
-    /// The pixel of snow his foot marks; `None` where no snow is seen.
+    /// The pixel of snow his foot marks; `None` between two prints and where no snow is seen.
     pub print: Option<Spot>,
     /// Whether something nearer covers part of him here.
     pub cut: bool,
@@ -101,8 +107,9 @@ impl Ground {
                 .zip(steps)
                 .map(|(i, at)| Step {
                     at,
-                    print: Some(print(i, at))
-                        .filter(|&p| on_snow(&view, p) && !hides(&things, p, p.1)),
+                    print: Some(at).filter(|&p| {
+                        i % PRINT_EVERY < PRINT_LONG && on_snow(&view, p) && !hides(&things, p, p.1)
+                    }),
                     cut: around(at).any(|spot| hides(&things, spot, at.1 + 1)),
                 })
                 .collect()
@@ -144,12 +151,6 @@ fn walked(corners: &[Spot]) -> Vec<Spot> {
         all.extend((1..=n).map(|i| (from.0 + along(dx, i), from.1 + along(dy, i))));
     }
     all
-}
-
-/// The print left at step `i` of a way, at `at`: left and right foot in turn, a row apart. In a
-/// cell of the picture that is two pixels of one colour on the snow, which a cell can show.
-fn print(i: usize, (x, y): Spot) -> Spot {
-    (x, y - i32::from(!i.is_multiple_of(2)))
 }
 
 /// Whether `spot` is land in `view`. The wharves lie over the water, and take no print.

@@ -176,12 +176,7 @@ fn a_print_is_only_where_snow_is_seen() {
     let ground = Ground::new();
     let mask = LandMask::new(&view());
     for place in 0..PLACES {
-        let prints: Vec<_> = ground.way(place).iter().filter_map(|s| s.print).collect();
-        assert!(
-            prints.len() * 3 > ground.way(place).len() * 2,
-            "place {place}"
-        );
-        for (x, y) in prints {
+        for (x, y) in ground.way(place).iter().filter_map(|s| s.print) {
             let at = (foot.0 + x, foot.1 + y);
             assert!(mask.is_land(at.0, at.1), "{x} {y}");
             // A house's wall or a pine is darker than half of the snow it stands on.
@@ -190,6 +185,26 @@ fn a_print_is_only_where_snow_is_seen() {
                     .map_or(0, |p| u32::from(p.r) + u32::from(p.b))
             };
             assert!(2 * sum(&full) > sum(&bare), "{x} {y} is not snow");
+        }
+    }
+}
+
+#[test]
+fn the_prints_make_a_broken_line_from_the_door_to_the_wharf() {
+    let ground = Ground::new();
+    // Two pixels of print and two of snow; the pixels missing lie behind a house or a pine.
+    let marked: [&[usize]; PLACES] = [
+        &[0, 1, 4, 5, 8, 12, 13, 16, 17, 25, 28, 29],
+        &[0, 1, 4, 5, 8, 9, 12, 17, 20, 21, 24, 25],
+        &[0, 1, 4, 5, 8, 12, 13, 16, 17],
+        &[0, 1, 4, 5, 8, 9, 12, 17, 20, 21],
+    ];
+    for (place, marked) in marked.into_iter().enumerate() {
+        let way = ground.way(place);
+        let prints: Vec<usize> = (0..way.len()).filter(|&i| way[i].print.is_some()).collect();
+        assert_eq!(prints, marked, "place {place}");
+        for i in prints {
+            assert_eq!(way[i].print, Some(way[i].at), "under his feet");
         }
     }
 }

@@ -24,7 +24,9 @@ label, the selection brackets or the ship.
   answered, also when the wall clock steps back.
 - Drawn for the first time, or after a time out of sight, he stands as far along his way as
   the ship has waited, with no walk and no footprints.
-- Footprints are pressed into the scene's snow, in four strengths over two minutes.
+- Footprints are pressed into the scene's snow, in four strengths over two minutes. They are a
+  broken line, two pixels of print and two of snow, in a clear blue: among the pines on the
+  crest, single dark pixels cannot be told from needles.
 - Labels, brackets, bars and boxes win over him cell by cell, and every ship lies over him.
 - A terminal that shows no pictures shows neither a man nor his footprints.
 
