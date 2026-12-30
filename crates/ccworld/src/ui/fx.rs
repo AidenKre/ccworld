@@ -116,6 +116,7 @@ impl FxClock {
             pre_lit: pre_lit(s),
             underway: false,
             crew: Crew::default(),
+            corks: None,
         }
     }
 

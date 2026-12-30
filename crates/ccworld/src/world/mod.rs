@@ -25,6 +25,7 @@ pub mod pulse;
 pub mod rng;
 pub mod route;
 pub mod scene;
+pub mod scrap;
 pub mod ship;
 pub mod shore;
 pub mod snowfall;

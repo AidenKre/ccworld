@@ -95,6 +95,7 @@ pub(super) fn ship_on_sea(
             pale: cold > 0 && ground(built.hull.0 - 2) && ground(built.hull.1 + 2),
             cable: draw.cable,
             fire: draw.fx.error_ms.and_then(fire_age),
+            corks: draw.fx.corks,
         };
         pieces::hold(built, view, riding);
     }
@@ -161,6 +162,7 @@ fn in_cells(
         let bob = placed.wl - drawn.waterline;
         paint_fire(canvas, view, drawn, bob, draw.key, ms, time);
     }
+    around::scrap(canvas, view, placed, draw.fx.corks);
     around::glow(canvas, view, placed, &built.lanterns);
 }
 
