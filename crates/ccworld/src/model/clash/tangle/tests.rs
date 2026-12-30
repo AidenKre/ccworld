@@ -18,11 +18,26 @@ fn clashes(named: &[(&str, &str, u32)]) -> BTreeMap<String, Clash> {
     named.iter().map(clash).collect()
 }
 
-/// The numbers `now`, as (told, other), gets after `before`.
+/// The numbers `now`, as (told, other), gets after `before`, when the clashes told are all.
 fn numbered(before: &[(&str, &str, u32)], now: &[(&str, &str)]) -> Vec<(String, u32)> {
+    numbered_with(before, now, &[])
+}
+
+/// The numbers `now`, as (told, other), gets after `before`, when the pairs `untold` clash too.
+fn numbered_with(
+    before: &[(&str, &str, u32)],
+    now: &[(&str, &str)],
+    untold: &[(&str, &str)],
+) -> Vec<(String, u32)> {
     let fresh: Vec<_> = now.iter().map(|&(id, other)| (id, other, 0)).collect();
+    let mut met: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for &(id, other) in now.iter().chain(untold) {
+        met.entry(id.to_owned())
+            .or_default()
+            .insert(other.to_owned());
+    }
     let mut now = clashes(&fresh);
-    number(&clashes(before), &mut now);
+    number(&clashes(before), &met, &mut now);
     now.into_iter().map(|(id, c)| (id, c.tangle)).collect()
 }
 
@@ -73,6 +88,15 @@ fn sessions_joined_by_a_chain_of_clashes_are_one_tangle() {
     assert_eq!(got, want(&two));
     let got = numbered(&[], &[("a", "z"), ("b", "y"), ("y", "z"), ("z", "a")]);
     assert_eq!(got, want(&[("a", 0), ("b", 0), ("y", 0), ("z", 0)]));
+}
+
+#[test]
+fn a_clash_nobody_is_told_of_joins_two_pairs() {
+    let pairs = [("a", "b"), ("b", "a"), ("c", "d"), ("d", "c")];
+    let two = [("a", 0), ("b", 0), ("c", 1), ("d", 1)];
+    assert_eq!(numbered(&[], &pairs), want(&two));
+    let got = numbered_with(&[], &pairs, &[("b", "c"), ("c", "b")]);
+    assert_eq!(got, want(&[("a", 0), ("b", 0), ("c", 0), ("d", 0)]));
 }
 
 #[test]

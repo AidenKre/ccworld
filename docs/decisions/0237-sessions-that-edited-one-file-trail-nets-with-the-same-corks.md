@@ -14,10 +14,11 @@ between a hull and the bow behind it.
 
 - Each ship trails a torn scrap of net with three cork floats at its stern, 10 x 6 picture pixels.
   Ships that belong together have corks of one colour.
-- A net shows for the clashes the panel names and for no others, both the strong kind (one file)
-  and the weak one (two worktrees), and looks the same for both. The panel says which it is.
-- A ship has one net. Sessions joined by a chain of named clashes are one tangle and share one
-  colour, so a ship that clashes with two others matches both.
+- A ship trails a net exactly while its panel names a clash, both the strong kind (one file)
+  and the weak one (two worktrees), and it looks the same for both. The panel says which it is.
+- A ship has one net. Sessions joined by a chain of clashes are one tangle and share one
+  colour, so a ship that clashes with two others matches both. Every clash that holds joins, also
+  one no panel names.
 - The model numbers the tangles when it works the clashes out. A tangle keeps its number while
   it holds and a new one takes the lowest free number. When two join, the lower number stays;
   when one parts, one side keeps it. A net's colour changes at no other time.
@@ -35,6 +36,9 @@ between a hull and the bow behind it.
 - **A net from ship to ship.** It would cross the island and the labels.
 - **A colour for each pair.** A ship in two clashes would need two scraps, and a dock berth has
   room for one.
+- **Joining only by the clashes named.** The one named is the other sessions' newest edit, so
+  with four sessions or more an ordinary edit could join or part tangles and change colours,
+  and leave one pair with two colours, while every clash held.
 - **A paler or smaller scrap for the weak kind.** At this size it reads as another colour or as
   a scrap half hidden.
 - **More dyes, or using one twice.** A fifth is too near a flag, a flame, the selection or

@@ -10,12 +10,17 @@ use crate::model::types::Clash;
 mod tests;
 
 /// Gives every clash of `now`, by the id of the session that is told, the number of its tangle:
-/// the sessions joined by the clashes named, however many steps apart. A tangle goes on under
-/// the lowest number one of its sessions had in `before` that no other tangle has taken, and a
-/// new one takes the lowest number nobody has, so a number changes only when tangles join or
-/// part.
-pub(super) fn number(before: &BTreeMap<String, Clash>, now: &mut BTreeMap<String, Clash>) {
-    let tangles = tangles(now);
+/// the sessions joined by the clashes that hold, however many steps apart. `met` has every
+/// session each one clashes with, not only the one it is told of, since an edit can change who
+/// is told of whom while every clash holds. A tangle goes on under the lowest number one of its
+/// sessions had in `before` that no other tangle has taken, and a new one takes the lowest
+/// number nobody has, so a number changes only when tangles join or part.
+pub(super) fn number(
+    before: &BTreeMap<String, Clash>,
+    met: &BTreeMap<String, BTreeSet<String>>,
+    now: &mut BTreeMap<String, Clash>,
+) {
+    let tangles = tangles(met);
     let mut taken: BTreeSet<u32> = BTreeSet::new();
     let mut given: Vec<Option<u32>> = Vec::with_capacity(tangles.len());
     for ids in &tangles {
@@ -36,12 +41,13 @@ pub(super) fn number(before: &BTreeMap<String, Clash>, now: &mut BTreeMap<String
     }
 }
 
-/// The sessions of `clashes` in sets, each holding all that a chain of clashes joins, in the
+/// The sessions of `met` in sets, each holding all that a chain of clashes joins, in the
 /// order of each set's first id.
-fn tangles(clashes: &BTreeMap<String, Clash>) -> Vec<BTreeSet<String>> {
+fn tangles(met: &BTreeMap<String, BTreeSet<String>>) -> Vec<BTreeSet<String>> {
     let mut sets: Vec<BTreeSet<String>> = Vec::new();
-    for (id, clash) in clashes {
-        let mut joined = BTreeSet::from([id.clone(), clash.other.clone()]);
+    for (id, others) in met {
+        let mut joined = others.clone();
+        joined.insert(id.clone());
         sets.retain_mut(|set| {
             let apart = set.is_disjoint(&joined);
             if !apart {
