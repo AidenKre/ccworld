@@ -1,6 +1,7 @@
 //! Tests for the run files: names, keeping the newest fifty, privacy, the size cap and what
 //! thinning keeps.
 
+use super::plan::{RECENT_LINES, SAMPLE, thinned};
 use super::*;
 use crate::testutil::TempDir;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -374,4 +375,102 @@ fn a_file_with_a_line_longer_than_any_of_ours_is_started_over() {
     run.size = 300_000;
     run.append(&sample(1)).unwrap();
     assert_eq!(text(&run), format!("{HEADER}\n{}\n", sample(1)));
+}
+
+/// A sample at `s` seconds that read the CPU, the footprint, both or neither, all of one
+/// length.
+fn read_sample(s: u64, cpu: bool, footprint: bool) -> String {
+    let cpu = if cpu { "cpu_us" } else { "cpu_no" };
+    let footprint = if footprint { "footprint" } else { "footprin_" };
+    format!(
+        r#"{{"kind":"sample","t_ms":{},"{cpu}":1,"{footprint}":1}}"#,
+        s * 1000
+    )
+}
+
+/// The times in seconds of the lines of `text` that hold `member`.
+fn times(text: &str, member: &str) -> Vec<u64> {
+    text.lines()
+        .filter(|l| l.contains(member))
+        .filter_map(|l| {
+            l.split_once(r#""t_ms":"#)?
+                .1
+                .split_once(',')?
+                .0
+                .parse::<u64>()
+                .ok()
+        })
+        .map(|ms| ms / 1000)
+        .collect()
+}
+
+/// A file of `n` one-second samples with a CPU reading every 10th and a footprint every 11th.
+fn with_readings(n: u64) -> String {
+    let mut text = format!("{HEADER}\n");
+    for s in 0..n {
+        text.push_str(&read_sample(s, s % 10 == 0, s % 11 == 0));
+        text.push('\n');
+    }
+    text
+}
+
+#[test]
+fn samples_with_a_reading_outlast_those_without() {
+    let text = with_readings(2000);
+    let got = thinned(&text, text.len() / 3);
+    assert!(got.len() <= text.len() / 3);
+    let old: Vec<u64> = (0..1700).filter(|s| s % 10 == 0).collect();
+    let kept = times(&got, r#""cpu_us":"#);
+    assert_eq!(
+        kept.iter()
+            .copied()
+            .filter(|s| *s < 1700)
+            .collect::<Vec<_>>(),
+        old
+    );
+    assert_eq!(
+        times(&got, r#""footprint":"#).len(),
+        times(&text, r#""footprint":"#).len()
+    );
+}
+
+#[test]
+fn readings_that_must_go_are_spread_over_time_and_neither_sort_is_lost() {
+    let text = with_readings(20_000);
+    let target = text.len() / 20;
+    let got = thinned(&text, target);
+    assert!(
+        got.len() <= target && got.len() > target * 9 / 10,
+        "{}",
+        got.len()
+    );
+    for member in [r#""cpu_us":"#, r#""footprint":"#] {
+        let kept = times(&got, member);
+        let old: Vec<u64> = kept.into_iter().filter(|s| *s < 19_000).collect();
+        let widest = old.windows(2).map(|w| w[1] - w[0]).max().unwrap();
+        assert!(old[0] < 100 && widest <= 100, "{member}: {widest}");
+    }
+}
+
+#[test]
+fn readings_go_oldest_first_and_only_as_many_as_needed() {
+    let mut text = format!("{HEADER}\n");
+    for s in 0..16 {
+        text.push_str(&read_sample(s, true, false));
+        text.push('\n');
+    }
+    let line = read_sample(10, true, false).len() + 1;
+    // The last four lines are the newest and stay; one old reading has to go.
+    let got = thinned(&text, text.len() - line + 5);
+    let kept = times(&got, r#""cpu_us":"#);
+    assert_eq!(kept, (0..16).filter(|s| *s != 1).collect::<Vec<u64>>());
+}
+
+#[test]
+fn readings_alone_are_still_held_to_the_target() {
+    let text = with_readings(100);
+    let target = HEADER.len() + 1 + 3 * (read_sample(99, true, true).len() + 1);
+    let got = thinned(&text, target);
+    assert!(got.len() <= target, "{got}");
+    assert!(got.starts_with(HEADER));
 }

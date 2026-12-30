@@ -10,6 +10,8 @@ mod read;
 mod render;
 mod rows;
 mod sizes;
+mod sources;
+mod totals;
 mod writes;
 
 use std::path::Path;
@@ -19,6 +21,7 @@ use figures::{Acc, Stats};
 pub use render::{json, text};
 pub use rows::{Row, Verdict};
 use sizes::{Sizes, Tally};
+use totals::{Overall, copy_means};
 pub use writes::Writes;
 
 use super::files;
@@ -50,8 +53,11 @@ pub struct Report {
     pub runs: u64,
     /// Runs chosen but left out for having no samples, or not being readable.
     pub skipped: u64,
-    /// Everything together.
+    /// Everything together. Its CPU mean and resident memory are from the runs' own totals
+    /// where they have them (decision 0235).
     pub all: Stats,
+    /// Runs whose figures came from their totals and not from their samples.
+    pub from_totals: u64,
     /// By ships on the map: 0, 1 to 3, 4 to 8, 9 or more.
     pub buckets: [Stats; 4],
     /// Idle, then busy (at least one ship working).
@@ -141,6 +147,7 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
     let mut frame_p99_us = None;
     let mut writes = Writes::default();
     let mut run_builds = Vec::new();
+    let mut overall = Overall::default();
     // One run is added up and dropped before the next is read: a file may hold a megabytes of
     // samples, and keeping every run's would grow with the number of files.
     for (path, run) in picked
@@ -157,7 +164,9 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
         });
         writes.add(run.writes);
         sizes.add_run(&run.samples);
+        let mut own = Acc::default();
         for sample in &run.samples {
+            own.add(sample);
             all.add(sample);
             buckets[bucket_of(sample.ships)].add(sample);
             states[usize::from(sample.working > 0)].add(sample);
@@ -168,15 +177,24 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
                 drawn.add(sample);
             }
         }
+        overall.add(run.totals, &own);
+    }
+    let mut all = all.stats();
+    overall.apply(&mut all);
+    let visibility = visibility.map(|a| a.stats());
+    let mut drawn = drawn.stats();
+    if undated_ms == 0 && visibility[1].time_ms == 0 {
+        copy_means(&all, &mut drawn);
     }
     Some(Report {
         runs,
         skipped: picked.len() as u64 - runs,
-        all: all.stats(),
+        all,
+        from_totals: overall.from_totals,
         buckets: buckets.map(|a| a.stats()),
         states: states.map(|a| a.stats()),
-        visibility: visibility.map(|a| a.stats()),
-        drawn: drawn.stats(),
+        visibility,
+        drawn,
         undated_ms,
         frame_p99_us,
         writes,
