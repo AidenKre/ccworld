@@ -2,7 +2,7 @@
 //! writes (nothing), and that only a short id and band names appear.
 
 use super::*;
-use crate::debug::capture::{HOME, capture};
+use crate::debug::capture::{HOME, capture, capture_own};
 use crate::model::types::{Activity, CacheClock, Session};
 use crate::ui::cold::chill;
 use crate::world::effects::ShipFx;
@@ -141,7 +141,7 @@ fn a_ship_that_goes_and_returns_is_first_seen_again() {
 fn a_placed_ship_with_no_session_is_skipped() {
     let v = view(&["cbkxk4m1"]);
     let mut bands = Bands::default();
-    let got = capture(Level::Debug, || bands.note(&[placed(5, 99)], &v));
+    let got = capture_own(Level::Debug, || bands.note(&[placed(5, 99)], &v));
     assert!(
         got.find("cold", "band", "")
             .iter()
