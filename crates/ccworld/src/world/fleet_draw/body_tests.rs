@@ -147,7 +147,7 @@ fn the_body_is_the_hull_and_the_masts_over_it_without_the_bow_tip() {
     for k in [1, 2] {
         let view = View::new(k);
         for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
-            for sails in [Sails::Set, Sails::Half, Sails::Furled] {
+            for sails in [Sails::Set, Sails::Slack, Sails::Half, Sails::Furled] {
                 for mirror in [false, true] {
                     let ship = plain(&view, rig, sails, mirror);
                     let (with, bare, drawn, w) = paint_with_and_without(k, &ship);

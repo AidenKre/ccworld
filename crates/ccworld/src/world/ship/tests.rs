@@ -356,3 +356,4 @@ fn the_gallery_entries_are_registered() {
 }
 
 mod flags;
+mod slack;
