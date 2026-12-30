@@ -65,6 +65,7 @@ mod things;
 mod tokens;
 mod voyage;
 mod watch;
+mod wharfman;
 
 use std::fmt::Write as _;
 use std::fs;

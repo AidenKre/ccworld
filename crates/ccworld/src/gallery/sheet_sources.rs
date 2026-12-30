@@ -195,6 +195,17 @@ fn dories_and_after(name: &str) -> &'static [&'static str] {
             OWL,
         ],
         "owl-sheet" => &["gallery/owl.rs:sheet", "world/owl/grids.rs:FLYING", OWL],
+        "wharfman-errand" => &[
+            "gallery/wharfman.rs:errand",
+            "world/wharfman.rs:Wharfmen::walk",
+            "world/wharfman/way.rs:CORNERS",
+            "world/wharfman/sprite.rs:paint",
+        ],
+        "wharfmen-four" => &[
+            "gallery/wharfman.rs:four",
+            "world/wharfman.rs:Wharfmen::lay",
+            "world/wharfman/sprite.rs:paint",
+        ],
         "catch-levels" => &[
             "gallery/catch.rs:frames",
             "world/catch.rs:paint_catch",
