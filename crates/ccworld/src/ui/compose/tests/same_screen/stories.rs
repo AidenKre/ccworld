@@ -193,6 +193,7 @@ fn the_screen_holds_while_the_sea_freezes_thaws_and_the_alarm_sounds() {
     r.view.plan_limit = Some(PlanLimit {
         window: "5h".to_owned(),
         resets_at_s: 1_700_010_000,
+        hit_ms: NOW_MS,
     });
     r.run(3);
     r.view.plan_limit = None;
@@ -246,6 +247,7 @@ fn the_screen_holds_as_snow_reaches_the_keepers_shaded_answer() {
     r.view.plan_limit = Some(PlanLimit {
         window: "5h".to_owned(),
         resets_at_s: 1_700_010_000,
+        hit_ms: NOW_MS,
     });
     r.run(1);
     assert!(r.composer.ice_shown() > 0);

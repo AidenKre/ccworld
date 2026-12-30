@@ -76,6 +76,7 @@ pub fn full_fleet(now_ms: u64, arrived: bool) -> FleetView {
         plan_limit: Some(PlanLimit {
             window: "5-hour".to_string(),
             resets_at_s: now_ms / 1000 + 3_600,
+            hit_ms: now_ms,
         }),
         hooks_installed: true,
         clashes: std::collections::BTreeMap::new(),

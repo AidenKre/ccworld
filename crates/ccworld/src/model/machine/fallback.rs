@@ -151,6 +151,7 @@ fn hit_limit(
         let limit = PlanLimit {
             window: quota.window.clone(),
             resets_at_s: quota.resets_at_s,
+            hit_ms: quota.hit_ms,
         };
         t.plan_limit = Some(limit.clone());
         out.push(Transition::PlanLimitHit {

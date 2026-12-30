@@ -100,6 +100,7 @@ fn the_notifier_is_pruned_once_a_minute() {
             limit: PlanLimit {
                 window: "5h".to_owned(),
                 resets_at_s: n,
+                hit_ms: START,
             },
             since_ms: START,
         })

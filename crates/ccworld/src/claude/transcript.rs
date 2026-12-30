@@ -58,6 +58,9 @@ pub struct QuotaHit {
     pub window: String,
     /// When it resets, in seconds since the epoch.
     pub resets_at_s: u64,
+    /// When the transcript first ran into this limit, in milliseconds since the epoch: the
+    /// person may have tried again since.
+    pub hit_ms: u64,
 }
 
 /// An API error line in a transcript.
@@ -200,7 +203,7 @@ fn apply_assistant(
     }
     if is_true(v.get("isApiErrorMessage")) {
         if let Some(ts) = ts {
-            f.api_error = Some(api_error(&v, ts));
+            f.api_error = Some(api_error(&v, ts, f.api_error.as_ref()));
         }
         cache::note_failure(f);
         return None;

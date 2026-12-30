@@ -179,6 +179,7 @@ fn stage_view(stage: usize) -> (FleetView, SeaIce) {
         plan_limit: hit.then(|| PlanLimit {
             window: "5h".to_string(),
             resets_at_s: NOW_MS / 1000 + 3600,
+            hit_ms: NOW_MS,
         }),
         ..FleetView::default()
     };

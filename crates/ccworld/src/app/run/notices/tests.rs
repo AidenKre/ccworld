@@ -17,6 +17,7 @@ fn limit(resets_at_s: u64) -> PlanLimit {
     PlanLimit {
         window: "5h".to_owned(),
         resets_at_s,
+        hit_ms: 0,
     }
 }
 

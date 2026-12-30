@@ -126,6 +126,7 @@ pub(super) fn view_of(ships: Vec<Session>, limit: bool) -> FleetView {
         plan_limit: limit.then(|| PlanLimit {
             window: "5h".to_string(),
             resets_at_s: 1_700_013_600,
+            hit_ms: NOW_MS,
         }),
         ..FleetView::default()
     }

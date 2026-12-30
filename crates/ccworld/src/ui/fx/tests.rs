@@ -98,6 +98,7 @@ fn only_a_limited_ship_is_frozen_even_while_the_plan_limit_holds() {
         v.plan_limit = limit.then(|| PlanLimit {
             window: "five_hour".into(),
             resets_at_s: 9,
+            hit_ms: 0,
         });
         for (activity, want) in &states {
             let s = session("a", activity.clone());

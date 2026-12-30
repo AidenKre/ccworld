@@ -380,16 +380,16 @@ impl Fleet {
     }
 
     /// The plan limit in force: the latest reset any session reported, kept after that
-    /// session ends, until the reset passes.
+    /// session ends, until the reset passes. It counts as hit when the first of the sessions
+    /// ran into a limit in force.
     fn refresh_plan_limit(&mut self, now_ms: u64) {
         for limit in self.trackers.values().filter_map(Tracker::plan_limit) {
-            if self
-                .plan_limit
-                .as_ref()
-                .is_none_or(|p| limit.resets_at_s > p.resets_at_s)
-            {
-                self.plan_limit = Some(limit.clone());
+            let held = self.plan_limit.get_or_insert_with(|| limit.clone());
+            let hit_ms = held.hit_ms.min(limit.hit_ms);
+            if limit.resets_at_s > held.resets_at_s {
+                held.clone_from(limit);
             }
+            held.hit_ms = hit_ms;
         }
         if self
             .plan_limit

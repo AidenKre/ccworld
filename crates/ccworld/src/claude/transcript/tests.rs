@@ -323,6 +323,7 @@ fn api_errors_and_the_plan_limit() {
     let hit = QuotaHit {
         window: "five_hour".into(),
         resets_at_s: 1_767_400_000,
+        hit_ms: ms(2),
     };
     let expected = ApiError {
         ts_ms: ms(2),
@@ -356,7 +357,8 @@ fn api_errors_and_the_plan_limit() {
         kind(no_window).1,
         Some(QuotaHit {
             window: "unknown".into(),
-            resets_at_s: 5
+            resets_at_s: 5,
+            hit_ms: ms(4),
         })
     );
     let absurd = format!(

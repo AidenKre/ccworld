@@ -124,6 +124,7 @@ fn a_bar_wider_than_the_window_loses_its_countdowns_before_it_is_cut() {
     v.plan_limit = Some(PlanLimit {
         window: "5h".into(),
         resets_at_s: DAY0 + 23 * 3600,
+        hit_ms: 0,
     });
     let room = usize::from(MIN_COLS) - 2;
     assert!(bar_cells(&v, Counting::LADDER[0]) > room);

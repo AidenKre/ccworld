@@ -87,6 +87,7 @@ fn the_top_bar_counts_only_the_attention_queue() {
     v.plan_limit = Some(PlanLimit {
         window: "five_hour".into(),
         resets_at_s: AT_1305,
+        hit_ms: NOW_MS,
     });
     v.usage = Some(Usage {
         five_hour: Some(win(100, AT_1305)),
@@ -121,6 +122,7 @@ fn the_widest_realistic_top_bar_fits_whole() {
     v.plan_limit = Some(PlanLimit {
         window: "five_hour".into(),
         resets_at_s: AT_1305,
+        hit_ms: NOW_MS,
     });
     v.usage = Some(Usage {
         five_hour: Some(win(100, AT_1305)),

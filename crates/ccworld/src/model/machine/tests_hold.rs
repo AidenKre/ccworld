@@ -262,6 +262,7 @@ fn a_stop_during_a_plan_limit_is_not_held() {
             quota: Some(QuotaHit {
                 window: "5h".to_owned(),
                 resets_at_s: 100,
+                hit_ms: 1_500,
             }),
         }),
         ..TranscriptFacts::default()

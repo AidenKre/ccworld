@@ -45,6 +45,7 @@ fn limit(resets: u64, since_ms: u64) -> Transition {
         limit: PlanLimit {
             window: "five_hour".into(),
             resets_at_s: resets,
+            hit_ms: since_ms,
         },
         since_ms,
     }

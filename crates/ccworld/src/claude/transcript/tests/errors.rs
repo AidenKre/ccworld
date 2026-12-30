@@ -83,6 +83,7 @@ fn a_reset_time_is_kept_whole_up_to_year_9999_and_unknown_past_it() {
     let want = QuotaHit {
         window: "seven_day".into(),
         resets_at_s: max,
+        hit_ms: ms(4),
     };
     assert_eq!(q, Some(want));
     for absurd in [max + 1, u64::MAX] {
@@ -171,4 +172,28 @@ fn the_last_error_line_read_wins_and_a_later_reply_keeps_it() {
     let e = f.api_error.unwrap();
     assert_eq!((e.kind.as_str(), e.ts_ms), ("overloaded", ms(6)));
     assert_eq!(f.output, vec![(ms(8), 1)]);
+}
+
+#[test]
+fn a_limit_tried_again_keeps_the_moment_it_was_first_hit() {
+    let hit = |sec: u64, reset: u64| {
+        let quota = format!(r#"{REJECTED},"resetsAt":{reset}"#);
+        error_line(
+            sec,
+            &format!(r#","error":"rate_limit","quotaLimits":{{{quota}}}"#),
+        )
+    };
+    let last = |lines: &[String]| {
+        let e = run(lines, ms(99)).api_error.unwrap();
+        (e.ts_ms, e.quota.unwrap().hit_ms)
+    };
+    assert_eq!(last(&[hit(2, 900)]), (ms(2), ms(2)));
+    assert_eq!(last(&[hit(2, 900), hit(5, 900)]), (ms(5), ms(2)));
+    let thrice = [hit(2, 900), prompt(4, ""), hit(5, 900), hit(7, 900)];
+    assert_eq!(last(&thrice), (ms(7), ms(2)));
+    // Another reset time is another limit.
+    assert_eq!(last(&[hit(2, 900), hit(5, 901)]), (ms(5), ms(5)));
+    // An error of another kind names no limit to go on from.
+    let plain = error_line(2, r#","error":"server_error""#);
+    assert_eq!(last(&[plain, hit(5, 900)]), (ms(5), ms(5)));
 }

@@ -102,6 +102,7 @@ fn facts(spec: &str) -> TranscriptFacts {
                     quota: Some(QuotaHit {
                         window: "five_hour".to_owned(),
                         resets_at_s: RESET_S,
+                        hit_ms: 1500,
                     }),
                 });
             }
@@ -187,6 +188,7 @@ fn limit() -> PlanLimit {
     PlanLimit {
         window: "five_hour".to_owned(),
         resets_at_s: RESET_S,
+        hit_ms: 1500,
     }
 }
 

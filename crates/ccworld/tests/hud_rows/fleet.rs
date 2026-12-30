@@ -60,6 +60,7 @@ pub(super) fn quota(ts_ms: u64, resets_at_s: u64) -> TranscriptFacts {
             quota: Some(QuotaHit {
                 window: "five_hour".to_owned(),
                 resets_at_s,
+                hit_ms: ts_ms,
             }),
         }),
         ..TranscriptFacts::default()
