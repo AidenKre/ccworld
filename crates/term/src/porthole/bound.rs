@@ -85,13 +85,14 @@ pub(super) struct State {
 
 impl State {
     pub(super) fn run(mut self, requests: &Receiver<Request>) {
+        // Whether the last thing done was a read that went ahead of the queue.
+        let mut ahead = false;
         loop {
-            let request = match (self.waiting.pop_front(), self.echo.due) {
-                (Some(request), _) => Ok(request),
-                (None, None) => requests.recv().map_err(|_| RecvTimeoutError::Disconnected),
-                (None, Some(at)) => {
-                    requests.recv_timeout(at.saturating_duration_since(Instant::now()))
-                }
+            ahead = !ahead && self.read_goes_first(requests);
+            let request = if ahead {
+                Err(RecvTimeoutError::Timeout)
+            } else {
+                self.next_request(requests)
             };
             let answer = match request {
                 Ok(Request::Read(pid)) => self.read(pid, true),
@@ -133,6 +134,26 @@ impl State {
             }
         }
         self.let_go();
+    }
+
+    /// Whether a read is due and a send or a scroll is queued. The read then goes first: a
+    /// queue that fills faster than it empties would otherwise leave the screen unread.
+    fn read_goes_first(&mut self, requests: &Receiver<Request>) -> bool {
+        self.waiting.extend(requests.try_iter());
+        self.echo.due.is_some_and(|at| at <= Instant::now())
+            && matches!(
+                self.waiting.front(),
+                Some(Request::Send { .. } | Request::Scroll { .. })
+            )
+    }
+
+    /// The oldest queued request, waiting for one until a read is due.
+    fn next_request(&mut self, requests: &Receiver<Request>) -> Result<Request, RecvTimeoutError> {
+        match (self.waiting.pop_front(), self.echo.due) {
+            (Some(request), _) => Ok(request),
+            (None, None) => requests.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            (None, Some(at)) => requests.recv_timeout(at.saturating_duration_since(Instant::now())),
+        }
     }
 
     /// `first` and every step for the same window that waits right behind it, as one, with

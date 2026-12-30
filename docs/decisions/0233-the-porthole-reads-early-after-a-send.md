@@ -12,7 +12,9 @@ read at most once a tick, 5 a second.
 ## Decision
 
 After keys or a paste the porthole's thread reads 5, 12, 25 and 40 ms after the latest send
-and last at 60 ms. A read already due is not put off by another send. The reads stop at a
+and last at 60 ms. A read already due is not put off by another send, and goes ahead of a send
+or scroll still queued, one read between two of them: a key waits for at most one read, and keys
+that arrive faster than kitty takes them still show. The reads stop at a
 change seen 20 ms or more after the latest send. Only a changed screen is passed on, told by
 a hash of it, the only thing kept of it.
 

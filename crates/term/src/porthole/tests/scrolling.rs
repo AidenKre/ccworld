@@ -36,7 +36,7 @@ fn settled(rig: &mut Rig) {
     rig.echo();
 }
 
-fn state_of(rig: &Rig, window: u64) -> State {
+pub(super) fn state_of(rig: &Rig, window: u64) -> State {
     let (reply, _) = mpsc::channel();
     let path = rig.dir.path().join("kitty-1");
     let uid = fs::metadata(rig.dir.path()).unwrap().uid();

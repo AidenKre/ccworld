@@ -31,9 +31,7 @@ fn a_key_with_modifiers_is_sent_by_the_name_kitty_knows_it_by() {
     for (mods, base, _) in cases {
         rig.porthole.send(100, window, key(Key::Held(mods, base)));
     }
-    rig.porthole.read(100);
-    // A screen follows the sends and the read; the last one is after every send.
-    while rig.replies.recv_timeout(Duration::from_millis(200)).is_ok() {}
+    rig.finish();
     let sent = rig.kitty.sent();
     let want: Vec<String> = cases.iter().map(|c| format!("key id:3 {}", c.2)).collect();
     assert_eq!(sent, want);
@@ -60,8 +58,7 @@ fn click(at: (u16, u16), button: u8, pressed: bool) -> Typed {
 
 /// What was sent once everything queued has been done.
 fn done(rig: &mut Rig) -> Vec<String> {
-    rig.porthole.read(100);
-    while rig.replies.recv_timeout(Duration::from_millis(200)).is_ok() {}
+    rig.finish();
     rig.kitty.sent()
 }
 
