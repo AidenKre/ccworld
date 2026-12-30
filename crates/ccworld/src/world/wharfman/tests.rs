@@ -357,15 +357,14 @@ fn prints_mark_the_snow_both_ways_and_fade_as_it_falls() {
             .map(|p| (p.0 - foot.0, p.1 - foot.1, p.2))
             .collect()
     };
-    // Left and right foot in turn, a row apart.
-    let out = [(0, 1), (1, 0), (2, 1), (3, 1), (4, 2), (5, 1)];
+    // Two pixels of print and two of snow in turn.
+    let out = [(0, 1), (1, 1), (4, 2), (5, 2)];
     assert_eq!(marks(&mut men), out.map(|p| (p.0, p.1, 230)));
-    // Standing on the spot adds none, and going back presses the same ones again.
-    run(&mut men, &NOBODY, 7, 9);
-    assert_eq!(marks(&mut men).len(), 6);
-    let back: Vec<_> = marks(&mut men)[3..].iter().map(|p| (p.0, p.1)).collect();
-    assert_eq!(back, [(4, 2), (3, 1), (2, 1)]);
-    run(&mut men, &NOBODY, 10, 12);
+    // Going back presses the same ones again.
+    run(&mut men, &NOBODY, 7, 10);
+    let back: Vec<_> = marks(&mut men).iter().map(|p| (p.0, p.1)).collect();
+    assert_eq!(back, [(0, 1), (5, 2), (4, 2), (1, 1)]);
+    run(&mut men, &NOBODY, 11, 12);
     for (step, strength) in [(76, 230), (87, 170), (162, 110), (237, 60)] {
         men.walk(&NOBODY, step * STEP_MS);
         let left = marks(&mut men);
@@ -386,7 +385,7 @@ fn prints_are_pressed_at_their_strength() {
     c.rect((0, 0), (1, 0), Rgb::new(200, 200, 200), 256);
     paint_prints(&mut c, &[(1, 0, 128)]);
     assert_eq!(c.get(0, 0), Some(Rgb::new(200, 200, 200)));
-    assert_eq!(c.get(1, 0), Some(Rgb::new(135, 144, 166)));
+    assert_eq!(c.get(1, 0), Some(Rgb::new(114, 144, 211)));
 }
 
 #[test]

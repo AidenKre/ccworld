@@ -59,7 +59,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "he walks on snow all the way, before or behind the trees and houses, never through one",
                 "he is easy to find and dimmer than the beam on the ship",
                 "he covers no label, no flag and no part of the ship",
-                "his prints follow him in both directions and are gone at the end",
+                "his prints are a broken blue line on the snow behind him, both ways, and are gone at the end",
             ],
             fps: 5,
             scale: 1,
