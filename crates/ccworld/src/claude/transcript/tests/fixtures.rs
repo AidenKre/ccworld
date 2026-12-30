@@ -77,6 +77,7 @@ fn current_fixture() {
             kind: "server_error".into(),
             quota: None,
         }),
+        last_quota: None,
         auto_compact_pre_tokens: Some(150_000),
         last_compact: Some((ms(6), Some(150_000))),
         // The compaction summary at 7 sends no request: the clock stays at the tool result at 4.

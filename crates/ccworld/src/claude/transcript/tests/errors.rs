@@ -193,6 +193,15 @@ fn a_limit_tried_again_keeps_the_moment_it_was_first_hit() {
     assert_eq!(last(&thrice), (ms(7), ms(2)));
     // Another reset time is another limit.
     assert_eq!(last(&[hit(2, 900), hit(5, 901)]), (ms(5), ms(5)));
+    // Errors of other kinds between two hits do not make the second a first one.
+    let overloaded = error_line(3, r#","error":"overloaded""#);
+    let unnamed = error_line(4, r#","error":"rate_limit""#);
+    let mixed = [hit(2, 900), overloaded.clone(), unnamed, hit(5, 900)];
+    assert_eq!(last(&mixed), (ms(5), ms(2)));
+    assert_eq!(
+        last(&[hit(2, 900), overloaded, hit(5, 901)]),
+        (ms(5), ms(5))
+    );
     // An error of another kind names no limit to go on from.
     let plain = error_line(2, r#","error":"server_error""#);
     assert_eq!(last(&[plain, hit(5, 900)]), (ms(5), ms(5)));
