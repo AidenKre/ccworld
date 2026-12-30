@@ -126,6 +126,14 @@ fn looks() -> Vec<(&'static str, ShipDraw)> {
             }),
         ),
         (
+            "cold with a net",
+            with(ShipFx {
+                cold: 256,
+                corks: Some(RED),
+                ..ShipFx::default()
+            }),
+        ),
+        (
             "catching fire",
             with(ShipFx {
                 error_ms: Some(1_500),
@@ -410,6 +418,7 @@ fn a_hull_has_room_for_all_that_stands_out_past_its_sprite() {
             pale: false,
             cable: draw.cable,
             fire: draw.fx.error_ms.and_then(fire_age),
+            corks: draw.fx.corks,
         };
         hold(&mut built, &view, riding);
         let body = built.body.as_ref().unwrap();

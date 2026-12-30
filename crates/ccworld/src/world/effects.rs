@@ -1,8 +1,10 @@
 //! Per-ship effect inputs as plain numbers: how long a ship has burned or been frozen, how
-//! cold its prompt cache is, how heavy its catch is, how many dories it tows, and a fresh
-//! compaction.
+//! cold its prompt cache is, how heavy its catch is, how many dories it tows, a fresh
+//! compaction, and the corks of the net it trails.
 //!
 //! Must not know: sessions, files, cells.
+
+use ccworld_term::Rgb;
 
 use super::dory::Crew;
 
@@ -35,4 +37,6 @@ pub struct ShipFx {
     pub underway: bool,
     /// The dories lowered for the subagents, as of the last tick.
     pub crew: Crew,
+    /// The colour of the corks on the scrap of net at its stern; `None` for no scrap.
+    pub corks: Option<Rgb>,
 }

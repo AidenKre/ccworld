@@ -3,7 +3,7 @@
 //! Must not know: the hull or the deck, beyond where the masts stand.
 
 use super::{
-    CANVAS, Dims, Halyard, PENNANT, ROPE, Rig, SNOW, Sails, ShipLook, WOOD, flag, pct, pt,
+    CANVAS, Dims, Halyard, PENNANT, ROPE, Rig, SNOW, Sails, ShipLook, WOOD, flag, pct, pt, slack,
 };
 use crate::world::canvas::shade;
 use crate::world::fixed::{Fx, ONE, div, mul, pow_unit, sin};
@@ -84,7 +84,20 @@ fn fore_and_aft(sp: &mut Sprite, (mx, y1, y2): (i32, i32, i32), w: i32) {
     sp.line((mx - 1, y1), (mx - w, y1 + 2), WOOD);
 }
 
-/// The sloop's gaff mainsail, set in full, reefed to its lower part or furled on its boom.
+/// The sail of `fore_and_aft` with no wind in it: it hangs from the same gaff, to the foot by
+/// the mast and half as far down at the gaff's end.
+fn fore_and_aft_slack(sp: &mut Sprite, (mx, y1, y2): (i32, i32, i32), w: i32) {
+    let end = y1 + 2;
+    slack::hang(
+        sp,
+        (mx - 1, y1 + 1, y2),
+        (mx - w, end + 1, i32::midpoint(end, y2)),
+    );
+    sp.line((mx - 1, y1), (mx - w, end), WOOD);
+}
+
+/// The sloop's gaff mainsail: set in full, slack from its gaff, reefed to its lower part or
+/// furled on its boom.
 fn mainsail(sp: &mut Sprite, d: &Dims, state: Sails) {
     let m = &d.masts[0];
     let hgt = m.base - m.top;
@@ -92,6 +105,7 @@ fn mainsail(sp: &mut Sprite, d: &Dims, state: Sails) {
     let w = pct(d.l, 34).max(3);
     match state {
         Sails::Set => fore_and_aft(sp, (m.x, m.top + pct(hgt, 14), foot), w),
+        Sails::Slack => fore_and_aft_slack(sp, (m.x, m.top + pct(hgt, 14), foot), w),
         Sails::Half => fore_and_aft(sp, (m.x, m.top + pct(hgt, 46), foot), w),
         Sails::Furled => sp.line((m.x - w, foot), (m.x - 1, foot), shade(CANVAS, 225)),
     }
@@ -103,6 +117,15 @@ fn mainsail(sp: &mut Sprite, d: &Dims, state: Sails) {
 fn room(d: &Dims, mx: i32) -> i32 {
     let gap = d.masts.iter().map(|o| (o.x - mx).abs()).filter(|&g| g > 0);
     gap.min().unwrap_or(i32::MAX)
+}
+
+/// A square sail with no wind in it, `half` wide to each side: longest at the mast, half as
+/// long at the yard's ends.
+fn square_slack(sp: &mut Sprite, (mx, top, foot): (i32, i32, i32), half: i32) {
+    for side in [-half, half] {
+        let end = (mx + side, top, i32::midpoint(top, foot));
+        slack::hang(sp, (mx, top, foot), end);
+    }
 }
 
 /// The yards and square sails of mast `i`, no wider than the room beside it allows, so that
@@ -118,7 +141,11 @@ fn square_sails(sp: &mut Sprite, d: &Dims, i: usize, state: Sails) {
     let tone = [220, 256, 238][i % 3];
     let reach = (room(d, m.x) / 2 - 2).max(1);
     let mizzen = d.rig == Rig::Ship && i == 0;
-    let mut y = m.top + if hgt >= 10 { 2 } else { 1 };
+    // The sails of a mast this short are two rows each, too low to show a fold. Slack, they
+    // hang as one cloth over the yard between them, or they would read as furled.
+    let low = hgt < 14 && !mizzen;
+    let first = m.top + if hgt >= 10 { 2 } else { 1 };
+    let mut y = first;
     let zone = d.far_at(m.x) - 2 - y;
     for (k, (&p, &w)) in props.iter().zip(widths).enumerate() {
         let sh = pct(zone, p).max(2);
@@ -133,22 +160,40 @@ fn square_sails(sp: &mut Sprite, d: &Dims, i: usize, state: Sails) {
         }
         if want {
             sail(sp, d, (m.x, y + 1, y + sh - 1), half, tone);
+        } else if !skipped && state == Sails::Slack && !low {
+            square_slack(sp, (m.x, y + 1, y + sh - 1), half);
         } else if !skipped {
             sp.line((m.x - half, y + 1), (m.x + half, y + 1), shade(CANVAS, 225));
         }
         y += sh + 1;
     }
+    if state == Sails::Slack && low {
+        square_slack(sp, (m.x, first + 1, y - 1), reach);
+    }
     if mizzen && state != Sails::Furled {
-        let y1 = m.base - pct(hgt, 55);
-        fore_and_aft(sp, (m.x, y1, d.far_at(m.x) - 2), pct(d.l, 15));
+        spanker(sp, d, state);
+    }
+}
+
+/// The three-master's gaff sail aft of its mizzen, the first mast: slack or full.
+fn spanker(sp: &mut Sprite, d: &Dims, state: Sails) {
+    let m = &d.masts[0];
+    let y1 = m.base - pct(m.base - m.top, 55);
+    let (at, w) = ((m.x, y1, d.far_at(m.x) - 2), pct(d.l, 15));
+    if state == Sails::Slack {
+        fore_and_aft_slack(sp, at, w);
+    } else {
+        fore_and_aft(sp, at, w);
     }
 }
 
 /// Square sails or the gaff mainsail, and the jib unless furled. The jib goes on first, so
 /// the foremast's square sails stand whole in front of it and are not cut off at the mast.
 pub(super) fn sails(sp: &mut Sprite, d: &Dims, state: Sails) {
-    if state != Sails::Furled {
-        jib(sp, d);
+    match state {
+        Sails::Set | Sails::Half => jib(sp, d),
+        Sails::Slack => jib_slack(sp, d),
+        Sails::Furled => {}
     }
     if d.rig == Rig::Sloop {
         mainsail(sp, d, state);
@@ -174,6 +219,19 @@ fn jib(sp: &mut Sprite, d: &Dims) {
         let seam = (m.x + 1, m.top + pct(fh, 36));
         sp.line(seam, (tx - 1, ty), shade(CANVAS, 159));
     }
+}
+
+/// The jib with no wind in it: it has slid together down its stay and hangs by the foremast.
+fn jib_slack(sp: &mut Sprite, d: &Dims) {
+    let Some(m) = d.masts.last() else { return };
+    let (fh, reach) = (m.base - m.top, (d.tip.0 - m.x) / 3);
+    let (top, foot) = (m.top + pct(fh, 15), m.base - pct(fh, 40));
+    let down = top + (d.tip.1 - top) / 3;
+    slack::hang(
+        sp,
+        (m.x + 1, top, foot),
+        (m.x + 1 + reach, down, i32::midpoint(down, foot)),
+    );
 }
 
 /// Where the signal flag runs: up the foremast from the deck to a staff above the masthead.

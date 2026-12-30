@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use crate::model::types::{Activity, FleetView, Session};
 use crate::world::dory::Crew;
 use crate::world::effects::{OLD_MS, ShipFx};
+use crate::world::scrap;
 
 /// Tokens per minute from which there is a catch at all: one a second.
 const CATCH_SLOW: u32 = 60;
@@ -116,6 +117,7 @@ impl FxClock {
             pre_lit: pre_lit(s),
             underway: false,
             crew: Crew::default(),
+            corks: view.clashes.get(&s.id).map(|c| scrap::corks(c.tangle)),
         }
     }
 

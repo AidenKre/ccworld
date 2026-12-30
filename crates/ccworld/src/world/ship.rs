@@ -5,6 +5,7 @@
 
 pub mod flag;
 mod rig;
+mod slack;
 #[cfg(test)]
 mod tests;
 
@@ -31,6 +32,8 @@ pub enum Rig {
 pub enum Sails {
     /// Every sail set.
     Set,
+    /// Every sail set, with no wind in it: hanging slack from its yard.
+    Slack,
     /// The top sail of each mast set.
     Half,
     /// Every sail furled to its yard.
