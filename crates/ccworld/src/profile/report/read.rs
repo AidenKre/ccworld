@@ -11,6 +11,7 @@ use ccworld_json::{Value, parse};
 use super::super::counters::PHASES;
 use super::super::files::MAX_FILE_BYTES;
 use super::super::summary::MEAN;
+use super::totals::Totals;
 use super::writes::RunWrites;
 use crate::sys;
 
@@ -19,6 +20,8 @@ use crate::sys;
 const MAX_READ: u64 = 2 * MAX_FILE_BYTES;
 /// The interval of a run whose first line is missing or does not say.
 const DEFAULT_INTERVAL_MS: u64 = 1000;
+/// The time between footprint readings of a run whose first line does not say.
+const DEFAULT_FOOTPRINT_MS: u64 = 11_000;
 /// The build of a run whose header is missing or predates the field.
 const UNKNOWN_BUILD: &str = "unknown";
 
@@ -35,6 +38,8 @@ pub struct Sample {
     pub cpu_pct_x100: Option<u64>,
     /// Seconds that CPU figure was averaged over.
     pub cpu_window_s: Option<u64>,
+    /// Milliseconds the CPU figure was averaged over; 0 without one.
+    pub cpu_read_ms: u64,
     /// Resident memory in bytes.
     pub rss: Option<u64>,
     /// Memory footprint in bytes.
@@ -42,6 +47,9 @@ pub struct Sample {
     /// Milliseconds from the previous footprint reading (from the start for the first): what
     /// a footprint stands for, since one is not read in every sample.
     pub footprint_ms: u64,
+    /// Milliseconds of `footprint_ms` that a reading made as often as the run says covers;
+    /// less than it where readings are missing.
+    pub footprint_read_ms: u64,
     /// The time footprint readings that started a process took since the previous sample.
     pub footprint_call_us: u64,
     /// Frames drawn.
@@ -85,11 +93,27 @@ pub struct Run {
     pub build: String,
     /// The writes its last summary counted; `None` when it has no summary that says.
     pub writes: Option<RunWrites>,
+    /// The exact figures of its last summary, if it has them.
+    pub totals: Option<Totals>,
 }
 
 /// A whole number member of `line`.
 fn num(line: &Value, name: &str) -> Option<u64> {
     line.get(name).and_then(Value::as_u64)
+}
+
+/// The totals in the summary `line`, if it has them.
+fn totals(line: &Value) -> Option<Totals> {
+    let own = num(line, "span_self_wall_us")?.saturating_add(num(line, "span_log_us").unwrap_or(0));
+    let cpu_us = num(line, "cpu_us")?;
+    Some(Totals {
+        span_us: num(line, "span_us").filter(|span| *span > 0)?,
+        cpu_us,
+        own_us: own.min(cpu_us),
+        rss: num(line, "rss_mean")
+            .zip(num(line, "rss_peak"))
+            .map(|(mean, peak)| (mean, peak, num(line, "self_rss_est").unwrap_or(0))),
+    })
 }
 
 /// What the samples before the next one add up to.
@@ -106,7 +130,7 @@ struct Before {
 }
 
 /// The sample `line` holds, `prev` being what the ones before it say.
-fn sample(line: &Value, interval_ms: u64, prev: &mut Before) -> Sample {
+fn sample(line: &Value, (interval_ms, every_ms): (u64, u64), prev: &mut Before) -> Sample {
     let t_ms = num(line, "t_ms").unwrap_or(prev.t_ms);
     let log_total = num(line, "log_busy_us");
     let log_busy_us = log_total.map_or(0, |total| total.saturating_sub(prev.log_us));
@@ -129,14 +153,21 @@ fn sample(line: &Value, interval_ms: u64, prev: &mut Before) -> Sample {
         interval_ms
     };
     let n = |name| num(line, name).unwrap_or(0);
+    let cpu_read_ms = num(line, "cpu_pct_x100").map_or(0, |_| {
+        num(line, "cpu_window_s")
+            .filter(|s| *s > 0)
+            .map_or(interval_ms, |s| s.saturating_mul(1000))
+    });
     Sample {
         dt_ms,
         interval_ms,
         cpu_pct_x100: num(line, "cpu_pct_x100"),
         cpu_window_s: num(line, "cpu_window_s"),
+        cpu_read_ms,
         rss: num(line, "rss"),
         footprint,
         footprint_ms,
+        footprint_read_ms: footprint_ms.min(every_ms),
         footprint_call_us,
         frames: n("frames"),
         hidden: n("hidden_ticks") > n("frames"),
@@ -164,6 +195,7 @@ pub fn load(path: &Path) -> Option<Run> {
 /// The run `text` holds.
 fn parse_run(text: &str) -> Run {
     let mut interval_ms = DEFAULT_INTERVAL_MS;
+    let mut every_ms = DEFAULT_FOOTPRINT_MS;
     let mut samples = Vec::new();
     let mut summary: Option<Value> = None;
     let mut build = UNKNOWN_BUILD.to_string();
@@ -174,11 +206,14 @@ fn parse_run(text: &str) -> Run {
                 interval_ms = num(&line, "interval_ms")
                     .filter(|ms| *ms > 0)
                     .unwrap_or(DEFAULT_INTERVAL_MS);
+                every_ms = num(&line, "footprint_every_s")
+                    .filter(|s| *s > 0)
+                    .map_or(DEFAULT_FOOTPRINT_MS, |s| s.saturating_mul(1000));
                 if let Some(named) = line.get("build").and_then(Value::as_str) {
                     build = named.to_string();
                 }
             }
-            Some("sample") => samples.push(sample(&line, interval_ms, &mut prev)),
+            Some("sample") => samples.push(sample(&line, (interval_ms, every_ms), &mut prev)),
             Some("summary") => summary = Some(line),
             _ => {}
         }
@@ -191,6 +226,7 @@ fn parse_run(text: &str) -> Run {
             max_us: num(s, "write_max_us")?,
         })
     });
+    let totals = summary.as_ref().and_then(totals);
     let frame_p99_us = summary
         .filter(|s| num(s, "frames").is_some_and(|f| f > 0))
         .and_then(|s| num(&s, "frame_p99_us"));
@@ -199,6 +235,7 @@ fn parse_run(text: &str) -> Run {
         frame_p99_us,
         build,
         writes,
+        totals,
     }
 }
 

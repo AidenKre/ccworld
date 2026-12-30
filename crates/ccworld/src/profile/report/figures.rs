@@ -15,6 +15,10 @@ use super::read::Sample;
 pub struct Stats {
     /// Time the samples stand for, in milliseconds.
     pub time_ms: u64,
+    /// Milliseconds of it that CPU readings in the files cover.
+    pub cpu_read_ms: u64,
+    /// Milliseconds of it that footprint readings cover.
+    pub footprint_read_ms: u64,
     /// CPU: mean as measured.
     pub cpu_mean: Option<u64>,
     /// CPU: mean without the profiler and the debug log.
@@ -62,6 +66,8 @@ pub struct Stats {
 pub struct Acc {
     /// Time stood for.
     time: u128,
+    /// Milliseconds covered by CPU readings, then by footprint readings.
+    read_ms: [u128; 2],
     /// Windows with a CPU figure: (measured, without, weight).
     cpu: Vec<(u64, u64, u64)>,
     /// Weight of the CPU windows, and weighted sums of measured, own and without.
@@ -127,6 +133,8 @@ impl Acc {
             return;
         }
         self.time = self.time.saturating_add(w);
+        self.read_ms[0] += u128::from(s.cpu_read_ms);
+        self.read_ms[1] += u128::from(s.footprint_read_ms);
         self.add_cpu(s, w);
         self.add_rss(s, w);
         if let Some(bytes) = s.footprint {
@@ -191,6 +199,27 @@ impl Acc {
         self.rss_peak = Some((peak.max(rss), peak_wo.max(without)));
     }
 
+    /// Milliseconds the samples added stand for.
+    pub(super) fn time_ms(&self) -> u128 {
+        self.time
+    }
+
+    /// The weight of the CPU readings, then the weighted sums of measured, the profiler's and
+    /// without.
+    pub(super) fn cpu_sums(&self) -> [u128; 4] {
+        self.cpu_sums
+    }
+
+    /// The same for resident memory.
+    pub(super) fn rss_sums(&self) -> [u128; 4] {
+        self.rss_sums
+    }
+
+    /// The most resident memory seen, and less the profiler's estimate.
+    pub(super) fn rss_peak(&self) -> Option<(u64, u64)> {
+        self.rss_peak
+    }
+
     /// The figures of what was added.
     pub fn stats(&self) -> Stats {
         let [cw, measured, own, without] = self.cpu_sums;
@@ -208,7 +237,12 @@ impl Acc {
             });
         let calls = self.footprint_call_us.saturating_mul(u128::from(PCT_SCALE));
         let footprint_calls = ratio(calls, self.time.saturating_mul(1000));
+        let [cpu_read_ms, footprint_read_ms] = self
+            .read_ms
+            .map(|ms| u64::try_from(ms.min(self.time)).unwrap_or(u64::MAX));
         Stats {
+            cpu_read_ms,
+            footprint_read_ms,
             footprint_mean: ratio(held, held_ms),
             footprint_median: median(&self.footprint),
             footprint_p99: percentile(&self.footprint, 99),
