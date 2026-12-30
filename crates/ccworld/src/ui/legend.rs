@@ -29,11 +29,15 @@ const LABEL_W: u16 = 28;
 const KEYS: &str = "esc, q or ? close";
 
 /// The signs of the picture and what each means.
-const SIGNS: [(&str, &str); 14] = [
+const SIGNS: [(&str, &str); 15] = [
     ("ship with sails set", "working"),
     (
         "at the pier, yellow flag",
         "needs you: a permission, an answer or a plan",
+    ),
+    (
+        "man with a lantern there",
+        "meets that ship; his fire: it has waited ten minutes",
     ),
     ("red flag, flare, flames", "a turn failed"),
     (

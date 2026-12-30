@@ -1,9 +1,9 @@
-//! The pictures over a composed frame (docs/decisions/0180, 0183, 0186, 0221): the fish
-//! rack's, the ships' and the owls' pictures with the cells each may show in, and the dories
-//! that nothing covers. A cell is taken from the pictures when it is in a bar, when the text
-//! layer writes it (the labels, and the cells the selection marker keeps), or when a box is
-//! drawn over it. A ship's picture is shown in the cells it has left, and so are the rack's
-//! and an owl's; a dory whose picture loses any cell is not shown at all.
+//! The pictures over a composed frame (docs/decisions/0180, 0183, 0186, 0221, 0238): the fish
+//! rack's, the ships', the owls' and the wharfmen's pictures with the cells each may show in,
+//! and the dories that nothing covers. A cell is taken from the pictures when it is in a bar,
+//! when the text layer writes it (the labels, and the cells the selection marker keeps), or
+//! when a box is drawn over it. A ship's picture is shown in the cells it has left, and so are the rack's,
+//! an owl's and a man's; a dory whose picture loses any cell is not shown at all.
 //!
 //! Must not know: terminal bytes, what the labels say.
 
@@ -16,7 +16,9 @@ use crate::render::octant::TextCell;
 use crate::text;
 use crate::world::dory::{Afloat, Look};
 use crate::world::fleet_draw::{HULL, Piece};
+use crate::world::geo::View;
 use crate::world::owl::{Aloft, MAX_OWLS, Owls};
+use crate::world::wharfman::{Call, PLACES, Print, SLOTS, Wharfmen};
 use cut::{Area, Part};
 
 mod cut;
@@ -41,6 +43,10 @@ pub(super) struct Shown {
     pub(super) flock: Owls,
     /// The owls' pictures of the last frame, the farthest first.
     owls: Vec<Part>,
+    /// The men who meet the ships, kept from frame to frame.
+    pub(super) men: Wharfmen,
+    /// The men's pictures of the last frame and their fires', the farthest first.
+    ashore: Vec<Part>,
     /// The rack's picture and then the ships', the farthest ship's first.
     parts: Vec<Part>,
     /// For each row of cells, which of `parts` touch it.
@@ -69,7 +75,12 @@ fn flying(owl: Aloft) -> Part {
         order: 0,
         foot: 0,
     };
-    Part::whole(&piece, CELL)
+    whole(&piece)
+}
+
+/// The picture `piece` with all its cells free.
+fn whole(piece: &Piece) -> Part {
+    Part::whole(piece, CELL)
 }
 
 /// Whether two areas of cells have a cell in common.
@@ -83,6 +94,22 @@ impl Shown {
         self.dories.clear();
         self.parts.clear();
         self.owls.clear();
+        self.ashore.clear();
+    }
+
+    /// Walks the men to `t_ms` for the ships of `calls` and takes their pictures over `view`,
+    /// all of them until [`Shown::keep`]. Returns the footprints they have left there.
+    pub(super) fn ashore(
+        &mut self,
+        view: &View,
+        calls: &[Option<Call>; PLACES],
+        t_ms: u64,
+    ) -> &[Print] {
+        self.men.walk(calls, t_ms);
+        let (pieces, prints) = self.men.shown(view);
+        self.ashore.clear();
+        self.ashore.extend(pieces.iter().map(whole));
+        prints
     }
 
     /// Takes the dories the scene has on the water and the pictures of its rack and its
@@ -92,8 +119,7 @@ impl Shown {
         self.dories.extend_from_slice(afloat);
         self.parts.clear();
         let pieces = rack.into_iter().chain(pieces);
-        self.parts
-            .extend(pieces.map(|piece| Part::whole(piece, CELL)));
+        self.parts.extend(pieces.map(whole));
     }
 
     /// Takes the pictures of the owls that are out, all of them until [`Shown::keep`].
@@ -112,7 +138,8 @@ impl Shown {
             let (_, y0, _, y1) = touched(d);
             y0 >= rows.0 && y1 <= rows.1
         });
-        self.owls.iter_mut().for_each(|o| o.keep_to(window));
+        let flying = self.owls.iter_mut().chain(&mut self.ashore);
+        flying.for_each(|o| o.keep_to(window));
         self.rows.iter_mut().for_each(Vec::clear);
         for (i, part) in self.parts.iter_mut().enumerate() {
             part.keep_to(window);
@@ -124,14 +151,16 @@ impl Shown {
                 self.rows[row].push(i);
             }
         }
-        if self.dories.is_empty() && self.parts.is_empty() && self.owls.is_empty() {
+        let few = self.owls.is_empty() && self.ashore.is_empty();
+        if few && self.dories.is_empty() && self.parts.is_empty() {
             return;
         }
         for t in text {
             let (col, row) = (i32::from(t.col), i32::from(t.row));
             let cell = (col, row, col + i32::from(text::is_wide(t.ch)), row);
             self.dories.retain(|d| !meets(touched(d), cell));
-            self.owls.iter_mut().for_each(|o| o.lose(cell));
+            let few = self.owls.iter_mut().chain(&mut self.ashore);
+            few.for_each(|o| o.lose(cell));
             for &i in self.rows.get(usize::from(t.row)).into_iter().flatten() {
                 if let Some(part) = self.parts.get_mut(i) {
                     part.lose(cell);
@@ -190,15 +219,19 @@ impl Composer {
         );
         self.afloat.dories.retain(|d| !meets(touched(d), area));
         self.afloat.owls.iter_mut().for_each(|o| o.lose(area));
+        self.afloat.ashore.iter_mut().for_each(|m| m.lose(area));
         self.afloat.parts.iter_mut().for_each(|p| p.lose(area));
     }
 
     /// The pictures to show over the last composed frame: each ship's in the cells it has
-    /// left, a ship that is nearer over one that is farther, a dory over the ships whose
-    /// waterline it has passed, and the owls, which fly, over all of them.
+    /// left, a ship that is nearer over one that is farther and over the men ashore, a dory over
+    /// the ships whose waterline it has passed, and the owls, which fly, over all of them.
     pub fn sprites(&mut self) -> Vec<Sprite> {
         let shown = &mut self.afloat;
         let mut all = Vec::with_capacity(shown.parts.len() + shown.dories.len() + shown.owls.len());
+        for man in &shown.ashore {
+            place(&mut all, man, man.piece.order, SLOTS);
+        }
         for part in &shown.parts {
             place(&mut all, part, part.piece.order, 1);
         }

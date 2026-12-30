@@ -12,6 +12,7 @@ mod parts;
 mod shown;
 mod text;
 mod walk;
+mod wharfmen;
 mod window;
 
 use ccworld_term::{Frame, Rgb};
@@ -337,6 +338,7 @@ impl Composer {
     /// Draws the next frame as [`Harbour::settle`] says: for a picture nobody could see.
     pub fn settle(&mut self) {
         self.harbour.settle();
+        self.afloat.men.settle();
     }
 
     /// Shows the keeper's answer, or nothing, from the next frame on: on rows of its own under
@@ -379,15 +381,16 @@ impl Composer {
     /// Paints the picture and the text over it into `frame`, which the picture fills; with
     /// `reused` it holds the last frame.
     fn draw(&mut self, input: &ComposeInput, snow_ms: u64, frame: &mut Frame, reused: bool) {
-        let (view, size) = (input.view, (frame.cols(), frame.rows()));
+        let (view, selected, size) = (input.view, input.selected, (frame.cols(), frame.rows()));
         let scene = scene_for(&mut self.scene, size);
         shown::dress(scene, (self.snow, &self.catch), self.afloat.on);
         // Before the ships move: a new size snaps them to their slots instead of sailing them.
         self.harbour.resize(scene.view());
-        self.harbour.select(input.selected);
+        self.harbour.select(selected);
         let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
         chill(&mut placed, view, input.now_ms);
         self.harbour.bands.note(&placed, view);
+        self.afloat.meet(scene, (&placed, &self.harbour), input);
         let sprites = with_crews(&mut self.harbour.crews, &placed, ghosts, input.t_ms);
         let cell = scene.view().label_cell();
         let seen: Vec<bool> = placed
@@ -398,7 +401,6 @@ impl Composer {
         // A selection that is not in the picture stays selected: the panel names it, and it gets
         // no marker as it has no box. Moving the marks to another ship would make Enter act on
         // a ship the screen does not name.
-        let selected = input.selected;
         let lit = |i: usize| placed.iter().zip(&seen).any(|(p, s)| *s && p.ship_idx == i);
         // The scene wants an index into the ships it draws, not into `view.ships`.
         let spotlight = spotlight_target(view, selected, lit)
