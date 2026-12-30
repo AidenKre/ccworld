@@ -10,11 +10,14 @@ use crate::ui::rename::RenameState;
 use crate::ui::select::Dir;
 use crate::ui::settings::SettingsScreen;
 
+/// What `n` says when there is nobody to go to.
+pub(crate) const NOBODY_WAITS: &str = "no session needs you";
+
 /// Said for `p` on the lighthouse while no keeper runs.
 const NO_KEEPER: &str = "the keeper is not running · Enter starts it";
 
 /// The direction a map key moves the selection: vim keys and arrows.
-pub(super) fn dir_of(key: Key) -> Option<Dir> {
+pub(crate) fn dir_of(key: Key) -> Option<Dir> {
     match key {
         Key::Char('h') | Key::Left => Some(Dir::Left),
         Key::Char('j') | Key::Down => Some(Dir::Down),
@@ -88,7 +91,7 @@ impl App {
     fn highlight_waiting(&mut self, now_ms: u64) {
         let view = self.fleet.view(now_ms);
         if !self.selection.step_waiting(&view) {
-            self.raise("no session needs you".to_owned(), now_ms);
+            self.raise(NOBODY_WAITS.to_owned(), now_ms);
         }
     }
 }

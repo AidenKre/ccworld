@@ -41,6 +41,8 @@ pub enum Command {
         /// How many lines.
         lines: u32,
     },
+    /// Show a made-up fleet; reads and writes nothing (docs/decisions/0230).
+    Demo,
     /// Record one Claude hook event from standard input.
     Hook,
     /// Run one of the keeper's hooks on a payload from standard input.
@@ -120,6 +122,7 @@ fn parse_in(args: &[String], dev: bool) -> Result<Command, String> {
     match first.as_str() {
         "run" | "--debug" | "--profile" => parse_run(args, dev),
         "debug" => parse_debug(rest),
+        "demo" => no_more(rest, "demo").map(|()| Command::Demo),
         "profile" | "bench" if !dev => Err(dev::refusal(first)),
         #[cfg(any(test, feature = "dev"))]
         "profile" => profile::parse_profile(rest),
