@@ -29,7 +29,7 @@ const LABEL_W: u16 = 28;
 const KEYS: &str = "esc, q or ? close";
 
 /// The signs of the picture and what each means.
-const SIGNS: [(&str, &str); 15] = [
+const SIGNS: [(&str, &str); 16] = [
     ("ship with sails set", "working"),
     (
         "at the pier, yellow flag",
@@ -75,6 +75,10 @@ const SIGNS: [(&str, &str); 15] = [
         "your plan limit is near; it closes in as you reach it",
     ),
     ("red lamp on the lighthouse", "the plan limit is hit"),
+    (
+        "tents on the ice",
+        "each is half an hour until the limit resets (at most eight)",
+    ),
 ];
 
 /// Whether `key` closes the box.

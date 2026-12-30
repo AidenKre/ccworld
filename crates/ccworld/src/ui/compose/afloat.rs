@@ -11,19 +11,25 @@ use std::sync::Arc;
 
 use ccworld_term::{Picture, Sprite};
 
-use super::Composer;
+use super::{ComposeInput, Composer};
 use crate::render::octant::TextCell;
 use crate::text;
+use crate::ui::ships::{Harbour, Placed};
 use crate::world::dory::{Afloat, Look};
+use crate::world::fair::{Fair, MAX_SKATERS};
 use crate::world::fleet_draw::{HULL, Piece};
 use crate::world::geo::View;
 use crate::world::owl::{Aloft, MAX_OWLS, Owls};
+use crate::world::scene::Scene;
 use crate::world::wharfman::{Call, PLACES, Print, SLOTS, Wharfmen};
 use cut::{Area, Part};
 
 mod cut;
 #[cfg(test)]
 mod tests;
+
+// The men's pieces and the skaters' take keys the same number apart.
+const _: () = assert!(MAX_SKATERS <= SLOTS as usize);
 
 /// Picture pixels across and down a cell.
 const CELL: (i32, i32) = (2, 4);
@@ -45,7 +51,10 @@ pub(super) struct Shown {
     owls: Vec<Part>,
     /// The men who meet the ships, kept from frame to frame.
     pub(super) men: Wharfmen,
-    /// The men's pictures of the last frame and their fires', the farthest first.
+    /// The frost fair on the ice, kept from frame to frame.
+    pub(super) fair: Fair,
+    /// The men's pictures of the last frame and their fires', the farthest first, and then the
+    /// skaters' of the fair.
     ashore: Vec<Part>,
     /// The rack's picture and then the ships', the farthest ship's first.
     parts: Vec<Part>,
@@ -97,6 +106,25 @@ impl Shown {
         self.ashore.clear();
     }
 
+    /// Brings what the scene paints of the life beside the ships to `input`'s moment, before it
+    /// paints: the men's footprints and the tents of the fair.
+    pub(super) fn stir(
+        &mut self,
+        scene: &mut Scene,
+        ships: (&[Placed], &Harbour),
+        input: &ComposeInput,
+    ) {
+        self.meet(scene, ships, input);
+        self.pitch(scene, ships.0, input);
+    }
+
+    /// Takes the pictures of the owls and the skaters out at `input`'s moment over what `scene`
+    /// has painted, all of them until [`Shown::keep`].
+    pub(super) fn go_out(&mut self, scene: &Scene, input: &ComposeInput) {
+        self.fly(scene.view(), input.view, input.t_ms);
+        self.skate(scene, input);
+    }
+
     /// Walks the men to `t_ms` for the ships of `calls` and takes their pictures over `view`,
     /// all of them until [`Shown::keep`]. Returns the footprints they have left there.
     pub(super) fn ashore(
@@ -110,6 +138,11 @@ impl Shown {
         self.ashore.clear();
         self.ashore.extend(pieces.iter().map(whole));
         prints
+    }
+
+    /// Adds the skaters' pictures to the men's, which they never meet.
+    pub(super) fn join_ashore(&mut self, skaters: &[Piece]) {
+        self.ashore.extend(skaters.iter().map(whole));
     }
 
     /// Takes the dories the scene has on the water and the pictures of its rack and its
