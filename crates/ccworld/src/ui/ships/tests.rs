@@ -1,3 +1,4 @@
+mod slack;
 mod spotlight;
 
 use std::collections::BTreeSet;

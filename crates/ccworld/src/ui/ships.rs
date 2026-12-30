@@ -7,11 +7,13 @@
 //! Must not know: files, terminal bytes, pixels.
 
 mod hang;
+mod slack;
 #[cfg(test)]
 mod tests;
 mod trace;
 
 pub use hang::{Hang, WHOLE};
+pub use slack::slacken;
 
 use crate::debug::{self, Level};
 use crate::model::cap;
