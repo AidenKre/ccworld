@@ -34,6 +34,7 @@ use super::snowfall::{Snow, Snowfall};
 use super::spotlight::{Glide, paint_spotlight};
 use super::things::racks::{Catch, Rack};
 use super::things::{paint_lamp, paint_things};
+use super::wharfman::{Print, paint_prints};
 
 pub use super::backdrop::SEA_STEP_S;
 
@@ -151,6 +152,8 @@ pub struct Scene {
     snow: Snow,
     /// The drifting snow, built for the first frame that has it.
     drifting: Option<Snowfall>,
+    /// The footprints in the snow of the land.
+    prints: Vec<Print>,
     /// The pixels the drifting snow on `frame` blended, with what they held before.
     flaked: Vec<(i32, i32, Rgb)>,
     /// Whether a build must write the sea into the frame even when the frame holds it: the
@@ -223,6 +226,7 @@ impl Scene {
             beam: None,
             snow: Snow::default(),
             drifting: None,
+            prints: Vec::new(),
             flaked: Vec::new(),
             #[cfg(test)]
             always_unpack: false,
@@ -242,6 +246,12 @@ impl Scene {
     /// Has the fish rack show `catch` from the next `paint` on.
     pub fn set_catch(&mut self, catch: &Catch) {
         self.rack.show(catch);
+    }
+
+    /// Has the snow of the land show exactly `prints` from the next `paint` on.
+    pub fn set_prints(&mut self, prints: &[Print]) {
+        self.prints.clear();
+        self.prints.extend_from_slice(prints);
     }
 
     /// The picture of the fish rack in the last `paint`; `None` while it is in the frame.
@@ -456,6 +466,7 @@ impl Scene {
         marks.mark(Mark::of(turned || iced || hung, Part::Base));
         let frame = &mut self.frame;
         self.base.put_into(frame);
+        paint_prints(frame, &self.prints);
         marks.mark(Mark::Ran(Part::Copy));
         let drawn = paint_fleet_cached(
             frame,
