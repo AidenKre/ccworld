@@ -252,6 +252,7 @@ looks.
 | Animations | gallery: sail-off | R16 | src/gallery/voyage/tests.rs::a_ship_that_leaves_sails_off_and_the_rest_of_the_fleet_stays_put; src/gallery/pins.rs::sail_off | generator |
 | Animations | gallery: ship-states | R32 | src/gallery/ship_looks.rs::every_state_is_held_and_the_ship_changes_between_states; src/gallery/pins.rs::ship_states | generator |
 | Animations | gallery: limp-sails, limp-sails-close | ADR236 | src/gallery/limp.rs::the_three_sessions_turn_quiet_and_show_life_again_one_after_another, the_close_up_goes_slack_for_its_two_middle_seconds; src/gallery/pins.rs::limp_sails, limp_sails_close | generator |
+| Animations | gallery: crossed-nets, crossed-nets-close | ADR237 | src/gallery/nets.rs::the_three_pairs_come_one_after_another_and_go_in_another_order, the_close_up_shows_every_cork_in_its_two_middle_seconds_only; src/gallery/pins.rs::crossed_nets, crossed_nets_close | generator |
 | Animations | gallery: scene-tick | R39 | src/gallery/scene.rs::the_tick_shows_ten_seconds_with_the_sea_stepping_at_four; src/gallery/pins.rs::scene_tick | generator |
 | Animations | gallery: scene-alarm | R36 | src/gallery/scene.rs::the_alarm_starts_after_a_calm_second_and_turns_once; src/gallery/pins.rs::scene_alarm | generator |
 | Animations | gallery: scene-vs-reference | - | src/gallery/scene_reference.rs::the_second_frame_is_the_scene_block_by_block; tests/art_scene.rs::the_scene_matches_the_reference; src/gallery/pins.rs::scene_vs_reference | generator |
