@@ -16,15 +16,18 @@
 use ccworld_term::{Frame, Input, Key, ScreenText, Terminal, Typed};
 
 use super::{App, hidden};
+use crate::app::run::TICK_MS;
 use crate::model::types::FleetView;
 use crate::ui::compose::{Fit, fit};
 use crate::ui::porthole::{self, Keys, PortholeView};
 use crate::ui::text::ship_label;
 
+mod mouse;
 mod scroll;
 
-/// Milliseconds between reads of a screen that is changing: 5 a second.
-const BUSY_MS: u64 = 200;
+/// Milliseconds between reads of a screen that is changing: 12 a second. Less than a tick, so
+/// these reads are asked between ticks ([`App::porthole_wait`]).
+const BUSY_MS: u64 = 80;
 /// The longest wait between reads of a screen that does not change.
 const QUIET_MS: u64 = 1_000;
 /// The same while typing, where what is shown is being answered.
@@ -72,7 +75,9 @@ pub(crate) struct Porthole {
     typing: Typing,
     /// Where the box looks.
     view: scroll::View,
-    /// What was typed or scrolled has shown and is owed a frame.
+    /// The mouse button down on the session's screen.
+    held: mouse::Held,
+    /// What the box shows has changed and is owed a frame.
     echo: bool,
 }
 
@@ -114,6 +119,7 @@ impl App {
             every_ms: BUSY_MS,
             typing: Typing::Off,
             view: scroll::View::default(),
+            held: None,
             echo: false,
         });
     }
@@ -152,6 +158,7 @@ impl App {
                     && !unseen
                 {
                     open.go_live(term);
+                    open.held = None;
                     open.typing = Typing::On(window);
                     term.set_typing(true);
                 }
@@ -180,6 +187,8 @@ impl App {
             term.set_typing(false);
         } else {
             open.every_ms = BUSY_MS;
+            // Typing is seen at the bottom, as in a terminal.
+            open.echo |= std::mem::take(&mut open.view.up) > 0;
             term.send_typed(open.pid, window, Typed::Key(key));
         }
     }
@@ -207,6 +216,7 @@ impl App {
     pub(super) fn porthole_input(&mut self, input: &Input, term: &mut dyn Terminal, now_ms: u64) {
         match input {
             Input::WholePaste(paste) => self.type_paste(paste.as_ref(), term),
+            Input::Mouse(mouse) => self.type_mouse(*mouse, term),
             Input::Screen { pid, result } => self.porthole_screen(*pid, result, term, now_ms),
             Input::SendFailed { pid, why } => self.porthole_not_sent(*pid, why, term),
             Input::Resize { cols, rows } if fit(*cols, *rows) == Fit::TooSmall => {
@@ -254,7 +264,7 @@ impl App {
                 open.screen = Some(screen.clone());
                 if changed {
                     open.every_ms = BUSY_MS;
-                    open.echo = matches!(open.typing, Typing::On(_)) || open.view.moved();
+                    open.echo = true;
                 } else {
                     open.every_ms = (open.every_ms * 2).min(quiet);
                 }
@@ -333,6 +343,37 @@ impl App {
             .is_some_and(|at| now_ms.abs_diff(at) < GIVE_UP_MS);
         let due = now_ms.abs_diff(open.answered_ms) + EARLY_MS >= open.every_ms;
         if !unseen && !waiting && due {
+            open.asked_ms = Some(now_ms);
+            term.request_screen(open.pid);
+        }
+    }
+
+    /// Milliseconds until a screen that is changing is to be read again, between the ticks;
+    /// `None` when the next tick is soon enough, or nobody could see what was read. A screen
+    /// that stays the same is read ever more seldom, and soon by the ticks alone.
+    pub(crate) fn porthole_wait(&self, term: &mut dyn Terminal, now_ms: u64) -> Option<u64> {
+        let open = self.porthole.as_ref()?;
+        let soon = open.every_ms < TICK_MS && open.asked_ms.is_none() && open.problem.is_none();
+        if !soon
+            || self.sight.paused()
+            || hidden(term)
+            || !term.keeping_up()
+            || self.fleet.pid_of(&open.id) != Some(open.pid)
+        {
+            return None;
+        }
+        Some(
+            open.every_ms
+                .saturating_sub(now_ms.abs_diff(open.answered_ms)),
+        )
+    }
+
+    /// Asks for the screen if [`App::porthole_wait`] says it is due now.
+    pub(crate) fn porthole_read_soon(&mut self, term: &mut dyn Terminal, now_ms: u64) {
+        if self.porthole_wait(term, now_ms) != Some(0) {
+            return;
+        }
+        if let Some(open) = self.porthole.as_mut() {
             open.asked_ms = Some(now_ms);
             term.request_screen(open.pid);
         }

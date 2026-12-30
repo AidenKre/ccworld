@@ -46,3 +46,17 @@ fn a_read_and_a_scroll_reach_the_porthole() {
     let why = MOVED;
     assert_eq!(next(), Input::SendFailed { pid: 7, why });
 }
+
+#[test]
+fn typing_asks_for_every_key_once_and_gives_it_back_once() {
+    let (mut kitty, out, _tx) = started();
+    let written = || std::mem::take(&mut *out.bytes.lock().unwrap());
+    kitty.set_typing(false);
+    assert_eq!(written(), b"");
+    kitty.set_typing(true);
+    kitty.set_typing(true);
+    assert_eq!(written(), b"\x1b[>1u\x1b[?1006h\x1b[?1000h");
+    kitty.set_typing(false);
+    kitty.set_typing(false);
+    assert_eq!(written(), b"\x1b[?1000l\x1b[?1006l\x1b[<u");
+}

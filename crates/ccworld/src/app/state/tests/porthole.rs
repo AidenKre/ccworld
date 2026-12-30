@@ -9,6 +9,8 @@ use crate::app::state::trace::Mode;
 use crate::debug::Level;
 use crate::debug::capture::capture_own;
 
+mod keeper;
+mod mouse;
 mod scrolling;
 
 /// "c", blocked on a permission.
@@ -148,8 +150,9 @@ fn the_screen_is_asked_again_when_due_less_often_while_it_stays_the_same() {
             app.handle(&Input::Screen { pid: PID, result }, &mut term, now);
         }
     }
-    // The first answer is still awaited for 3 s; then 200, 400, 800 and 1000 ms apart.
-    assert_eq!(asked_at, [3000, 3200, 3600, 4400, 5400]);
+    // The first answer is still awaited for 3 s; then 80, 160, 320, 640 and 1000 ms apart, each
+    // at the first of these 200 ms ticks that is within 50 ms of due.
+    assert_eq!(asked_at, [3000, 3200, 3400, 3800, 4400, 5400]);
 }
 
 #[test]
@@ -350,10 +353,12 @@ fn a_cleared_session_keeps_its_porthole() {
 }
 
 #[test]
-fn a_changed_screen_is_owed_a_frame_only_while_typing() {
+fn a_changed_screen_is_owed_a_frame_and_an_unchanged_one_is_not() {
     let (mut app, mut term, _dir) = opened();
     answer(&mut app, &mut term, Ok(screen_of("a\r\n", 7)));
-    assert!(!app.take_echo(), "the next tick shows it");
+    assert!(app.take_echo(), "shown without waiting for a tick");
+    answer(&mut app, &mut term, Ok(screen_of("a\r\n", 7)));
+    assert!(!app.take_echo(), "nothing changed");
     press(&mut app, &mut term, &[Key::Char('i'), Key::Char('a')]);
     answer(&mut app, &mut term, Ok(screen_of("ab\r\n", 7)));
     assert!(app.take_echo());
@@ -410,4 +415,29 @@ fn a_paste_into_a_session_is_logged_by_its_length_alone() {
     for private in ["Quokka", "Audit", "Wombat", "Run it"] {
         assert!(!got.text().contains(private), "{private}");
     }
+}
+
+#[test]
+fn only_a_changing_screen_somebody_sees_is_read_between_the_ticks() {
+    let (mut app, mut term, _dir) = opened();
+    assert_eq!(
+        app.porthole_wait(&mut term, NOW),
+        None,
+        "a read is under way"
+    );
+    answer(&mut app, &mut term, Ok(screen_of("a\r\n", 1)));
+    assert_eq!(app.porthole_wait(&mut term, NOW), Some(80));
+    assert_eq!(app.porthole_wait(&mut term, NOW + 50), Some(30));
+    app.porthole_read_soon(&mut term, NOW + 79);
+    assert_eq!(term.screen_asks, [PID]);
+    app.porthole_read_soon(&mut term, NOW + 80);
+    assert_eq!(term.screen_asks, [PID, PID]);
+    // The same screen twice over waits long enough for the ticks.
+    answer(&mut app, &mut term, Ok(screen_of("a\r\n", 1)));
+    assert_eq!(app.porthole_wait(&mut term, NOW), Some(160));
+    answer(&mut app, &mut term, Ok(screen_of("a\r\n", 1)));
+    assert_eq!(app.porthole_wait(&mut term, NOW), None);
+    answer(&mut app, &mut term, Ok(screen_of("b\r\n", 1)));
+    term.size = (100, 30);
+    assert_eq!(app.porthole_wait(&mut term, NOW), None, "too small");
 }

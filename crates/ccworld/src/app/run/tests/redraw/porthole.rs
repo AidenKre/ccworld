@@ -65,8 +65,8 @@ fn a_typed_keys_effect_is_on_screen_before_the_next_tick() {
     assert_eq!(term.term.fake.screen_asks.first(), Some(&12));
     assert_eq!(term.term.fake.typed, [(12, 1, Typed::Key(Key::Char('y')))]);
     assert!(term.shown_at().contains(&900), "{:?}", term.shown_at());
-    // Looking alone, an answer waits for the tick.
-    assert!(!term.shown_at().contains(&300), "{:?}", term.shown_at());
+    // Looking alone too, a changed screen does not wait for the tick.
+    assert!(term.shown_at().contains(&300), "{:?}", term.shown_at());
     let echo = text_of(term.frame_at(900));
     assert!(
         echo.contains("Run it? y") && echo.contains("TYPING INTO"),
@@ -81,11 +81,28 @@ fn a_closed_porthole_asks_for_no_screen() {
 }
 
 #[test]
-fn an_open_porthole_asks_no_oftener_than_five_times_a_second() {
+fn a_changing_screen_is_read_oftener_than_the_ticks() {
     let mut keys = vec![(10, key(Key::Char('p')))];
-    // Every answer differs, the busiest a screen can be.
-    keys.extend((0..20).map(|n| (50 + n * 200, screen(12, &format!("{n}\r\n")))));
+    // A different screen every 100 ms: each is asked for again 80 ms after the one before.
+    keys.extend((0..39).map(|n| (50 + n * 100, screen(12, &format!("{n}\r\n")))));
     let term = looked("porthole-rate", &keys, 20);
+    // 4 s of ticks: at one read a tick there would be 20.
     let asks = term.term.fake.screen_asks.len();
-    assert!((18..=21).contains(&asks), "{asks}");
+    assert!((36..=41).contains(&asks), "{asks}");
+}
+
+#[test]
+fn a_key_for_the_session_holds_back_no_frame_of_what_it_did() {
+    let keys = [
+        (210, key(Key::Char('p'))),
+        (300, screen(12, "Run it?\r\n")),
+        (610, key(Key::Char('i'))),
+        (810, key(Key::Char('y'))),
+        (830, screen(12, "Run it? y\r\n")),
+    ];
+    let term = looked("porthole-typed", &keys, 6);
+    let shown = term.shown_at();
+    // Nothing of ccworld's own changed with the key, and the answer 20 ms on is drawn at once.
+    assert!(!shown.contains(&810), "{shown:?}");
+    assert!(shown.contains(&830), "{shown:?}");
 }

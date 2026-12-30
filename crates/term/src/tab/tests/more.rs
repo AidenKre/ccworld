@@ -58,6 +58,7 @@ fn a_window_is_not_dead_unless_that_can_be_known() {
         pid,
         foreground_pids: Vec::new(),
         in_alternate_screen: None,
+        cells: None,
         user_vars: BTreeMap::new(),
     };
     assert!(dead(&window(Some(50)), &Procs::default()));

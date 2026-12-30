@@ -329,6 +329,7 @@ impl App {
                 self.porthole_check_sight(term);
             }
             Input::WholePaste(_)
+            | Input::Mouse(_)
             | Input::Screen { .. }
             | Input::SendFailed { .. }
             | Input::Resize { .. } => self.porthole_input(input, term, now_ms),

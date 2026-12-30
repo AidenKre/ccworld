@@ -46,6 +46,7 @@ fn window(id: u64, is_focused: bool, pid: u32, fg: &[u32]) -> Window {
         pid: Some(pid),
         foreground_pids: fg.to_vec(),
         in_alternate_screen: None,
+        cells: None,
         user_vars: std::collections::BTreeMap::new(),
     }
 }
