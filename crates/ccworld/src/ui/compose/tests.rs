@@ -26,7 +26,6 @@ mod ice;
 mod island;
 mod label_follows;
 mod lighthouse;
-mod nets;
 mod overlap;
 mod picture;
 mod racks;

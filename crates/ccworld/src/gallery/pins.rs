@@ -41,7 +41,7 @@ macro_rules! spec {
 
 /// One row per registry entry, in page order. A function, not a constant: some flags follow
 /// from what an entry's frames are computed from.
-fn specs() -> [Spec; 72] {
+fn specs() -> [Spec; 70] {
     [
         spec!("test-pattern", false, false),
         spec!("text-raster", false, false),
@@ -80,8 +80,6 @@ fn specs() -> [Spec; 72] {
         spec!("ship-states", true, false),
         spec!("limp-sails", false, false),
         spec!("limp-sails-close", true, true),
-        spec!("crossed-nets", false, false),
-        spec!("crossed-nets-close", true, true),
         spec!(
             "scene-tick",
             scene::tick_holds(BOB_RATE, Snow::Normal),
@@ -378,8 +376,6 @@ entry_tests! {
     ship_states: "ship-states",
     limp_sails: "limp-sails",
     limp_sails_close: "limp-sails-close",
-    crossed_nets: "crossed-nets",
-    crossed_nets_close: "crossed-nets-close",
     scene_tick: "scene-tick",
     scene_alarm: "scene-alarm",
     scene_vs_reference: "scene-vs-reference",

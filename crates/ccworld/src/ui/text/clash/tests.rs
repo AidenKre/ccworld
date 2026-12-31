@@ -22,7 +22,6 @@ fn shared(name: &str, file: &str, weak: bool) -> (Session, FleetView) {
         at_ms: NOW_MS - 180_000,
         until_ms: NOW_MS + 1,
         weak,
-        tangle: 0,
     };
     let view = FleetView {
         ships: vec![mine.clone(), other],

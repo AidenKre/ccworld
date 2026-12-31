@@ -138,7 +138,6 @@ fn shared(s: &Session) -> FleetView {
         at_ms: NOW_MS - 3 * MIN,
         until_ms: NOW_MS + 1,
         weak: false,
-        tangle: 0,
     };
     FleetView {
         ships: vec![s.clone(), other],
