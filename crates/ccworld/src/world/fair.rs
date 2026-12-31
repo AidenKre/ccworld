@@ -52,6 +52,13 @@ pub const KEY: u64 = u64::MAX - 2;
 const APART: usize = 5;
 /// Steps between two who come out of the same tent, so that they are not a bunch.
 const BEHIND: usize = 60;
+/// Two skaters closer than this both ways, in pixels, are hard to tell apart; closer than twice
+/// as much they look like a pair.
+const NEAR: i32 = 8;
+/// What a step counts at which two are hard to tell apart, beside one at which they are a pair.
+const HIDES: usize = 3;
+/// The most that two count for who only meet, past each other or past one who halts.
+const MEETS: usize = 30;
 /// Steps of one stroke.
 const STROKE: usize = 5;
 /// How many steps ahead a skater looks for the side to face.
@@ -129,6 +136,23 @@ struct Round {
     late: usize,
     /// Where the skater is at each step from then on.
     spots: Vec<Spot>,
+}
+
+impl Round {
+    /// How much this skater and the one of `other` go about together: the longest they are a
+    /// pair without a break, and [`HIDES`] for every step they are hard to tell apart.
+    fn beside(&self, other: &Round) -> usize {
+        let from = self.late.max(other.late);
+        let [ours, theirs] = [self, other].map(|r| r.spots.iter().skip(from - r.late));
+        let (mut run, mut longest, mut hidden) = (0, 0, 0);
+        for (a, b) in ours.zip(theirs) {
+            let apart = (a.0 - b.0).abs().max((a.1 - b.1).abs());
+            run = if apart < 2 * NEAR { run + 1 } else { 0 };
+            longest = longest.max(run);
+            hidden += usize::from(apart < NEAR);
+        }
+        longest + HIDES * hidden
+    }
 }
 
 /// How many skaters come out while `stay` tents stand to the end of their visit: four beside a
@@ -215,18 +239,43 @@ impl Fair {
             .collect()
     }
 
-    /// The round of every skater in the visit.
+    /// The round of every skater in the visit. Each goes about it in the first manner in which
+    /// it only meets the others, or in the one that keeps it apart from them the most.
     fn rounds_of(&self, (stay, number): Visit) -> Vec<Round> {
         let up = self.tents.iter().take(stay).map(|t| t.1).collect();
         let doors = self.ways.open(up);
         let number = usize::try_from(number).unwrap_or(0);
-        let round = |who| {
-            let late = who * APART + who / doors.len().max(1) * BEHIND;
+        let round = |who: usize, manner: usize| {
+            let late = who * APART + who / doors.up.len().max(1) * BEHIND;
             let steps = visit_steps().saturating_sub(late);
-            let spots = self.ways.round(who, &doors, number, steps);
+            let spots = self.ways.round((who, manner), &doors, number, steps);
             Round { late, spots }
         };
-        (0..skaters_at(stay)).map(round).collect()
+        let count = skaters_at(stay);
+        let mut rounds: Vec<Round> = (0..count).map(|who| round(who, 0)).collect();
+        // Twice, as one who has chosen may still meet one who chose later.
+        for who in (0..count).chain(0..count) {
+            let beside = |round: &Round| {
+                let others = rounds.iter().enumerate().filter(|(n, _)| *n != who);
+                others.map(|(_, r)| r.beside(round)).max().unwrap_or(0)
+            };
+            let mut least = beside(&rounds[who]);
+            let mut best = None;
+            for manner in 0..ways::MANNERS {
+                if least <= MEETS {
+                    break;
+                }
+                let round = round(who, manner);
+                let much = beside(&round);
+                if much < least {
+                    (least, best) = (much, Some(round));
+                }
+            }
+            if let Some(best) = best {
+                rounds[who] = best;
+            }
+        }
+        rounds
     }
 
     /// The picture of `look` with its feet at `at`, `place` skaters behind it.
@@ -246,6 +295,17 @@ impl Fair {
             order: (place / 2).min(2),
             foot: at.1,
         })
+    }
+}
+
+#[cfg(test)]
+impl Fair {
+    /// Where the feet of every skater are at each step of visit `number`, while `stay` tents
+    /// stand to its end.
+    pub(crate) fn feet(&self, stay: usize, number: u64) -> Vec<Vec<Option<Spot>>> {
+        let at = |r: &Round, step: usize| r.spots.get(step.checked_sub(r.late)?).copied();
+        let feet = |r| (0..visit_steps()).map(|step| at(r, step)).collect();
+        self.rounds_of((stay, number)).iter().map(feet).collect()
     }
 }
 

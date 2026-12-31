@@ -117,3 +117,50 @@ fn no_tent_or_skater_meets_a_dory_on_its_way_out_and_back() {
         assert!(seen > 200, "{size:?} {dories}: {seen}");
     }
 }
+
+/// The most steps on end, and in all, that the feet in `a` and `b` are so near each other that
+/// one skater hides the other.
+fn hidden(a: &[Option<(i32, i32)>], b: &[Option<(i32, i32)>]) -> (usize, usize) {
+    let (mut run, mut longest, mut all) = (0, 0, 0);
+    for (a, b) in a.iter().zip(b) {
+        let over =
+            |(a, b): ((i32, i32), (i32, i32))| (a.0 - b.0).abs() < 5 && (a.1 - b.1).abs() < 6;
+        run = if a.zip(*b).is_some_and(over) {
+            run + 1
+        } else {
+            0
+        };
+        longest = longest.max(run);
+        all += usize::from(run > 0);
+    }
+    (longest, all)
+}
+
+#[test]
+fn no_two_skaters_travel_as_one() {
+    // The steps, of 1200, for which one may hide another on end, and in all.
+    let roomy = [(160, 48), (204, 60), (272, 80), (340, 100), (680, 200)];
+    let roomy = roomy.map(|size| (size, [0, 5, 8], (25, 50)));
+    let small = [(136, 40), (160, 40)].map(|size| (size, [4, 8, 10], (100, 330)));
+    for (size, counts, most) in roomy.into_iter().chain(small) {
+        for count in counts {
+            let mut rig = Rig::new(size);
+            rig.composer.settle();
+            rig.frame(&busy(count, 2), 11 * MINUTE);
+            for (stay, visit) in (1..=8).flat_map(|stay| (0..3).map(move |v| (stay, v))) {
+                let feet = rig.composer.afloat.fair.feet(stay, visit);
+                assert_eq!(feet.len(), (stay + 3).min(6));
+                for (i, a) in feet.iter().enumerate() {
+                    for (j, b) in feet[..i].iter().enumerate() {
+                        let (longest, all) = hidden(a, b);
+                        let what = format!("{size:?}, {count} ships, {stay} tents, visit {visit}");
+                        assert!(
+                            longest <= most.0 && all <= most.1,
+                            "{what}: {j} and {i} for {longest}, {all} in all"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

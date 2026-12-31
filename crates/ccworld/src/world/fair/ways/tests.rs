@@ -85,6 +85,11 @@ impl Harbour {
     }
 }
 
+/// The usual round of skater `who` between the doors of the places `up`.
+fn usual(ways: &Ways, who: usize, up: &[usize], visit: usize, steps: usize) -> Vec<Spot> {
+    ways.round((who, 0), &ways.open(up.to_vec()), visit, steps)
+}
+
 #[test]
 fn every_round_of_every_fair_goes_from_door_to_door_over_free_ice() {
     for size in [(136, 40), (150, 47), (204, 60), (272, 80), (680, 200)] {
@@ -93,7 +98,7 @@ fn every_round_of_every_fair_goes_from_door_to_door_over_free_ice() {
         for up in 1..=8 {
             for (who, visit) in (0..MAX_SKATERS).flat_map(|w| [(w, 0), (w, 1)]) {
                 let places = harbour.places(up);
-                let round = ways.round(who, &places, visit, STEPS);
+                let round = usual(&ways, who, &places, visit, STEPS);
                 harbour.check(&round, up);
                 assert!(
                     round.len() > STEPS / 2,
@@ -103,6 +108,32 @@ fn every_round_of_every_fair_goes_from_door_to_door_over_free_ice() {
                 let door = harbour.doors(up)[(who + visit) % up];
                 assert_eq!(round[0], door, "{size:?} {up} {who}");
             }
+        }
+    }
+}
+
+#[test]
+fn each_manner_is_a_round_of_its_own_from_the_same_door() {
+    let harbour = Harbour::new((204, 60), Vec::new());
+    let ways = harbour.ways();
+    let doors = ways.open(harbour.places(8));
+    let round = |manner| ways.round((2, manner), &doors, 0, STEPS);
+    let all: Vec<_> = (0..MANNERS).map(round).collect();
+    for round in &all {
+        harbour.check(round, 8);
+        assert_eq!(round[0], all[0][0]);
+        assert!(round.len() > STEPS / 2, "{}", round.len());
+    }
+    assert_eq!(all.iter().collect::<BTreeSet<_>>().len(), MANNERS);
+    // How long the first two halts last, and to which side of the door they set out.
+    let halts = |round: &[Spot]| -> Vec<usize> {
+        let all = round.chunk_by(|a, b| a == b).map(<[Spot]>::len);
+        all.filter(|&n| n > 1).map(|n| n - 1).take(2).collect()
+    };
+    for about in 0..6 {
+        for round in &all[about * 6..][..6] {
+            assert_eq!(halts(round), [HALT * (1 + about / 2), HALT], "{about}");
+            assert_eq!(round[1].0 > round[0].0, about % 2 == 0, "{about}");
         }
     }
 }
@@ -124,7 +155,7 @@ fn a_round_goes_past_many_tents_and_halts_at_some() {
     let ways = harbour.ways();
     let mut seen = BTreeSet::new();
     for who in 0..MAX_SKATERS {
-        let round = ways.round(who, &harbour.places(8), 0, STEPS);
+        let round = usual(&ways, who, &harbour.places(8), 0, STEPS);
         assert!(calls(&harbour, &round) >= 5, "{who}");
         let still = round.windows(2).filter(|p| p[0] == p[1]).count();
         assert!(still.is_multiple_of(HALT), "{who}: {still}");
@@ -144,7 +175,7 @@ fn the_skaters_are_spread_over_the_ice() {
     let ways = harbour.ways();
     let places = harbour.places(8);
     let rounds: Vec<_> = (0..MAX_SKATERS)
-        .map(|who| ways.round(who, &places, 0, STEPS))
+        .map(|who| usual(&ways, who, &places, 0, STEPS))
         .collect();
     let (mut close, mut all) = (0, 0);
     for step in 0..900 {
@@ -172,10 +203,10 @@ fn a_wall_across_the_ice_keeps_the_skaters_on_their_side() {
     assert_eq!(harbour.tents.len(), 8);
     let ways = harbour.ways();
     let places = harbour.places(8);
-    assert_eq!(ways.open(places.clone()), places);
+    assert_eq!(ways.open(places.clone()).up, places);
     let mut sides = [0, 0];
     for who in 0..MAX_SKATERS {
-        let round = ways.round(who, &places, 0, STEPS);
+        let round = usual(&ways, who, &places, 0, STEPS);
         harbour.check(&round, 8);
         let right = round[0].0 > 204;
         sides[usize::from(right)] += 1;
@@ -204,8 +235,8 @@ fn walled(left: i32, right: i32) -> Harbour {
 fn a_tent_with_no_way_to_another_has_its_skaters_go_out_over_its_own_ice() {
     let harbour = walled(284, 332);
     let ways = harbour.ways();
-    assert_eq!(ways.open(vec![5, 0, 1]), [5, 0, 1]);
-    let round = ways.round(0, &[5], 0, STEPS);
+    assert_eq!(ways.open(vec![5, 0, 1]).up, [5, 0, 1]);
+    let round = usual(&ways, 0, &[5], 0, STEPS);
     harbour.check(&round, 3);
     assert_eq!(round[0], (306, 77));
     assert!(round.len() > STEPS / 2, "{}", round.len());
@@ -213,7 +244,7 @@ fn a_tent_with_no_way_to_another_has_its_skaters_go_out_over_its_own_ice() {
     let sides = [290, 325].map(|x| round.iter().any(|p| (p.0 - x).abs() <= 4));
     assert_eq!(sides, [true, true]);
     // With another to go to, they go there.
-    let away = ways.round(0, &[0, 1], 0, STEPS);
+    let away = usual(&ways, 0, &[0, 1], 0, STEPS);
     let halts = [83, 143].map(|y| away.iter().any(|p| p.1 == y && (40..=54).contains(&p.0)));
     assert_eq!(halts, [true, true]);
 }
@@ -221,12 +252,16 @@ fn a_tent_with_no_way_to_another_has_its_skaters_go_out_over_its_own_ice() {
 #[test]
 fn a_tent_with_no_ice_to_go_on_has_no_skaters() {
     let ways = walled(297, 317).ways();
-    assert_eq!(ways.open(vec![5, 0, 1]), [0, 1]);
-    assert_eq!(ways.round(0, &[5], 0, STEPS), []);
-    assert_eq!(ways.round(0, &[], 0, STEPS), []);
-    assert_eq!(ways.round(0, &[0, 1], 0, 20), [], "no time to go anywhere");
-    assert_eq!(Ways::default().round(0, &[0], 0, STEPS), []);
-    assert_eq!(Ways::default().open(vec![0, 3]), []);
+    assert_eq!(ways.open(vec![5, 0, 1]).up, [0, 1]);
+    assert_eq!(usual(&ways, 0, &[5], 0, STEPS), []);
+    assert_eq!(usual(&ways, 0, &[], 0, STEPS), []);
+    assert_eq!(
+        usual(&ways, 0, &[0, 1], 0, 20),
+        [],
+        "no time to go anywhere"
+    );
+    assert_eq!(usual(&Ways::default(), 0, &[0], 0, STEPS), []);
+    assert_eq!(Ways::default().open(vec![0, 3]).up, []);
 }
 
 #[test]

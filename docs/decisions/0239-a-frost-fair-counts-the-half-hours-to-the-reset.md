@@ -50,6 +50,11 @@ panel or the lighthouse, never stand on open water, and be the same after a rest
   leads to one beyond it, and from a tent cut off from all others a skater goes out over the ice
   about it and back. The whole round of a visit is worked out when the visit begins, for the
   tents that will still stand when it ends. No visit begins that the end would cut short.
+- No two skaters travel as one. The rounds of a visit are compared step by step when they are
+  planned, and one who would go along with another takes the first of 36 manners in which the
+  two only meet: other tents to halt and turn at, the other way about, or a longer first halt.
+  Where none will do, it is the one that keeps them apart the most. This takes at most 5 ms,
+  once in a visit.
 
 ## Alternatives
 
@@ -70,6 +75,7 @@ matched in `ui::compose::fair`; its tests look for a tent under anything in six 
 under way passes over a tent. When a ship ties up, or sends out its first or its third dory,
 during a visit the skaters may jump to other ways. In the smallest windows with ten ships or
 more, some of them at work, the free ice is in pieces: a few tents then stand close together and
-the skaters go over the piece they come out on. A terminal without pictures shows the tents and
+the skaters go over the piece they come out on, where one may hide another for up to 20
+seconds. A terminal without pictures shows the tents and
 lanterns and no skaters. If the session that met the limit is no longer among those read, the
 limit is not known, and there is no fair.

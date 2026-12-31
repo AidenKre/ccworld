@@ -32,6 +32,12 @@ const BESIDE: i32 = 3;
 const HALT: usize = 15;
 /// Steps from one side of a door to the other, between the two of [`HALTS`].
 const ACROSS: usize = 10;
+/// Halts after which a skater halts and turns in the same order again.
+const ORDER: usize = 6;
+/// The lengths a first halt can have, in halts.
+const FIRST: usize = 3;
+/// How many manners there are of going about a round.
+pub const MANNERS: usize = 2 * ORDER * FIRST;
 /// The ice between two lanterns, in pixels along the oval.
 const LIGHTS: usize = 14;
 /// How far from the middle of a tent's foot the lanterns keep, across and down.
@@ -114,6 +120,15 @@ fn after(at: &[Option<Spot>], n: usize, turn: Turn) -> impl Iterator<Item = usiz
     };
     let all = (1..MAX_TENTS).map(move |far| on(far) % MAX_TENTS);
     all.filter(|&k| at[k].is_some())
+}
+
+/// The places a visit starts from and ends at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Doors {
+    /// The places, in the order the skaters come out of them.
+    pub up: Vec<usize>,
+    /// The steps from each stand to the nearest of their doors, none where there is no way.
+    homes: Vec<Option<usize>>,
 }
 
 impl Ways {
@@ -234,19 +249,29 @@ impl Ways {
     }
 
     /// Where skater `who` is at each step of visit number `visit`, which lasts `steps`, while
-    /// the tents of the places `up` stand: out of the door of one, from place to place with
-    /// halts, and in at one of their doors again. Empty where there is no way to go.
-    pub fn round(&self, who: usize, up: &[usize], visit: usize, steps: usize) -> Vec<Spot> {
-        let homes = self.homes(up);
+    /// the tents of `doors` stand: out of the door of one, from place to place with halts, and
+    /// in at one of their doors again. Empty where there is no way to go. In each `manner` of
+    /// [`MANNERS`] the skater halts and turns at other tents, sets out the other way about or
+    /// makes a longer first halt; 0 is the usual one.
+    pub fn round(
+        &self,
+        (who, manner): (usize, usize),
+        doors: &Doors,
+        visit: usize,
+        steps: usize,
+    ) -> Vec<Spot> {
+        let Doors { up, homes } = doors;
         let Some(&home) = up.get((who + visit) % up.len().max(1)) else {
             return Vec::new();
         };
+        let (order, about) = (manner % ORDER, manner / ORDER);
         // Two who start across from each other go the same way about, so that they stay apart.
-        let turn = if up.len() == 1 { who } else { who / 2 } % 2;
+        let turn = (if up.len() == 1 { who } else { who / 2 } + about) % 2;
+        let mut rest = HALT * (1 + about / 2);
         let mut at = Stand::Door(home, turn);
         let mut out = self.doorway(at);
         let inside = out.len();
-        let (mut passed, mut halts, mut turns) = (0, who, false);
+        let (mut passed, mut halts, mut turns) = (0, who + order, false);
         loop {
             let ways = self.onward(at).filter(|on| {
                 let left = steps.checked_sub(out.len() + on.cost() + inside);
@@ -269,7 +294,8 @@ impl Ways {
             out.extend(on.spots);
             (at, passed, turns) = (on.to, passed + 1, false);
             if let (true, Some(&spot)) = (at.halts(), on.spots.last()) {
-                out.extend(std::iter::repeat_n(spot, HALT));
+                out.extend(std::iter::repeat_n(spot, rest));
+                rest = HALT;
                 (halts, passed) = (halts + 1, 0);
                 turns = halts.is_multiple_of(3);
             }
@@ -285,10 +311,11 @@ impl Ways {
         out
     }
 
-    /// Which of the places `up` have a way out of their door.
-    pub fn open(&self, mut up: Vec<usize>) -> Vec<usize> {
+    /// Those of the places `up` that have a way out of their door.
+    pub fn open(&self, mut up: Vec<usize>) -> Doors {
         up.retain(|&n| self.onward(Stand::Door(n, 0)).next().is_some());
-        up
+        let homes = self.homes(&up);
+        Doors { up, homes }
     }
 
     /// From the doorstep to the halt before the door of `stand`.

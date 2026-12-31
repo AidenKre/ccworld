@@ -313,3 +313,37 @@ fn it_is_set_out_again_when_the_view_or_a_ship_changes_and_only_then() {
     let there = fair.stands(&wide, &Water::for_view(&wide), Vec::new(), season);
     assert_ne!(there.tents, first.tents);
 }
+
+#[test]
+fn two_rounds_count_as_together_by_the_steps_they_are_near_and_nearer() {
+    let along = |late, y, xs: std::ops::Range<i32>| Round {
+        late,
+        spots: xs.map(|x| (x, y)).collect(),
+    };
+    let beside = |a: &Round, b: &Round| {
+        assert_eq!(a.beside(b), b.beside(a));
+        a.beside(b)
+    };
+    let one = along(0, 50, 0..100);
+    // Side by side all the way: a pair up to 15 pixels apart, and hard to tell from 7 on.
+    assert_eq!(beside(&one, &along(0, 66, 0..100)), 0);
+    assert_eq!(beside(&one, &along(0, 65, 0..100)), 100);
+    assert_eq!(beside(&one, &along(0, 58, 0..100)), 100);
+    assert_eq!(beside(&one, &along(0, 57, 0..100)), 400);
+    // The same way later on: as many pixels behind, and while both are out.
+    assert_eq!(beside(&one, &along(16, 50, 0..100)), 0);
+    assert_eq!(beside(&one, &along(15, 50, 0..100)), 85);
+    assert_eq!(beside(&one, &along(20, 50, 20..100)), 320);
+    // Past each other they are near for a moment only.
+    let back = Round {
+        late: 0,
+        spots: (0..100).rev().map(|x| (x, 50)).collect(),
+    };
+    assert_eq!(beside(&one, &back), 16 + 3 * 8);
+    // Of two times near each other the longer one counts.
+    let mut twice = along(0, 60, 0..100);
+    for spot in &mut twice.spots[30..40] {
+        spot.1 = 90;
+    }
+    assert_eq!(beside(&one, &twice), 60);
+}
