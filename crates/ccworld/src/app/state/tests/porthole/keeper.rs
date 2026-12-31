@@ -90,3 +90,28 @@ fn the_keepers_porthole_follows_a_new_session_id_and_tells_of_its_end() {
         assert!(drawn(&mut app).contains("this session has ended"));
     }
 }
+
+#[test]
+fn enter_in_the_keepers_porthole_opens_the_keeper_as_on_the_lighthouse() {
+    for adopted in [false, true] {
+        let (mut app, mut term, _dir) = at_the_lighthouse(adopted);
+        press(&mut app, &mut term, &[Key::Char('p'), Key::Enter]);
+        assert!(!app.porthole_open(), "adopted {adopted}");
+        assert!(app.keeper_wait.is_some());
+        // The keeper is not switched to as a ship is.
+        assert_eq!(term.switches, Vec::<u32>::new());
+    }
+}
+
+#[test]
+fn enter_on_a_keeper_that_has_gone_starts_none() {
+    let (mut app, mut term, _dir) = at_the_lighthouse(false);
+    press(&mut app, &mut term, &[Key::Char('p')]);
+    app.fleet.update(&Snapshot {
+        now_ms: START + 6,
+        sessions: vec![file("a", 11, 1)],
+        ..Snapshot::default()
+    });
+    press(&mut app, &mut term, &[Key::Enter]);
+    assert!(app.porthole_open() && app.keeper_wait.is_none());
+}

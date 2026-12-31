@@ -265,3 +265,204 @@ fn a_boxs_rows_follow_the_frame_and_what_is_hidden_follows_the_screen() {
     assert_eq!(hidden_rows(&numbered_rows(SHOWN + 5), SHOWN), 5);
     assert_eq!(hidden_rows(&numbered_rows(3), SHOWN), 0);
 }
+
+/// What kitty 0.51.1 writes for an image of 4 by 2 cells with the id 42.
+const KITTY_IMAGE: &str = concat!(
+    "\x1b[m\x1b[38:5:42m\u{10eeee}\u{305}\u{305}\u{10eeee}\u{305}\u{30d}\u{10eeee}\u{10eeee}\r\n",
+    "\x1b[m\x1b[38:5:42m\u{10eeee}\u{30d}\u{305}\u{10eeee}\u{30d}\u{30d}\u{10eeee}\u{10eeee}\r\n",
+);
+
+#[test]
+fn an_image_is_a_frame_of_its_size_and_never_question_marks() {
+    let screen = parse_screen(KITTY_IMAGE, 1);
+    let frame = drawn(&view(Some(&screen), Keys::Look));
+    assert_eq!(
+        [line(&frame, 0), line(&frame, 1), line(&frame, 2)],
+        ["┌──┐", "└──┘", ""]
+    );
+}
+
+/// The marks for 0 to 40.
+const MARKS: &str = "\u{305}\u{30d}\u{30e}\u{310}\u{312}\u{33d}\u{33e}\u{33f}\u{346}\u{34a}\
+    \u{34b}\u{34c}\u{350}\u{351}\u{352}\u{357}\u{35b}\u{363}\u{364}\u{365}\u{366}\u{367}\u{368}\
+    \u{369}\u{36a}\u{36b}\u{36c}\u{36d}\u{36e}\u{36f}\u{483}\u{484}\u{485}\u{486}\u{487}\u{592}\
+    \u{593}\u{594}\u{595}\u{597}\u{598}";
+
+/// Row `row` of an image with the id `id`, `cols` columns of it from column `from` on.
+fn image_row(id: u8, row: usize, from: usize, cols: usize) -> String {
+    let mark = |n: usize| MARKS.chars().nth(n).unwrap();
+    let cells: String = (1..cols).map(|_| '\u{10eeee}').collect();
+    format!(
+        "\x1b[38:5:{id}m\u{10eeee}{}{}{cells}\x1b[39m",
+        mark(row),
+        mark(from)
+    )
+}
+
+/// The first `rows` rows of the screen drawn for an image of `cols` by `rows` cells.
+fn framed(cols: usize, rows: usize, keys: Keys) -> Vec<String> {
+    let text: Vec<String> = (0..rows).map(|row| image_row(1, row, 0, cols)).collect();
+    let screen = parse_screen(&text.join("\r\n"), 1);
+    let frame = drawn(&view(Some(&screen), keys));
+    (0..u16::try_from(rows).unwrap())
+        .map(|n| line(&frame, n))
+        .collect()
+}
+
+#[test]
+fn an_images_frame_names_it_and_says_how_to_see_it() {
+    assert_eq!(
+        framed(33, 5, Keys::Look),
+        [
+            "┌───────────────────────────────┐",
+            "│                               │",
+            "│ image · Enter goes to its tab │",
+            "│                               │",
+            "└───────────────────────────────┘",
+        ]
+    );
+    // While typing Enter is the session's, and after typing stopped it does nothing.
+    for keys in [Keys::Type, Keys::Stopped("why")] {
+        assert_eq!(
+            framed(29, 3, keys),
+            [
+                "┌───────────────────────────┐",
+                "│ image · see it in its tab │",
+                "└───────────────────────────┘",
+            ]
+        );
+        assert_eq!(framed(28, 3, keys)[1], format!("│{:^26}│", "image"));
+    }
+}
+
+#[test]
+fn a_frame_too_narrow_for_the_label_says_image_or_nothing() {
+    assert_eq!(framed(32, 3, Keys::Look)[1], format!("│{:^30}│", "image"));
+    assert_eq!(
+        framed(9, 3, Keys::Look),
+        ["┌───────┐", "│ image │", "└───────┘"]
+    );
+    assert_eq!(
+        framed(8, 3, Keys::Look),
+        ["┌──────┐", "│      │", "└──────┘"]
+    );
+    assert_eq!(framed(3, 3, Keys::Look), ["┌─┐", "│ │", "└─┘"]);
+}
+
+#[test]
+fn an_image_one_or_two_rows_high_or_columns_wide_is_a_bar_or_a_small_frame() {
+    assert_eq!(framed(11, 1, Keys::Look), ["── image ──"]);
+    assert_eq!(framed(8, 1, Keys::Look), ["────────"]);
+    assert_eq!(framed(1, 1, Keys::Look), ["─"]);
+    assert_eq!(framed(2, 1, Keys::Look), ["──"]);
+    assert_eq!(framed(11, 2, Keys::Look), ["┌─ image ─┐", "└─────────┘"]);
+    assert_eq!(framed(1, 3, Keys::Look), ["│", "│", "│"]);
+    assert_eq!(framed(2, 3, Keys::Look), ["│", "│", "│"]);
+}
+
+#[test]
+fn two_images_are_two_frames_among_the_text_around_them() {
+    let one = |row| image_row(1, row, 0, 3);
+    let two = |row| image_row(2, row, 0, 4);
+    let text = format!("a {}{} b\r\n  {}{}\r\nc", one(0), two(0), one(1), two(1));
+    let screen = parse_screen(&text, 1);
+    let frame = drawn(&view(Some(&screen), Keys::Look));
+    assert_eq!(line(&frame, 0), "a ┌─┐┌──┐ b");
+    assert_eq!(line(&frame, 1), "  └─┘└──┘");
+    assert_eq!(line(&frame, 2), "c");
+}
+
+#[test]
+fn an_image_cut_off_has_no_edge_where_it_goes_on() {
+    // The program's own screen starts in the image's third row and second column.
+    let text = [image_row(1, 2, 1, 9), image_row(1, 3, 1, 9)].join("\r\n");
+    let screen = parse_screen(&text, 1);
+    let frame = drawn(&view(Some(&screen), Keys::Look));
+    assert_eq!(line(&frame, 0), " image  │");
+    assert_eq!(line(&frame, 1), "────────┘");
+
+    // The box's own top: the image's first two rows are above the view.
+    let mut text: Vec<String> = (0..5).map(|row| image_row(1, row, 0, 9)).collect();
+    text.extend((0..SHOWN - 3).map(|_| "x".to_owned()));
+    let screen = parse_screen(&text.join("\r\n"), 1);
+    let frame = drawn(&view(Some(&screen), Keys::Look));
+    assert_eq!(
+        [line(&frame, 0), line(&frame, 1), line(&frame, 2)],
+        ["│ image │", "│       │", "└───────┘"]
+    );
+    assert!(keys_line(&frame).contains("2 rows above"));
+
+    // The box's bottom, when the view is moved up.
+    let mut text: Vec<String> = (0..SHOWN - 2).map(|_| "x".to_owned()).collect();
+    text.extend((0..5).map(|row| image_row(1, row, 0, 9)));
+    let screen = parse_screen(&text.join("\r\n"), 1);
+    let mut up = view(Some(&screen), Keys::Look);
+    up.up = 3;
+    let frame = drawn(&up);
+    assert_eq!(
+        [line(&frame, 29), line(&frame, 30)],
+        ["┌───────┐", "│ image │"]
+    );
+    assert_eq!(row(&frame, AREA.1 + AREA.3 - 1).matches('─').count(), 126);
+}
+
+#[test]
+fn an_image_wider_than_the_box_has_no_right_edge_and_stays_inside_it() {
+    let text = format!("{}{}", "a".repeat(100), image_row(1, 0, 0, 40));
+    let screen = parse_screen(&[text.as_str(), "", ""].join("\r\n"), 1);
+    let frame = drawn(&view(Some(&screen), Keys::Look));
+    // 24 of its 40 columns are in view, with no corner to close them.
+    assert!(line(&frame, 0).starts_with(&["a".repeat(100), "─".to_owned()].concat()));
+    assert_eq!(line(&frame, 0).chars().count(), 124);
+    assert!(line(&frame, 0).contains("─ image ─"));
+    assert!(line(&frame, 0).ends_with('─'));
+    assert_eq!(row(&frame, AREA.1 + 1).chars().nth(131), Some('│'));
+    assert!(keys_line(&frame).contains("cut: the right side"));
+    // Wholly past the box's side, nothing of it is drawn.
+    let text = format!("{}{}", "a".repeat(130), image_row(1, 0, 0, 4));
+    let screen = parse_screen(&text, 1);
+    let frame = drawn(&view(Some(&screen), Keys::Look));
+    assert_eq!(line(&frame, 0), "a".repeat(124));
+}
+
+#[test]
+fn an_images_frame_is_quiet_and_shows_the_cursor_and_no_click_moves() {
+    let text = format!("{}\x1b[?25h\x1b[1;2H", image_row(1, 0, 0, 30));
+    let screen = parse_screen(&text, 1);
+    let frame = drawn(&view(Some(&screen), Keys::Look));
+    let quiet = tone_rgb(Tone::Quiet);
+    for (col, fg, bg) in [(0, quiet, BG), (1, BG, quiet), (12, quiet, BG)] {
+        let style = style_at(&frame, col, 0);
+        assert_eq!((style.fg, style.bg), (fg, bg), "column {col}");
+    }
+    let at = (AREA.0 + INSET + 7, AREA.1 + 1);
+    assert_eq!(cell_at((COLS, ROWS), &screen, 0, at), Some((7, 0)));
+}
+
+#[test]
+fn enter_is_named_in_the_key_line_only_while_looking_and_where_it_fits() {
+    let screen = parse_screen("ok\r\n", 1);
+    let frame = drawn(&view(Some(&screen), Keys::Look));
+    assert!(keys_line(&frame).contains("Enter goes to its tab · i type here · p/Esc close"));
+    for keys in [Keys::Type, Keys::Stopped("why")] {
+        let frame = drawn(&view(Some(&screen), keys));
+        assert!(!keys_line(&frame).contains("Enter"));
+    }
+    let frame = drawn(&view(None, Keys::Look));
+    assert!(!keys_line(&frame).contains("Enter"));
+    // The line is as wide as its words with Enter, then one cell less.
+    let cut = Cut {
+        above: 469,
+        below: 0,
+        right: true,
+    };
+    let look = view(Some(&screen), Keys::Look);
+    let full = key_line(&look, cut, 500).0;
+    assert!(
+        full.starts_with("Enter goes to its tab · i type here"),
+        "{full}"
+    );
+    assert_eq!(key_line(&look, cut, width(&full)).0, full);
+    let narrow = key_line(&look, cut, width(&full) - 1).0;
+    assert_eq!(full, format!("Enter goes to its tab · {narrow}"));
+}

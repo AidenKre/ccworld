@@ -15,11 +15,13 @@ use std::fmt;
 use crate::Rgb;
 
 mod chars;
+mod image;
 mod sgr;
 #[cfg(test)]
 mod tests;
 
 use chars::{Shown, shown};
+pub use image::{IMAGE_CELL, MAX_IMAGES, PaneImage};
 
 /// The most rows kept of one screen; the oldest are dropped.
 pub const MAX_ROWS: usize = 500;
@@ -57,7 +59,8 @@ pub struct PaneStyle {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PaneCell {
     /// The character, never a control character; `None` for the right half of the two-cell
-    /// character just before.
+    /// character just before, and [`IMAGE_CELL`] for a cell of one of
+    /// [`ScreenText::images`].
     pub ch: Option<char>,
     /// Its colours and weight.
     pub style: PaneStyle,
@@ -68,6 +71,8 @@ pub struct PaneCell {
 pub struct ScreenText {
     /// The rows from the top, each at most [`MAX_COLS`] cells; trailing cells may be absent.
     pub rows: Vec<Vec<PaneCell>>,
+    /// Where `rows` shows images, as rectangles in reading order, at most [`MAX_IMAGES`].
+    pub images: Vec<PaneImage>,
     /// The cursor as (column, row) counted from 0 into `rows`; `None` while it is hidden.
     pub cursor: Option<(usize, usize)>,
     /// Which window this is: a number that changes whenever the reader binds to a window
@@ -93,15 +98,18 @@ impl fmt::Debug for ScreenText {
 /// The rows as they are filled.
 #[derive(Default)]
 struct Grid {
-    rows: VecDeque<Vec<PaneCell>>,
+    rows: VecDeque<(Vec<PaneCell>, Vec<image::Run>)>,
     row: Vec<PaneCell>,
+    /// The image cells of `row`.
+    runs: Vec<image::Run>,
     /// Rows dropped off the top.
     gone: usize,
 }
 
 impl Grid {
     fn end_row(&mut self) {
-        self.rows.push_back(std::mem::take(&mut self.row));
+        let row = std::mem::take(&mut self.row);
+        self.rows.push_back((row, std::mem::take(&mut self.runs)));
         if self.rows.len() > MAX_ROWS {
             self.rows.pop_front();
             self.gone += 1;
@@ -111,6 +119,16 @@ impl Grid {
     fn put(&mut self, ch: Option<char>, style: PaneStyle) {
         if self.row.len() < MAX_COLS {
             self.row.push(PaneCell { ch, style });
+        }
+    }
+
+    /// A cell of an image, named by its foreground and underline colour, with the marks that
+    /// came after it.
+    fn image(&mut self, style: PaneStyle, placement: PaneColor, marks: [Option<u16>; 3]) {
+        if self.row.len() < MAX_COLS {
+            let id = (style.fg, placement);
+            image::add(&mut self.runs, self.row.len(), id, marks);
+            self.put(Some(IMAGE_CELL), style);
         }
     }
 
@@ -140,6 +158,8 @@ impl Grid {
 pub fn parse_screen(text: &str, window: u64) -> ScreenText {
     let mut grid = Grid::default();
     let mut style = PaneStyle::default();
+    // The underline colour, which names an image's placement and is otherwise not drawn.
+    let mut underline = PaneColor::Default;
     let mut cursor = (None, false);
     let mut after_return = false;
     let mut chars = text.chars().peekable();
@@ -147,7 +167,7 @@ pub fn parse_screen(text: &str, window: u64) -> ScreenText {
         let returned = std::mem::take(&mut after_return);
         match c {
             '\x1b' => {
-                sgr::sequence(&mut chars, &mut style, &mut cursor);
+                sgr::sequence(&mut chars, &mut style, &mut underline, &mut cursor);
                 after_return = returned;
             }
             '\r' => {
@@ -166,10 +186,18 @@ pub fn parse_screen(text: &str, window: u64) -> ScreenText {
                 if grid
                     .row
                     .last()
-                    .is_some_and(|c| c.ch.is_some_and(|c| c > '\u{2000}'))
+                    .is_some_and(|c| c.ch.is_some_and(|c| c > '\u{2000}' && c != IMAGE_CELL))
                 {
                     grid.put(Some(' '), style);
                 }
+            }
+            IMAGE_CELL => {
+                let mut marks = std::iter::from_fn(|| chars.next_if(|&c| image::mark(c).is_some()))
+                    .filter_map(image::mark);
+                let first = [marks.next(), marks.next(), marks.next()];
+                // Any further mark is part of the same cell.
+                marks.for_each(drop);
+                grid.image(style, underline, first);
             }
             c => grid.char(c, style),
         }
@@ -181,8 +209,10 @@ pub fn parse_screen(text: &str, window: u64) -> ScreenText {
     let cursor = at
         .filter(|_| visible)
         .and_then(|(col, row): (usize, usize)| Some((col, row.checked_sub(grid.gone)?)));
+    let images = image::rectangles(grid.rows.iter().map(|row| row.1.as_slice()));
     ScreenText {
-        rows: grid.rows.into(),
+        rows: grid.rows.into_iter().map(|row| row.0).collect(),
+        images,
         cursor,
         window,
         scrolls: false,

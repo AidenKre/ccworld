@@ -1,6 +1,8 @@
 use super::*;
 use crate::testutil::width;
 
+mod images;
+
 fn text(row: &[PaneCell]) -> String {
     row.iter().filter_map(|c| c.ch).collect()
 }

@@ -17,11 +17,16 @@ const MAX_PARAMS: usize = 128;
 pub(super) type Cursor = (Option<(usize, usize)>, bool);
 
 /// Reads what follows an ESC.
-pub(super) fn sequence(chars: &mut Peekable<Chars>, style: &mut PaneStyle, cursor: &mut Cursor) {
+pub(super) fn sequence(
+    chars: &mut Peekable<Chars>,
+    style: &mut PaneStyle,
+    underline: &mut PaneColor,
+    cursor: &mut Cursor,
+) {
     match chars.peek() {
         Some('[') => {
             chars.next();
-            control(chars, style, cursor);
+            control(chars, style, underline, cursor);
         }
         // Strings (titles, links, notifications, images) are dropped whole.
         Some(']' | 'P' | '_' | '^' | 'X') => {
@@ -51,7 +56,12 @@ fn string(chars: &mut Peekable<Chars>) {
     }
 }
 
-fn control(chars: &mut Peekable<Chars>, style: &mut PaneStyle, cursor: &mut Cursor) {
+fn control(
+    chars: &mut Peekable<Chars>,
+    style: &mut PaneStyle,
+    underline: &mut PaneColor,
+    cursor: &mut Cursor,
+) {
     let mut params = String::new();
     while let Some(c) = chars.next_if(|c| (' '..='?').contains(c)) {
         if params.len() <= MAX_PARAMS {
@@ -69,7 +79,7 @@ fn control(chars: &mut Peekable<Chars>, style: &mut PaneStyle, cursor: &mut Curs
             .bytes()
             .all(|b| b.is_ascii_digit() || b == b';' || b == b':') =>
         {
-            attributes(&params, style);
+            attributes(&params, style, underline);
         }
         'H' => {
             if let Some((row, col)) = params.split_once(';')
@@ -94,7 +104,7 @@ fn number(s: &str) -> u32 {
 }
 
 /// Applies the parameters of one SGR.
-fn attributes(params: &str, style: &mut PaneStyle) {
+fn attributes(params: &str, style: &mut PaneStyle, underline: &mut PaneColor) {
     let mut groups = params.split(';');
     while let Some(group) = groups.next() {
         // A group with colons is one parameter with its parts.
@@ -102,7 +112,7 @@ fn attributes(params: &str, style: &mut PaneStyle) {
         let code = parts.next().unwrap_or_default();
         let rest: Vec<u32> = parts.collect();
         match code {
-            0 => *style = PaneStyle::default(),
+            0 => (*style, *underline) = (PaneStyle::default(), PaneColor::Default),
             1 => style.bold = true,
             2 => style.dim = true,
             22 => (style.bold, style.dim) = (false, false),
@@ -110,6 +120,7 @@ fn attributes(params: &str, style: &mut PaneStyle) {
             27 => style.reverse = false,
             30..=37 => style.fg = indexed(code - 30),
             39 => style.fg = PaneColor::Default,
+            59 => *underline = PaneColor::Default,
             40..=47 => style.bg = indexed(code - 40),
             49 => style.bg = PaneColor::Default,
             90..=97 => style.fg = indexed(code - 90 + 8),
@@ -123,7 +134,7 @@ fn attributes(params: &str, style: &mut PaneStyle) {
                 match (code, colour) {
                     (38, Some(c)) => style.fg = c,
                     (48, Some(c)) => style.bg = c,
-                    // 58 colours underlines, which are not drawn.
+                    (58, Some(c)) => *underline = c,
                     _ => {}
                 }
             }

@@ -441,3 +441,51 @@ fn only_a_changing_screen_somebody_sees_is_read_between_the_ticks() {
     term.size = (100, 30);
     assert_eq!(app.porthole_wait(&mut term, NOW), None, "too small");
 }
+
+#[test]
+fn enter_while_looking_closes_the_box_and_switches_as_on_the_map() {
+    let (mut app, mut term, _dir) = opened();
+    answer(&mut app, &mut term, Ok(screen_of("Run it?\r\n", 7)));
+    press(&mut app, &mut term, &[Key::Enter]);
+    assert!(!app.porthole_open());
+    assert_eq!(term.screen_closes, 1);
+    assert_eq!(term.switches, [PID]);
+    assert_eq!(term.typed, []);
+    let result = Err("no window".to_owned());
+    app.handle(&Input::Switched { pid: PID, result }, &mut term, NOW);
+    assert_eq!(app.flash(NOW), Some("could not switch: no window"));
+}
+
+#[test]
+fn enter_before_the_first_screen_switches_too() {
+    let (mut app, mut term, _dir) = opened();
+    press(&mut app, &mut term, &[Key::Enter]);
+    assert!(!app.porthole_open());
+    assert_eq!(term.switches, [PID]);
+}
+
+#[test]
+fn enter_while_typing_is_the_sessions() {
+    let (mut app, mut term, _dir) = typing();
+    press(&mut app, &mut term, &[Key::Enter]);
+    assert!(app.porthole_typing());
+    assert_eq!(term.typed, [(PID, 7, Typed::Key(Key::Enter))]);
+    assert_eq!(term.switches, [0_u32; 0]);
+}
+
+#[test]
+fn enter_on_a_session_that_has_gone_leaves_the_box_and_switches_nothing() {
+    let (mut app, mut term, _dir) = opened();
+    app.fleet.update(&Snapshot {
+        now_ms: START + 4,
+        sessions: vec![file("a", 11, 1)],
+        ..Snapshot::default()
+    });
+    // Gone before the next tick has told the box, and after.
+    press(&mut app, &mut term, &[Key::Enter]);
+    app.poll_porthole(&mut term, NOW);
+    press(&mut app, &mut term, &[Key::Enter]);
+    assert!(app.porthole_open());
+    assert!(drawn(&mut app).contains("this session has ended"));
+    assert_eq!(term.switches, [0_u32; 0]);
+}

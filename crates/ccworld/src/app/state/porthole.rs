@@ -142,7 +142,7 @@ impl App {
     }
 
     /// A key while the porthole is open and keys are not going to the session.
-    pub(super) fn handle_porthole(&mut self, key: Key, term: &mut dyn Terminal) {
+    pub(super) fn handle_porthole(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
         let shown = porthole::rows_shown(term.size().1);
         let unseen = self.sight.paused();
         let Some(open) = self.porthole.as_mut() else {
@@ -153,6 +153,7 @@ impl App {
             (Typing::Stopped(_), _) => {}
             (_, Key::Esc | Key::Char('p' | 'q')) => self.close_porthole(term),
             (_, Key::CtrlC) => self.quit = true,
+            (_, Key::Enter) => self.go_from_porthole(term, now_ms),
             (_, Key::Char('i')) => {
                 if let Some(window) = open.screen.as_ref().map(|s| s.window)
                     && !unseen
@@ -168,6 +169,24 @@ impl App {
                     open.scroll(step, shown, term);
                 }
             }
+        }
+    }
+
+    /// Enter while looking: closes the box and does what Enter on the map does for the session
+    /// looked at. Nothing once that has ended: the box says so, and stays.
+    fn go_from_porthole(&mut self, term: &mut dyn Terminal, now_ms: u64) {
+        let Some((id, pid)) = self.porthole.as_ref().map(|p| (p.id.clone(), p.pid)) else {
+            return;
+        };
+        if self.fleet.pid_of(&id) != Some(pid) {
+            return;
+        }
+        self.close_porthole(term);
+        // Opened from the lighthouse, which is still the selection.
+        if self.selection.on_lighthouse() {
+            self.open_keeper(now_ms);
+        } else {
+            self.switch(id, pid, term);
         }
     }
 
@@ -250,8 +269,19 @@ impl App {
                 };
                 // The stamp alone does not make another picture.
                 let changed = open.screen.as_ref().is_none_or(|held| {
-                    (&held.rows, held.cursor, held.window, held.scrolls)
-                        != (&screen.rows, screen.cursor, screen.window, screen.scrolls)
+                    (
+                        &held.rows,
+                        &held.images,
+                        held.cursor,
+                        held.window,
+                        held.scrolls,
+                    ) != (
+                        &screen.rows,
+                        &screen.images,
+                        screen.cursor,
+                        screen.window,
+                        screen.scrolls,
+                    )
                 });
                 match open.screen.as_ref() {
                     // Another binding of the window never scrolled what this one shows.
