@@ -24,10 +24,14 @@ panel or the lighthouse, never stand on open water, and be the same after a rest
   bigger window eight tents farther apart are not seen as one ring. A tent stands on its place
   or at the nearest free spot. A few smaller and turned ovals are tried, and one is taken over
   the first only if its tents are much nearer to their places, so that a ship that ties up
-  moves the tent it meets and seldom the ring. Taken is all land and harbour works, the fish
-  rack, and round each berth the ship, its brackets, its dories and the longest label it can
-  have. A tent with no room is left out. This runs when the window, a berth, a name or a count
-  of subagents changes, always for all eight tents, so none moves when another comes down.
+  moves the tent it meets and seldom the ring. Tents that had to stand aside past each other
+  change numbers, so that the ring and its colours always go round in order. Taken is all land
+  and harbour works, the fish rack, and round each berth the ship, its brackets, the longest
+  label it can have and the water its dories row and fish on: that of the first two dories for a
+  ship with one or two subagents, and of a whole crew for one with more. A tent is given ice
+  before its door for the skaters where there is any, and stands without it rather than not at
+  all; one with no room is left out. This runs when the window, a berth, a name or the water of
+  a crew changes, always for all eight tents, so none moves when another comes down.
 - The cloths go red, blue, green, blue round the oval. The tents come down so that four, and
   then two, are evenly round it again: the blue ones first, then the green, then the red one
   on the far side. The last stands in front, south west of the island.
@@ -37,12 +41,15 @@ panel or the lighthouse, never stand on open water, and be the same after a rest
   places change. Skaters are pictures laid over the cells as the owls are (record 0221), under
   every ship.
 - Skaters, four beside one tent, five beside two and six from three on, come out for the first
-  four minutes of every ten, each at another tent where there are enough. They go from place to
-  place round the island, outside one tent and inside the next, halt at a door now and then,
-  and turn back at every third halt. `world::fair::lane` tries a curve in many shapes and takes
-  the first that is clear of land, tents and everything taken; where there is none it looks for
-  a way round. The whole round of a visit is worked out when the visit begins, for the tents
-  that will still stand when it ends. No visit begins that the end would cut short.
+  four minutes of every ten, each at another tent where there are enough. Their number is that
+  of the tents that still stand when the visit ends, so none vanishes when one comes down
+  meanwhile. They go from place to place round the island, outside one tent and inside the next,
+  halt at a door now and then, and turn back at every third halt. `world::fair::lane` tries a
+  curve in many shapes and takes the first that is clear of land, tents and everything taken;
+  where there is none it looks for a way round. Where the next tent cannot be reached the way
+  leads to one beyond it, and from a tent cut off from all others a skater goes out over the ice
+  about it and back. The whole round of a visit is worked out when the visit begins, for the
+  tents that will still stand when it ends. No visit begins that the end would cut short.
 
 ## Alternatives
 
@@ -52,14 +59,17 @@ panel or the lighthouse, never stand on open water, and be the same after a rest
   not like a fair, and leaves the skaters no room.
 - **Lanterns on posts, or a skate track, between the tents.** A post one pixel wide breaks up
   in the cells, and a track is lost among the cracks of the ice.
+- **One box round a ship as wide as its dories ever go.** Two ships at work then take the south
+  west and the east of the smallest window whole, and the tents crowd in what is left.
 - **Tents as pictures.** Terminals that show none would lose what the fair says.
 
 ## Consequences
 
 A change to where labels go, or to how far a ship, its dories or its smoke reach, must be
 matched in `ui::compose::fair`; its tests look for a tent under anything in six windows. A ship
-under way passes over a tent. When a ship ties up during a visit the skaters may jump to other
-ways. In a small window with a dozen ships the free ice is in pieces: the tents then stand close
-together on them, and the skaters stay on the piece they come out on. A terminal without
-pictures shows the tents and lanterns and no skaters. If the session that met the limit is no
-longer among those read, the limit is not known, and there is no fair.
+under way passes over a tent. When a ship ties up, or sends out its first or its third dory,
+during a visit the skaters may jump to other ways. In the smallest windows with ten ships or
+more, some of them at work, the free ice is in pieces: a few tents then stand close together and
+the skaters go over the piece they come out on. A terminal without pictures shows the tents and
+lanterns and no skaters. If the session that met the limit is no longer among those read, the
+limit is not known, and there is no fair.

@@ -256,3 +256,61 @@ fn ice_is_free_up_to_a_box_that_is_taken_and_not_on_it() {
     );
     assert!(!ice.holds((204, view.anchor_y)), "the island");
 }
+
+#[test]
+fn a_tent_leaves_room_for_the_skaters_at_its_door_and_at_the_next_ones() {
+    let view = View::sized(204, 60);
+    let water = Water::for_view(&view);
+    let at = (60, 40);
+    let holds = |x: i32, y: i32, tight: bool| {
+        let taken = [Rect {
+            x0: x,
+            y0: y,
+            x1: x,
+            y1: y,
+        }];
+        let ice = Ice {
+            water: &water,
+            taken: &taken,
+        };
+        ice.holds_tent(at, &[], tight)
+    };
+    // A skater at either halt reaches a pixel past the tent on its left, and stands on the lowest row of the porch.
+    let spots = [(58, 60), (59, 60), (75, 60), (76, 60), (66, 63), (66, 64)];
+    assert_eq!(
+        spots.map(|(x, y)| holds(x, y, false)),
+        [true, false, false, true, false, true]
+    );
+    assert!(spots.iter().all(|&(x, y)| holds(x, y, true)));
+    // Not even where it is tight does one stand before the door of another.
+    let ice = Ice {
+        water: &water,
+        taken: &[],
+    };
+    let below = |down: i32| ice.holds_tent((60, 40 + down), &[(at, 0)], true);
+    assert_eq!([23, 24].map(below), [false, true]);
+    let beside = |across: i32| ice.holds_tent((60 + across, 40), &[(at, 0)], true);
+    assert_eq!([19, 20].map(beside), [false, true]);
+}
+
+#[test]
+fn tents_that_stood_aside_past_each_other_change_places() {
+    let places = places(&View::sized(204, 60), 16, 4);
+    let ring = |up: &[usize]| -> Vec<Tent> { up.iter().map(|&n| (places[n], n)).collect() };
+    let middle = middle(&View::sized(204, 60));
+    let turned = |mut up: Vec<Tent>| {
+        in_turn(&mut up, middle, &places);
+        up
+    };
+    // As they are counted, all in turn already: nobody moves.
+    assert_eq!(turned(ring(&ORDER)), ring(&ORDER));
+    let few = [4, 6, 1];
+    assert_eq!(turned(ring(&few)), ring(&few));
+    for (a, b) in [(0, 1), (3, 4), (5, 7), (2, 3)] {
+        let mut swapped = ring(&ORDER);
+        let [i, j] = [a, b].map(|n| ORDER.iter().position(|&k| k == n).unwrap());
+        (swapped[i].0, swapped[j].0) = (swapped[j].0, swapped[i].0);
+        assert_eq!(turned(swapped), ring(&ORDER), "{a} {b}");
+    }
+    assert_eq!(turned(Vec::new()), []);
+}

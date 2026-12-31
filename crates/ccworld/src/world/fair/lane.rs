@@ -5,7 +5,7 @@
 //! Must not know: tents, skaters, the time; what is clear it is told point by point.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 
 use crate::world::fixed::{Fx, div, fx, hypot, line_points, mul, round};
 
@@ -18,22 +18,22 @@ mod tests;
 const PARTS: i32 = 24;
 /// How far to the side a curve may swing at each of its two bends, in sixths of its length.
 const SWINGS: i32 = 3;
-/// Pixels between two knots of the field.
-const KNOT: i32 = 4;
+/// Pixels between two knots of the field: the wide net is much quicker, and the narrow one finds
+/// the gaps it misses.
+const KNOTS: [i32; 2] = [4, 2];
 /// How far past the two ends of a way round something it may go.
 const ROUND: i32 = 90;
 
-/// The eight ways from a knot to the next.
-const ROSE: [Spot; 8] = [
-    (1, 0),
-    (-1, 0),
-    (0, 1),
-    (0, -1),
-    (1, 1),
-    (-1, 1),
-    (1, -1),
-    (-1, -1),
-];
+/// The knots of a piece of ice from which on it is taken to be all of the ice.
+const LARGE: usize = 8_000;
+
+/// How far from where it begins an outing goes at most.
+const OUT: i32 = 60;
+/// How far from there the nearer of its two turning points is at least.
+const LEAST: i32 = 16;
+
+/// The ways from a knot to the next on its right, left, below and above.
+const SIDES: [Spot; 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 /// How often the corners of a way round something are cut off.
 const CUTS: usize = 4;
 
@@ -118,10 +118,18 @@ fn bent(from: Spot, bends: [(Fx, Fx); 2], to: Spot, t: i32) -> Spot {
     )
 }
 
+/// A piece of the ice, as the knots of the narrow net on it.
+struct Piece {
+    knots: HashSet<Spot>,
+    /// Whether these are all it has, so that no way leads off it.
+    whole: bool,
+}
+
 /// The ice as a net of knots, for the ways no curve takes, with what was found out of it.
 pub struct Field<'a, F> {
     clear: &'a F,
     known: HashMap<Spot, bool>,
+    pieces: Vec<Piece>,
 }
 
 impl<'a, F: Fn(Spot) -> bool> Field<'a, F> {
@@ -130,6 +138,7 @@ impl<'a, F: Fn(Spot) -> bool> Field<'a, F> {
         Field {
             clear,
             known: HashMap::new(),
+            pieces: Vec::new(),
         }
     }
 
@@ -141,8 +150,48 @@ impl<'a, F: Fn(Spot) -> bool> Field<'a, F> {
 
     /// The spots after the first of a short way from `from` to `to` round what lies between.
     pub fn detour(&mut self, from: Spot, to: Spot) -> Option<Vec<Spot>> {
-        let knots = self.knots(from, to)?;
-        let mut corners = self.pull(&knots);
+        let corners = self.corners(from, to)?;
+        self.smooth(corners)
+    }
+
+    /// The spots after the first of a way out from `from` over the ice about it and back.
+    pub fn outing(&mut self, from: Spot) -> Option<Vec<Spot>> {
+        let start = self.explore(from)?;
+        let far = |a: Spot, b: Spot| (a.0 - b.0).pow(2) + (a.1 - b.1).pow(2);
+        let ice = self.pieces.iter().find(|p| p.knots.contains(&start))?;
+        let about = || {
+            let knots = ice.knots.iter().copied();
+            knots.filter(|&k| far(k, from) <= OUT * OUT)
+        };
+        // The knots come in any order, so the spot itself decides between two as far.
+        let first = about().max_by_key(|&k| (far(k, from), k))?;
+        let second = about().max_by_key(|&k| (far(k, from).min(far(k, first)), k))?;
+        if far(second, from) < LEAST * LEAST {
+            return None;
+        }
+        let mut corners = self.corners(from, first)?;
+        for (a, b) in [(first, second), (second, from)] {
+            corners.extend(self.corners(a, b)?.into_iter().skip(1));
+        }
+        self.smooth(corners)
+    }
+
+    /// The corners of a short way from `from` to `to`, the two with them.
+    fn corners(&mut self, from: Spot, to: Spot) -> Option<Vec<Spot>> {
+        let [wide, narrow] = KNOTS;
+        let mut knots = self.knots(wide, from, to);
+        if knots.is_none() {
+            self.explore(from);
+            self.explore(to);
+            if !self.apart(from, to) {
+                knots = self.knots(narrow, from, to);
+            }
+        }
+        Some(self.pull(&knots?))
+    }
+
+    /// The way through `corners` with each of them cut off as often as it can be.
+    fn smooth(&self, mut corners: Vec<Spot>) -> Option<Vec<Spot>> {
         let mut way = self.along(&corners)?;
         for _ in 0..CUTS {
             corners = Self::rounded(&corners);
@@ -168,17 +217,76 @@ impl<'a, F: Fn(Spot) -> bool> Field<'a, F> {
         all
     }
 
-    /// The knots of the shortest way, the two ends with them.
-    fn knots(&mut self, from: Spot, to: Spot) -> Option<Vec<Spot>> {
-        let knot = |p: Spot| (p.0 - p.0.rem_euclid(KNOT), p.1 - p.1.rem_euclid(KNOT));
-        let near = |field: &Self, p: Spot| {
-            let first = knot(p);
-            let by = [(0, 0), (KNOT, 0), (0, KNOT), (KNOT, KNOT)];
-            by.map(|by| plus(first, by))
-                .into_iter()
-                .find(|&k| field.sees(p, k))
+    /// The knot nearest to `p`, of those with `net` pixels from one to the next, that `sees`
+    /// says can be reached.
+    fn near(net: i32, p: Spot, sees: impl Fn(Spot) -> bool) -> Option<Spot> {
+        let first = (p.0 - p.0.rem_euclid(net), p.1 - p.1.rem_euclid(net));
+        let by = [(0, 0), (net, 0), (0, net), (net, net)];
+        by.map(|by| plus(first, by)).into_iter().find(|&k| sees(k))
+    }
+
+    /// The knots a step from `at` on the net, those straight on from it first. None is past the
+    /// corner of anything: what is in the way of a skater is wider than a step, so nothing lies
+    /// between two of them either.
+    fn onward(&mut self, net: i32, at: Spot) -> [Option<Spot>; 8] {
+        let step = |(x, y): Spot| (at.0 + x * net, at.1 + y * net);
+        let mut sides = [None; 4];
+        for (side, by) in sides.iter_mut().zip(SIDES) {
+            *side = Some(step(by)).filter(|&p| self.open(p));
+        }
+        let [right, left, down, up] = sides;
+        let mut corner = |a: Option<Spot>, b: Option<Spot>| {
+            let p = (a?.0, b?.1);
+            self.open(p).then_some(p)
         };
-        let (start, end) = (near(self, from)?, near(self, to)?);
+        let corners = [
+            corner(right, down),
+            corner(left, down),
+            corner(right, up),
+            corner(left, up),
+        ];
+        let [a, b, c, d] = corners;
+        [right, left, down, up, a, b, c, d]
+    }
+
+    /// Whether `a` and `b` are known to be on two pieces of ice with no way between them.
+    pub fn apart(&self, a: Spot, b: Spot) -> bool {
+        let [a, b] = [a, b].map(|p| Self::near(KNOTS[1], p, |k| self.sees(p, k)));
+        let on = |piece: &Piece, p: Option<Spot>| p.is_some_and(|p| piece.knots.contains(&p));
+        let mut pieces = self.pieces.iter().filter(|piece| piece.whole);
+        pieces.any(|piece| on(piece, a) != on(piece, b))
+    }
+
+    /// Finds the piece of ice that `from` is on, or as much of it as [`LARGE`] allows, and
+    /// returns the knot of it beside `from`.
+    fn explore(&mut self, from: Spot) -> Option<Spot> {
+        let net = KNOTS[1];
+        let start = Self::near(net, from, |k| self.sees(from, k))?;
+        if self.pieces.iter().any(|p| p.knots.contains(&start)) {
+            return Some(start);
+        }
+        let mut knots = HashSet::from([start]);
+        let mut left = VecDeque::from([start]);
+        while let Some(at) = left.pop_front().filter(|_| knots.len() < LARGE) {
+            // Where there is a way to a corner, there is one by a side of it.
+            for (x, y) in SIDES {
+                let on = (at.0 + x * net, at.1 + y * net);
+                if self.open(on) && knots.insert(on) {
+                    left.push_back(on);
+                }
+            }
+        }
+        let whole = knots.len() < LARGE;
+        self.pieces.push(Piece { knots, whole });
+        Some(start)
+    }
+
+    /// The knots of the shortest way over the net with `net` pixels from knot to knot, the two
+    /// ends with them.
+    fn knots(&mut self, net: i32, from: Spot, to: Spot) -> Option<Vec<Spot>> {
+        // A line and the same one drawn back may lie a pixel apart.
+        let start = Self::near(net, from, |k| self.sees(from, k))?;
+        let end = Self::near(net, to, |k| self.sees(k, to))?;
         let x = from.0.min(to.0) - ROUND..=from.0.max(to.0) + ROUND;
         let y = from.1.min(to.1) - ROUND..=from.1.max(to.1) + ROUND;
         let left = |p: Spot| {
@@ -203,11 +311,11 @@ impl<'a, F: Fn(Spot) -> bool> Field<'a, F> {
             if sum > walked + left(at) {
                 continue;
             }
-            for (dx, dy) in ROSE {
-                let on = (at.0 + dx * KNOT, at.1 + dy * KNOT);
-                let far = walked + KNOT * if dx != 0 && dy != 0 { 14 } else { 10 };
+            for on in self.onward(net, at).into_iter().flatten() {
+                let slant = on.0 != at.0 && on.1 != at.1;
+                let far = walked + net * if slant { 14 } else { 10 };
                 let better = came.get(&on).is_none_or(|c| far < c.0);
-                if better && x.contains(&on.0) && y.contains(&on.1) && self.open(on) {
+                if better && x.contains(&on.0) && y.contains(&on.1) {
                     came.insert(on, (far, at));
                     heap.push(Reverse((far + left(on), on)));
                 }

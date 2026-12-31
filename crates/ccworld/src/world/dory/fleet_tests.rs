@@ -84,3 +84,21 @@ fn the_fleet_cap_goes_to_the_lowest_keys_whatever_the_slice_order() {
     );
     assert_eq!(keyed.iter().filter(|k| k.1).count(), FLEET_DORIES);
 }
+
+#[test]
+fn a_crew_is_in_use_up_to_its_last_dory_that_is_not_aboard() {
+    let mut crews = Crews::new();
+    assert_eq!(crews.in_use(7), 0);
+    let mut in_use = |subagents, t_ms| {
+        crews.advance(&mut [ship(subagents, 7)], t_ms);
+        (crews.in_use(7), crews.in_use(8))
+    };
+    assert_eq!(in_use(0, 0), (0, 0));
+    assert_eq!(in_use(2, 200), (2, 0));
+    // Two row home while two others leave: all four are on the water.
+    assert_eq!(in_use(2, 5_000), (2, 0));
+    assert_eq!(in_use(0, 5_200), (2, 0));
+    assert_eq!(in_use(2, 5_400), (4, 0));
+    assert_eq!(in_use(0, 10_000), (4, 0));
+    assert_eq!(in_use(0, 15_000), (0, 0));
+}

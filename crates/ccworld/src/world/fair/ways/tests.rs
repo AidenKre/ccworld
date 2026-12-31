@@ -185,30 +185,68 @@ fn a_wall_across_the_ice_keeps_the_skaters_on_their_side() {
     assert!(sides[0] >= 2 && sides[1] >= 2, "{sides:?}");
 }
 
-#[test]
-fn a_tent_alone_on_its_ice_has_no_skaters() {
-    let tents = [((40, 60), 0), ((40, 120), 1), ((300, 60), 5)];
-    let view = View::sized(204, 60);
-    let water = Water::for_view(&view);
-    // All round the third tent and the ice before it.
+/// Two tents with free ice between them, and one with a wall all round it and the ice before
+/// it, whose sides are at `left` and `right`.
+fn walled(left: i32, right: i32) -> Harbour {
     let side = |x0, y0, x1, y1| Rect { x0, y0, x1, y1 };
-    let taken = [
-        side(280, 40, 292, 100),
-        side(324, 40, 330, 100),
-        side(280, 40, 330, 50),
-        side(280, 90, 330, 100),
+    let mut harbour = Harbour::new((204, 60), Vec::new());
+    harbour.tents = vec![((40, 60), 0), ((40, 120), 1), ((300, 60), 5)];
+    harbour.taken = vec![
+        side(left - 20, 30, left, 110),
+        side(right, 30, right + 20, 110),
+        side(left, 30, right, 50),
+        side(left, 90, right, 110),
     ];
-    let ice = Ice {
-        water: &water,
-        taken: &taken,
-    };
-    let ways = Ways::find(ice, &tents);
+    harbour
+}
+
+#[test]
+fn a_tent_with_no_way_to_another_has_its_skaters_go_out_over_its_own_ice() {
+    let harbour = walled(284, 332);
+    let ways = harbour.ways();
+    assert_eq!(ways.open(vec![5, 0, 1]), [5, 0, 1]);
+    let round = ways.round(0, &[5], 0, STEPS);
+    harbour.check(&round, 3);
+    assert_eq!(round[0], (306, 77));
+    assert!(round.len() > STEPS / 2, "{}", round.len());
+    assert!(round.iter().all(|p| (288..=329).contains(&p.0)));
+    let sides = [290, 325].map(|x| round.iter().any(|p| (p.0 - x).abs() <= 4));
+    assert_eq!(sides, [true, true]);
+    // With another to go to, they go there.
+    let away = ways.round(0, &[0, 1], 0, STEPS);
+    let halts = [83, 143].map(|y| away.iter().any(|p| p.1 == y && (40..=54).contains(&p.0)));
+    assert_eq!(halts, [true, true]);
+}
+
+#[test]
+fn a_tent_with_no_ice_to_go_on_has_no_skaters() {
+    let ways = walled(297, 317).ways();
     assert_eq!(ways.open(vec![5, 0, 1]), [0, 1]);
     assert_eq!(ways.round(0, &[5], 0, STEPS), []);
     assert_eq!(ways.round(0, &[], 0, STEPS), []);
     assert_eq!(ways.round(0, &[0, 1], 0, 20), [], "no time to go anywhere");
     assert_eq!(Ways::default().round(0, &[0], 0, STEPS), []);
     assert_eq!(Ways::default().open(vec![0, 3]), []);
+}
+
+#[test]
+fn where_the_next_tent_is_cut_off_the_way_leads_to_the_one_beyond() {
+    let mut harbour = walled(284, 332);
+    harbour.tents.push(((300, 140), 6));
+    harbour.tents[0].1 = 7;
+    harbour.tents[1].1 = 4;
+    let ways = harbour.ways();
+    // The fifth place, between the fourth and the sixth, is the one behind walls.
+    let leads = |stand: Stand| {
+        ways.onward(stand)
+            .filter(|on| !on.turned)
+            .map(|on| on.to.place().0)
+    };
+    assert!(leads(Stand::Door(4, 0)).count() > 0);
+    assert!(leads(Stand::Door(4, 0)).all(|n| n == 6));
+    assert!(leads(Stand::Door(6, 1)).count() > 0);
+    assert!(leads(Stand::Door(6, 1)).all(|n| n == 4));
+    assert!(leads(Stand::Door(5, 0)).all(|n| n == 5));
 }
 
 #[test]

@@ -115,7 +115,7 @@ impl Shown {
         input: &ComposeInput,
     ) {
         self.meet(scene, ships, input);
-        self.pitch(scene, ships.0, input);
+        self.pitch(scene, ships, input);
     }
 
     /// Takes the pictures of the owls and the skaters out at `input`'s moment over what `scene`

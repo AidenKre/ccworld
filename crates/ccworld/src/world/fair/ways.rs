@@ -1,7 +1,8 @@
 //! The ways of the skaters over the ice, and the lanterns that join the tents: curves from
 //! tent to tent round the oval, now outside a tent and now inside the next, with a halt before
 //! a door here and there. Where something is in the way a skater goes round it from halt to
-//! halt, and where there is no way at all turns back.
+//! halt, where there is no way to the next tent goes to one beyond it or turns back, and from a
+//! tent with no way to any other goes out over the ice about it and home again.
 //!
 //! Must not know: the time, how a tent or a skater is painted, what takes the places it is told
 //! are taken.
@@ -10,7 +11,7 @@ use crate::world::extent::Rect;
 use crate::world::fixed::{Fx, fx, line_points, mul, round};
 
 use super::MAX_TENTS;
-use super::ground::{Ice, Spot, Tent, plus};
+use super::ground::{HALTS, Ice, Spot, Tent, plus};
 use super::lane::{Field, Mark, curve, unit};
 use super::sprite::REACH;
 
@@ -19,9 +20,6 @@ mod tests;
 
 /// The doorstep of a tent from its top left: where a skater's feet stand coming out.
 const DOORSTEP: Spot = (6, 17);
-/// Where a skater halts before a tent, from its top left, by the way round the oval: clear of
-/// the tent, and beside one who goes the other way.
-const HALTS: [Spot; 2] = [(2, 23), (12, 23)];
 /// The pixels of a tent no skater passes over: its cloth, its lantern and the post.
 const CLOTH: Spot = (16, 16);
 /// The middle of a tent from its top left, for the feet of a skater who goes round it.
@@ -96,21 +94,26 @@ impl Stand {
 pub struct Ways {
     /// The doorstep of the tent of each place.
     steps: [Option<Spot>; MAX_TENTS],
-    /// From each stand on to passing the next tent and to its door.
+    /// From each stand on to passing the next tent that can be reached and to its door.
     legs: Vec<[Option<Leg>; 2]>,
 }
 
 /// The place after `n` going `turn` that has a tent in `at`, not `n` itself.
 fn next(at: &[Option<Spot>], n: usize, turn: Turn) -> Option<usize> {
-    let after = |far| {
+    after(at, n, turn).next()
+}
+
+/// The places after `n` going `turn` that have a tent in `at`, the nearest first.
+fn after(at: &[Option<Spot>], n: usize, turn: Turn) -> impl Iterator<Item = usize> {
+    let on = move |far| {
         if turn == 0 {
             n + far
         } else {
             n + MAX_TENTS - far
         }
     };
-    let mut all = (1..MAX_TENTS).map(|far| after(far) % MAX_TENTS);
-    all.find(|&k| at[k].is_some())
+    let all = (1..MAX_TENTS).map(move |far| on(far) % MAX_TENTS);
+    all.filter(|&k| at[k].is_some())
 }
 
 impl Ways {
@@ -138,24 +141,42 @@ impl Ways {
         let halt = |n: usize, turn: Turn| at[n].map(|a| (plus(a, HALTS[turn]), (0, 0)));
         let legs = (0..STANDS).map(Stand::of).map(|stand| {
             let (n, turn) = stand.place();
-            let Some(on) = next(&at, n, turn) else {
-                return [None, None];
-            };
             let from = match stand {
                 Stand::Door(..) => halt(n, turn),
                 Stand::Pass(..) => passes[n][turn],
             };
-            let [by, mut to] = [passes[on][turn], halt(on, turn)]
-                .map(|to| from.zip(to).and_then(|(a, b)| curve(a, b, &clear)));
-            // Only from halt to halt: past a tent it would turn off sharply.
-            if to.is_none() && stand.halts() {
-                let ends = from.zip(halt(on, turn));
-                to = ends.and_then(|(a, b)| field.detour(a.0, b.0));
-            }
-            [by, to].map(|leg| Some((on, leg?)))
+            let mut legs = |on: usize| {
+                let ends = from.zip(halt(on, turn))?;
+                if field.apart(ends.0.0, ends.1.0) {
+                    return None;
+                }
+                let [by, mut to] = [passes[on][turn], halt(on, turn)]
+                    .map(|to| from.zip(to).and_then(|(a, b)| curve(a, b, &clear)));
+                // Only from halt to halt: past a tent it would turn off sharply.
+                if to.is_none() && stand.halts() {
+                    to = field.detour(ends.0.0, ends.1.0);
+                }
+                let any = by.is_some() || to.is_some();
+                any.then(|| [by, to].map(|leg| Some((on, leg?))))
+            };
+            // Where none leads to the next tent, one may lead to a tent beyond it.
+            let on = after(&at, n, turn).find_map(&mut legs);
+            on.unwrap_or([None, None])
         });
+        let mut legs: Vec<[Option<Leg>; 2]> = legs.collect();
+        // A tent that has no way to another: out over its own ice and back.
+        for n in (0..MAX_TENTS).filter(|&n| at[n].is_some()) {
+            let doors = [0, 1].map(|turn| Stand::Door(n, turn).index());
+            if doors.iter().any(|&i| legs[i].iter().any(Option::is_some)) {
+                continue;
+            }
+            for (i, turn) in doors.into_iter().zip([0, 1]) {
+                let way = halt(n, turn).and_then(|from| field.outing(from.0));
+                legs[i][1] = way.map(|way| (n, way));
+            }
+        }
         Ways {
-            legs: legs.collect(),
+            legs,
             steps: at.map(|a| a.map(|a| plus(a, DOORSTEP))),
         }
     }

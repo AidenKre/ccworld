@@ -2,6 +2,8 @@
 //! and a wild clock find it as it should be, and that nothing it paints is on a ship, on text
 //! or on open water in any window.
 
+mod crowds;
+
 use std::path::PathBuf;
 
 use ccworld_term::diff::diff;

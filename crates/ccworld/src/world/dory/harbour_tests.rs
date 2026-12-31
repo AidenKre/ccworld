@@ -6,10 +6,13 @@ use super::super::canvas::Canvas;
 use super::super::effects::ShipFx;
 use super::super::fleet_draw::{DrawnShip, ShipDraw, paint_fleet};
 use super::super::geo::View;
-use super::super::layout::{ANCHORAGE, PIER, Slot};
+use super::super::layout::{ANCHORAGE, FISHING, PIER, Slot};
 use super::super::ship::{Rig, Sails, ShipLook};
 use super::water_tests::{picture_cover, water};
-use super::{Crew, DRIFT_STEP_MS, DoryPhase, MAX_DORIES, ROW, SWAY_MS, dory_box, paint_dories};
+use super::{
+    Crew, DRIFT_STEP_MS, DoryPhase, FLEET_DORIES, MAX_DORIES, ROW, SWAY_MS, dory_box, dory_size,
+    dory_waters, paint_dories, place_dories, sprite,
+};
 
 /// A ship of `rig` lying at `slot`, facing the other way when `mirror`, with every dory in
 /// `phase`.
@@ -122,4 +125,37 @@ fn no_dory_pixel_lies_on_land_or_harbour_works_at_any_berth_at_any_moment() {
         faults.len(),
         &faults[..faults.len().min(8)]
     );
+}
+
+#[test]
+fn the_first_dories_of_a_ship_never_leave_their_waters_and_their_glow_stays_there() {
+    for view in [View::new(1), View::sized(204, 60)] {
+        let water = water(&view);
+        let mut c = Canvas::new(view.w, view.h);
+        for (n, slot) in FISHING.iter().take(6).enumerate() {
+            let key = u64::try_from(n).unwrap() + 3;
+            let rig = [Rig::Ship, Rig::Brig, Rig::Sloop][n % 3];
+            let aboard = moored(rig, *slot, false, key, DoryPhase::Aboard);
+            let drawn = paint_fleet(&mut c, &view, std::slice::from_ref(&aboard), 0)[0];
+            assert_eq!(dory_waters(&view, &water, &aboard, 0), None);
+            for count in [2, FLEET_DORIES] {
+                let all = dory_waters(&view, &water, &aboard, count).unwrap();
+                // Two fish close by on either side, and nobody needs more for them.
+                let middle = view.to_screen(slot.x, slot.y).0;
+                let reach = (all.x1 - middle).max(middle - all.x0);
+                assert!(count > 2 || reach <= 28 * view.k + 14, "slot {n}: {reach}");
+                for (phase, ms) in trip() {
+                    let ship = moored(rig, *slot, false, key, phase);
+                    let t = i32::try_from(ms * 256 / 1000).unwrap();
+                    for dory in &place_dories(&view, &water, &ship, &drawn, t)[..count] {
+                        let glow = sprite::glow_reach(dory_size(&view));
+                        let (x0, y0, x1, y1) = dory_box(&view, dory.at);
+                        let inside = all.x0 <= x0 - glow && x1 + glow <= all.x1;
+                        let level = all.y0 <= y0 && y1 <= all.y1;
+                        assert!(inside && level, "slot {n} {phase:?} {ms}: {dory:?} {all:?}");
+                    }
+                }
+            }
+        }
+    }
 }

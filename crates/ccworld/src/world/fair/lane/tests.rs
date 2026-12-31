@@ -100,3 +100,48 @@ fn a_way_round_has_its_corners_cut_off() {
         assert!(ab.0 * bc.0 + ab.1 * bc.1 > 0, "{a:?} {b:?} {c:?}");
     }
 }
+
+#[test]
+fn a_way_round_finds_a_gap_between_the_knots_of_the_wide_net() {
+    let clear = |p: Spot| p.0 < 40 || p.0 > 60 || p.1 == 30;
+    let way = Field::new(&clear).detour((1, 3), (98, 2)).unwrap();
+    whole((1, 3), (98, 2), &way, &clear);
+}
+
+#[test]
+fn two_pieces_of_ice_are_apart_once_a_way_was_looked_for() {
+    // A small room with a wall round it, in ice without an end.
+    let wall = |p: Spot| p.0.abs().max(p.1.abs());
+    let clear = |p: Spot| !(40..=50).contains(&wall(p));
+    let (inside, corner, outside) = ((0, 0), (30, -30), (90, 0));
+    let mut field = Field::new(&clear);
+    assert!(!field.apart(inside, outside), "not known yet");
+    assert_eq!(field.detour(outside, inside), None);
+    assert!(field.apart(inside, outside) && field.apart(outside, corner));
+    assert!(!field.apart(inside, corner));
+    assert!(!field.apart(outside, (-90, 7)));
+    assert!(field.detour(inside, corner).is_some());
+    // More ice than is looked at is never taken for a piece that ends there.
+    assert!(!field.apart(outside, (4_000, 0)));
+}
+
+#[test]
+fn an_outing_goes_out_to_two_sides_and_comes_back() {
+    let clear = |p: Spot| (0..=200).contains(&p.0) && (0..=30).contains(&p.1);
+    let from = (100, 15);
+    let way = Field::new(&clear).outing(from).unwrap();
+    whole(from, from, &way, &clear);
+    let across = way.iter().map(|p| p.0);
+    let (least, most) = (across.clone().min().unwrap(), across.max().unwrap());
+    assert!((40..=64).contains(&least), "{least}");
+    assert!((136..=160).contains(&most), "{most}");
+    assert!((150..240).contains(&way.len()), "{}", way.len());
+    assert_eq!(
+        Field::new(&clear).outing(from).unwrap(),
+        way,
+        "the same again"
+    );
+    let small = |p: Spot| p.0.abs() <= 12 && p.1.abs() <= 8;
+    assert_eq!(Field::new(&small).outing((0, 0)), None);
+    assert_eq!(Field::new(&|_: Spot| false).outing((0, 0)), None);
+}
