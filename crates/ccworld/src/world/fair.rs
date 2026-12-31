@@ -86,11 +86,6 @@ impl Season {
         usize::try_from(halves).map_or(MAX_TENTS, |n| n.min(MAX_TENTS))
     }
 
-    /// How many skaters are at the fair: four beside a single tent, six beside three or more.
-    fn skaters(self) -> usize {
-        (self.tents() + 3).min(MAX_SKATERS)
-    }
-
     /// The step of their visit the skaters are at; `None` between two visits, and through one
     /// that the end of the fair would cut short.
     fn step(self) -> Option<usize> {
@@ -134,6 +129,12 @@ struct Round {
     late: usize,
     /// Where the skater is at each step from then on.
     spots: Vec<Spot>,
+}
+
+/// How many skaters come out while `stay` tents stand to the end of their visit: four beside a
+/// single one, six beside three or more. They all stay, also when a tent comes down meanwhile.
+fn skaters_at(stay: usize) -> usize {
+    (stay + 3).min(MAX_SKATERS)
 }
 
 /// What a set of rounds is for: the tents that stand to the end of the visit, and its number.
@@ -198,7 +199,7 @@ impl Fair {
             self.rounds = Some((visit, self.rounds_of(visit)));
         }
         let rounds = self.rounds.iter().flat_map(|r| &r.1);
-        let mut out: Vec<(Spot, Look)> = (0..season.skaters())
+        let mut out: Vec<(Spot, Look)> = (0..)
             .zip(rounds)
             .filter_map(|(who, round)| {
                 let step = step.checked_sub(round.late)?;
@@ -225,7 +226,7 @@ impl Fair {
             let spots = self.ways.round(who, &doors, number, steps);
             Round { late, spots }
         };
-        (0..MAX_SKATERS).map(round).collect()
+        (0..skaters_at(stay)).map(round).collect()
     }
 
     /// The picture of `look` with its feet at `at`, `place` skaters behind it.

@@ -75,14 +75,26 @@ fn a_tent_stands_for_each_half_hour_begun_and_never_more_than_eight() {
 
 #[test]
 fn four_to_six_skaters_are_out_by_the_tents_that_stand() {
-    let at = |stand: u64| {
-        Season {
-            open_ms: 0,
-            left_ms: stand * TENT_MS,
-        }
-        .skaters()
-    };
-    assert_eq!([1, 2, 3, 4, 8].map(at), [4, 5, 6, 6, 6]);
+    assert_eq!([1, 2, 3, 4, 8].map(skaters_at), [4, 5, 6, 6, 6]);
+}
+
+#[test]
+fn no_skater_goes_or_comes_when_a_tent_falls_in_the_middle_of_a_visit() {
+    let mut fair = open_fair();
+    for stand in 1..8 {
+        // Two minutes into a visit, just before the tent falls and just after.
+        let mut out = |left_ms| {
+            let open_ms = 2 * MINUTE;
+            let pieces = fair.skaters(Season { open_ms, left_ms });
+            let mut all: Vec<_> = pieces.iter().map(|p| (p.key.1, p.foot)).collect();
+            all.sort_unstable();
+            all
+        };
+        let left_ms = stand * TENT_MS;
+        let before = out(left_ms + 1);
+        assert_eq!(before.len(), skaters_at(usize::try_from(stand).unwrap()));
+        assert_eq!(out(left_ms), before, "{stand}");
+    }
 }
 
 #[test]
@@ -202,10 +214,10 @@ fn a_whole_visit_begins_and_ends_at_the_doors_of_tents() {
 
 #[test]
 fn skaters_from_one_tent_come_out_well_apart_and_go_in_there() {
-    let mut fair = open_fair();
+    let fair = open_fair();
     let rounds = fair.rounds_of((1, 0));
     let late: Vec<usize> = rounds.iter().map(|r| r.late).collect();
-    assert_eq!(late, [0, 65, 130, 195, 260, 325]);
+    assert_eq!(late, [0, 65, 130, 195]);
     let door = plus(fair.tents[0].0, (6, 17));
     for round in &rounds {
         assert_eq!((round.spots[0], round.spots.last()), (door, Some(&door)));
@@ -217,12 +229,6 @@ fn skaters_from_one_tent_come_out_well_apart_and_go_in_there() {
     let first = |number| fair.rounds_of((8, number))[0].spots[0];
     assert_ne!(first(0), first(1));
     assert_eq!(fair.rounds_of((0, 0))[0].spots, []);
-    // With one tent left there are four of them.
-    let season = Season {
-        open_ms: MINUTE,
-        left_ms: TENT_MS,
-    };
-    assert_eq!(fair.skaters(season).len(), 4);
 }
 
 #[test]
