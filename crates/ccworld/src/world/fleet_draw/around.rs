@@ -1,11 +1,10 @@
 //! What a ship draws round its hull on the water: the shadow, the reflection, the wake, the
-//! anchor cable, the scrap of net and the lanterns' glow.
+//! anchor cable and the lanterns' glow.
 //!
 //! Must not know: sessions, files, cells.
 
 use ccworld_term::Rgb;
 
-use super::super::scrap::paint_scrap;
 use super::{BOW_FOAM, Canvas, FOAM, FOAM_DARK, Placed, SHADOW, View, fx};
 
 /// The anchor cable.
@@ -78,16 +77,6 @@ pub(super) fn cable(canvas: &mut Canvas, view: &View, placed: &Placed) {
         bow + reach
     };
     canvas.line((bow, placed.wl - 2), (end, placed.wl + reach), CABLE, 179);
-}
-
-/// The scrap of net at the stern, with corks of colour `corks`, if there is one. It lies behind
-/// the ship: no pixel of the sprite is covered.
-pub(super) fn scrap(canvas: &mut Canvas, view: &View, placed: &Placed, corks: Option<Rgb>) {
-    let Some(corks) = corks else { return };
-    let (x, top) = (placed.x, placed.top());
-    let ship = |px: i32, py: i32| placed.sprite.get(px - x, py - top).is_some();
-    let (stern, dir) = placed.stern();
-    paint_scrap(canvas, view.k, (stern, placed.wl), dir, corks, &ship);
 }
 
 /// Lantern light: gold at the masthead, amber elsewhere.

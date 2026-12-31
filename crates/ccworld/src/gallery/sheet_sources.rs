@@ -130,13 +130,6 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
             COMPOSE,
         ],
         "limp-sails-close" => &["gallery/limp.rs:close", FLEET, "world/ship/slack.rs:hang"],
-        "crossed-nets" => &[
-            "gallery/nets.rs:harbour",
-            "ui/fx.rs:FxClock::ship_fx",
-            "world/scrap.rs:paint_scrap",
-            COMPOSE,
-        ],
-        "crossed-nets-close" => &["gallery/nets.rs:close", FLEET, "world/scrap.rs:paint_scrap"],
         "scene-tick" => &["gallery/scene.rs:tick", "world/scene.rs:Scene::paint"],
         "scene-alarm" => &[
             "gallery/scene.rs:alarm",

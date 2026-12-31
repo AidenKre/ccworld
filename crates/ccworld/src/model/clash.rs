@@ -1,17 +1,16 @@
 //! Which live sessions edited the same file of late: the newest edits of each, and for each
 //! session the one clash its panel names. It works when an edit arrives, a session comes or
-//! goes, or a clash runs out, never for a frame.
+//! goes, or a named clash runs out, never for a frame.
 //!
 //! Must not know: files, pixels, the terminal, the UI.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::events::EventLine;
 use crate::events::name::HookEvent;
 use crate::model::types::Clash;
 
-mod tangle;
 #[cfg(test)]
 mod tests;
 
@@ -51,8 +50,6 @@ pub(super) struct Clashes {
     found: BTreeMap<String, Clash>,
     /// The sessions `found` was worked out for.
     among: Vec<String>,
-    /// When the first of all the clashes, named or not, runs out.
-    ends_ms: Option<u64>,
     /// An edit arrived since `found` was worked out.
     stale: bool,
 }
@@ -74,30 +71,17 @@ impl Clashes {
     /// can clash) changed, or one of them ran out.
     pub(super) fn settle<'a>(&mut self, now_ms: u64, live: impl Iterator<Item = &'a str> + Clone) {
         let same = self.among.iter().map(String::as_str).eq(live.clone());
-        let ran_out = self.ends_ms.is_some_and(|end| now_ms >= end);
+        let ran_out = self.found.values().any(|c| now_ms >= c.until_ms);
         if same && !self.stale && !ran_out {
             return;
         }
         self.stale = false;
         self.among = live.map(str::to_owned).collect();
-        self.ends_ms = None;
-        let mut found = BTreeMap::new();
-        let mut met = BTreeMap::new();
-        for id in &self.among {
-            let clashes = self.all_of(id, now_ms);
-            let end = clashes.iter().map(|c| c.until_ms).min();
-            self.ends_ms = self.ends_ms.into_iter().chain(end).min();
-            let others: BTreeSet<String> = clashes.iter().map(|c| c.other.clone()).collect();
-            let named = clashes
-                .into_iter()
-                .min_by_key(|c| rank(c.weak, c.at_ms, c.until_ms));
-            if let Some(named) = named {
-                found.insert(id.clone(), named);
-                met.insert(id.clone(), others);
-            }
-        }
-        tangle::number(&self.found, &met, &mut found);
-        self.found = found;
+        self.found = self
+            .among
+            .iter()
+            .filter_map(|id| Some((id.clone(), self.strongest(id, now_ms)?)))
+            .collect();
     }
 
     /// How many different files session `id` edited since `since_ms`, and whether it may have
@@ -123,43 +107,39 @@ impl Clashes {
             .collect()
     }
 
-    /// The clash of session `id` with each session of `among` it clashes with, in their order.
-    /// Their tangles are not worked out yet.
-    fn all_of(&self, id: &str, now_ms: u64) -> Vec<Clash> {
-        let others = self.among.iter().filter(|other| *other != id);
-        others
-            .filter_map(|other| self.between(id, other, now_ms))
-            .collect()
-    }
-
-    /// The clash session `id` is told of with `other`: the first by [`rank`] of their edits.
-    fn between(&self, id: &str, other: &str, now_ms: u64) -> Option<Clash> {
+    /// The clash of session `id` to name: a same file before the same place in another
+    /// worktree, then the other session's newest edit.
+    fn strongest(&self, id: &str, now_ms: u64) -> Option<Clash> {
         let fresh = |e: &&Edit| now_ms < e.at_ms.saturating_add(CLASH_MS);
         let mine: Vec<&Edit> = self.edits.get(id)?.iter().filter(fresh).collect();
-        let theirs = self.edits.get(other)?.iter().filter(fresh);
-        let clashes = theirs.flat_map(|theirs| {
-            mine.iter().filter_map(move |own| {
-                let until_ms = own.at_ms.min(theirs.at_ms).saturating_add(CLASH_MS);
-                Some((met(own, theirs)?, theirs, until_ms))
-            })
-        });
-        let (weak, theirs, until_ms) =
-            clashes.min_by_key(|(weak, theirs, until_ms)| rank(*weak, theirs.at_ms, *until_ms))?;
-        Some(Clash {
-            other: other.to_owned(),
-            file: theirs.name.to_string(),
-            at_ms: theirs.at_ms,
-            until_ms,
-            weak,
-            tangle: 0,
-        })
+        let others = self.among.iter().filter(|other| *other != id);
+        let mut best: Option<((bool, Reverse<u64>), Clash)> = None;
+        for other in others {
+            for theirs in self.edits.get(other).into_iter().flatten().filter(fresh) {
+                for own in &mine {
+                    let Some(weak) = met(own, theirs) else {
+                        continue;
+                    };
+                    let rank = (weak, Reverse(theirs.at_ms));
+                    let until_ms = own.at_ms.min(theirs.at_ms).saturating_add(CLASH_MS);
+                    let better = best.as_ref().is_none_or(|(held, c)| {
+                        rank < *held || (rank == *held && until_ms > c.until_ms)
+                    });
+                    if better {
+                        let clash = Clash {
+                            other: other.clone(),
+                            file: theirs.name.to_string(),
+                            at_ms: theirs.at_ms,
+                            until_ms,
+                            weak,
+                        };
+                        best = Some((rank, clash));
+                    }
+                }
+            }
+        }
+        best.map(|(_, clash)| clash)
     }
-}
-
-/// What orders the clashes of a session, the one to name first: a same file before the same
-/// place in another worktree, then the other session's newest edit, then the longest to hold.
-fn rank(weak: bool, at_ms: u64, until_ms: u64) -> (bool, Reverse<u64>, Reverse<u64>) {
-    (weak, Reverse(at_ms), Reverse(until_ms))
 }
 
 /// Whether two sessions' edits clash, and if so whether only weakly: in two worktrees.

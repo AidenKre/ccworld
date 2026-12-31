@@ -1,11 +1,9 @@
 //! Two sessions that edit one file are told of each other in the panel, and nobody else is.
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ccworld::world::scrap;
-use ccworld_term::{Key, Rgb};
+use ccworld_term::Key;
 
 use super::world::{PANEL_ROW, SID, World, sid, start};
 
@@ -106,35 +104,4 @@ fn a_linked_worktree_shows_the_weak_line_but_not_for_a_lock_file() {
         told.contains("── lantern edited this in another worktree: routes.rs, "),
         "{told}"
     );
-}
-
-/// How many ships' pictures on the screen hold a pixel of `colour`.
-fn ships_with(w: &World, colour: Rgb) -> usize {
-    let solid = [colour.r, colour.g, colour.b, 255];
-    let holds = |rgba: &[u8]| rgba.as_chunks::<4>().0.contains(&solid);
-    let all = w.term.sprites.iter();
-    let ships: BTreeSet<u64> = all
-        .filter(|s| holds(&s.picture.rgba))
-        .map(|s| s.key.0)
-        .collect();
-    ships.len()
-}
-
-#[test]
-fn two_ships_that_edited_one_file_trail_nets_with_the_same_corks_until_one_leaves() {
-    let mut w = three();
-    w.term.pictures = true;
-    w.advance(6_000);
-    let cwd = Path::new("/srv/quay");
-    edits(&w, SID, cwd, "/srv/quay/routes.rs");
-    w.advance(1_000);
-    assert_eq!(ships_with(&w, scrap::corks(0)), 0, "one edit is no clash");
-    edits(&w, &sid(1), cwd, "routes.rs");
-    w.advance(1_000);
-    assert_eq!(ships_with(&w, scrap::corks(0)), 2);
-    assert_eq!(ships_with(&w, scrap::corks(1)), 0);
-    w.remove_session(42);
-    w.is_unknown();
-    w.advance(3_000);
-    assert_eq!(ships_with(&w, scrap::corks(0)), 0);
 }

@@ -94,7 +94,6 @@ fn two_sessions_on_one_file_are_both_told_and_a_third_is_not() {
             at_ms: START + MIN,
             until_ms: START + CLASH_MS,
             weak: false,
-            tangle: 0,
         }
     );
     assert_eq!(got["b"].at_ms, START);
@@ -249,83 +248,6 @@ fn a_line_that_arrives_late_does_not_turn_the_time_back() {
         vec![edit("a", START, 1, 0, "x"), edit("b", START, 1, 0, "x")],
     );
     assert_eq!(got["b"].at_ms, START + MIN);
-}
-
-/// The number of the tangle of each session told of a clash.
-fn numbers(clashes: &BTreeMap<String, Clash>) -> Vec<(String, u32)> {
-    let each = clashes.iter();
-    each.map(|(id, c)| (id.clone(), c.tangle)).collect()
-}
-
-fn of(told: &[(&str, u32)]) -> Vec<(String, u32)> {
-    told.iter().map(|&(id, n)| (id.to_owned(), n)).collect()
-}
-
-#[test]
-fn a_pair_keeps_the_number_of_its_tangle_from_poll_to_poll() {
-    let mut w = World::new(&["a", "b", "c", "d"]);
-    let first = vec![edit("a", START, 1, 0, "x"), edit("c", START, 1, 0, "x")];
-    let got = w.poll(START, first);
-    assert_eq!(numbers(&got), of(&[("a", 0), ("c", 0)]));
-    let later = START + 10 * MIN;
-    let second = vec![edit("b", later, 2, 0, "y"), edit("d", later, 2, 0, "y")];
-    let got = w.poll(later, second);
-    let both = of(&[("a", 0), ("b", 1), ("c", 0), ("d", 1)]);
-    assert_eq!(numbers(&got), both);
-    // Only the first pair's time is up.
-    let got = w.poll(START + CLASH_MS, vec![]);
-    assert_eq!(numbers(&got), of(&[("b", 1), ("d", 1)]));
-}
-
-#[test]
-fn an_edit_that_changes_who_is_named_changes_no_number() {
-    let ab = |at| vec![edit("a", at, 1, 0, "x"), edit("b", at, 1, 0, "x")];
-    let cd = |at| vec![edit("c", at, 2, 0, "y"), edit("d", at, 2, 0, "y")];
-    let bc = |at| vec![edit("b", at, 3, 0, "z"), edit("c", at, 3, 0, "z")];
-    let mut w = World::new(&["a", "b", "c", "d"]);
-    let got = w.poll(START, [ab(START), cd(START)].concat());
-    assert_eq!(numbers(&got), of(&[("a", 0), ("b", 0), ("c", 1), ("d", 1)]));
-    let one = of(&[("a", 0), ("b", 0), ("c", 0), ("d", 0)]);
-    let got = w.poll(START + MIN, bc(START + MIN));
-    assert_eq!(numbers(&got), one, "one clash joins the pairs");
-    for step in 1..6 {
-        let at = START + 2 * step * MIN;
-        let got = w.poll(at, [ab(at), cd(at)].concat());
-        assert_eq!((&*got["b"].other, &*got["c"].other), ("a", "d"));
-        assert_eq!(numbers(&got), one, "the pairs are named at {step}");
-        let got = w.poll(at + MIN, bc(at + MIN));
-        assert_eq!((&*got["b"].other, &*got["c"].other), ("c", "b"));
-        assert_eq!(numbers(&got), one, "the joining clash is named at {step}");
-    }
-}
-
-#[test]
-fn a_tangle_parts_when_the_clash_that_joined_it_is_over_though_no_panel_named_it() {
-    let mut w = World::new(&["a", "b", "c", "d"]);
-    let later = START + 10 * MIN;
-    let edits = vec![
-        edit("b", START, 3, 0, "z"),
-        edit("c", START, 3, 0, "z"),
-        edit("a", later, 1, 0, "x"),
-        edit("b", later, 1, 0, "x"),
-        edit("c", later, 2, 0, "y"),
-        edit("d", later, 2, 0, "y"),
-    ];
-    let got = w.poll(later, edits);
-    let named = [
-        ("a", "b", false),
-        ("b", "a", false),
-        ("c", "d", false),
-        ("d", "c", false),
-    ];
-    assert_eq!(told(&got), named);
-    let one = of(&[("a", 0), ("b", 0), ("c", 0), ("d", 0)]);
-    assert_eq!(numbers(&got), one);
-    let end = START + CLASH_MS;
-    assert_eq!(numbers(&w.poll(end - 1, vec![])), one);
-    let got = w.poll(end, vec![]);
-    assert_eq!(told(&got), named);
-    assert_eq!(numbers(&got), of(&[("a", 0), ("b", 0), ("c", 1), ("d", 1)]));
 }
 
 #[test]

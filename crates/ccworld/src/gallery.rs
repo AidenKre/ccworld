@@ -37,7 +37,6 @@ mod layout;
 mod lighthouse;
 mod limp;
 mod motion_sheets;
-mod nets;
 mod owl;
 mod pictures;
 #[cfg(test)]
