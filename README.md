@@ -13,7 +13,7 @@ The picture is drawn in text cells, so it runs in a terminal and needs no GUI. I
 | | |
 |---|---|
 | ![Four working ships side by side, with more fish and gulls around the ships that burn more tokens per minute.](docs/media/working.gif) | ![A lighthouse beam gliding across the water to a ship that is waiting for permission.](docs/media/blocked.gif) |
-| **Working.** Sails set and foam at the stern. Fish and gulls gather around a ship in proportion to the tokens per minute it and its subagents produce, and a dory goes out for each subagent. The keeper's subagents fly round the lighthouse as owls with lanterns, at most six. | **Blocked and asking.** A session that needs a permission, an answer or a plan approval sails to the pier. The beam lights it until you answer. |
+| **Working.** Sails set and foam at the stern. Fish and gulls gather around a ship in proportion to the tokens per minute it and its subagents produce, and a dory goes out for each subagent. The keeper's subagents fly round the lighthouse as owls with lanterns, at most six. | **Blocked and asking.** A session that needs a permission, an answer or a plan approval sails to the pier. The beam lights it until you answer. In kitty and Ghostty a man with a lantern walks out from the lighthouse to stand beside it, lights a fire once it has waited ten minutes, and walks home when you answer; at most four are out. |
 | ![One ship going through its states: out at sea under full sail, then done with a lantern at the masthead, then anchored, then flying a red flag, then frosted by the plan limit.](docs/media/done.gif) | ![A ship fires a red flare, then burns where it lies with flames and a glow on the water.](docs/media/error.gif) |
 | **Done and anchored.** A finished turn furls the sails and hangs a lantern at the masthead. An anchored ship has furled sails and no lantern. | **Error.** A failed turn fires a red flare, and the ship burns until the session works again. |
 | ![The harbour at night as the lighthouse lamp turns red and two red beams sweep round the island and the sea.](docs/media/plan-limit.gif) | ![Four thin orange brackets blinking round the selected ship and jumping from ship to ship, with the panel at the bottom naming the selected session.](docs/media/selection.gif) |
@@ -46,6 +46,10 @@ cargo install --path crates/ccworld --locked --features dev
 ```
 
 `make install` (`make install FEATURES=dev` for the dev build) installs to the same place with profile-guided optimisation, which uses slightly less CPU in a large window: it builds ccworld twice and runs the bench for a minute in between ([record 0170](docs/decisions/0170-the-release-build-is-thin-lto-and-make-install-adds-a-profile.md)).
+
+## Try it first
+
+`ccworld demo` shows a made-up harbour in the same kitty window, with nothing set up and without reading any of your files. Ships work, finish, ask for permission and catch fire, over and over. `q` quits.
 
 ## Set up
 

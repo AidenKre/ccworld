@@ -17,6 +17,7 @@ mod trace;
 mod watch;
 
 pub use keeper::{StartKeeper, keeper_line};
+pub(crate) use keys::{NOBODY_WAITS, dir_of};
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;

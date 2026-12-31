@@ -12,7 +12,7 @@ use super::fixed::{Fx, ONE, div, fx, hypot, mul};
 use super::geo::View;
 
 /// The beam's colour.
-const LIGHT: Rgb = Rgb::new(255, 238, 176);
+pub(super) const LIGHT: Rgb = Rgb::new(255, 238, 176);
 
 /// Milliseconds the beam takes to glide from one ship to the next.
 pub const GLIDE_MS: u64 = 1_000;

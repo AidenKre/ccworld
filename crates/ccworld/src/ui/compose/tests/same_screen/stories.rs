@@ -348,3 +348,41 @@ fn the_screen_holds_while_labels_move_and_go_over_the_frame_shown() {
         assert!(r.tally.held >= 18, "{size:?}: {:?}", r.tally);
     }
 }
+
+/// Men come out to four ships, stand, light their fires and go home, over a resize and a time
+/// out of sight, on a terminal that lays pictures over its cells.
+fn men_ashore(size: (u16, u16)) -> Tally {
+    let ships = |waited_s: u64| -> Vec<Session> {
+        (0..4)
+            .map(|i| session(&format!("m{i}"), &format!("m{i}"), blocked(waited_s)))
+            .collect()
+    };
+    let mut r = Rig::new(size, view(vec![]));
+    r.all(|c| c.set_pictures(true));
+    r.run(1);
+    r.view = view(ships(1));
+    r.run(60);
+    r.size = if size == SMALL { LARGE } else { SMALL };
+    r.run(2);
+    r.size = size;
+    r.view = view(ships(900));
+    r.run(8);
+    let two = r.view.ships[2..].to_vec();
+    r.view = view(two);
+    r.run(12);
+    r.hidden_for(40, |r| r.view = view(vec![]));
+    r.run(4);
+    r.tally
+}
+
+#[test]
+fn the_screen_holds_while_men_walk_the_snow() {
+    let tally = men_ashore(SMALL);
+    assert!(tally.patches >= 40, "{tally:?}");
+}
+
+#[test]
+fn the_screen_holds_while_men_walk_the_snow_where_blocks_are_taken_back() {
+    let tally = men_ashore(LARGE);
+    assert!(tally.patches >= 40 && tally.blocks >= 60, "{tally:?}");
+}

@@ -46,6 +46,9 @@ fn forget(composer: &mut Composer, size: (u16, u16)) {
         force_painted_bars: true,
         ..Composer::default()
     };
+    composer.afloat.on = was.afloat.on;
+    composer.afloat.men = was.afloat.men;
+    composer.afloat.men.cool();
 }
 
 /// What a tick's frame was composed from, for the reference of the snow frame after it.

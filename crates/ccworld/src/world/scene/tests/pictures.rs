@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::world::fleet_draw::{HULL, Piece};
+use crate::world::geo::LIGHT;
+use crate::world::wharfman::paint_prints;
 
 /// The hull's picture of the ship `key` among `pieces`.
 fn hull(pieces: &[Piece], key: u64) -> Piece {
@@ -73,4 +75,30 @@ fn the_beam_lights_the_picture_of_the_ship_it_rests_on_once_it_is_there() {
     let bright = water(&scene);
     lit(&mut scene, 1_400, None);
     assert!(bright > water(&scene) + 10, "{bright}");
+}
+
+impl Scene {
+    /// How many footprints the next `paint` presses into the snow.
+    pub(crate) fn pressed(&self) -> usize {
+        self.prints.len()
+    }
+}
+
+#[test]
+fn footprints_lie_in_the_snow_from_the_next_frame_until_they_are_taken_back() {
+    let mut scene = Scene::new(1);
+    let bare = quiet(&mut scene, 0);
+    let (x, y) = scene.view().to_screen(LIGHT.0, LIGHT.1);
+    let prints = [(x + 4, y + 2, 256), (x + 6, y + 1, 128)];
+    scene.set_prints(&prints);
+    let marked = quiet(&mut scene, 0);
+    let mut want = bare.clone();
+    paint_prints(&mut want, &prints);
+    assert_eq!(changed(&bare, &marked).len(), 2);
+    assert_eq!(changed(&want, &marked), []);
+    // The land kept from frame to frame is not marked.
+    scene.set_prints(&prints[..1]);
+    assert_eq!(changed(&bare, &quiet(&mut scene, 0)).len(), 1);
+    scene.set_prints(&[]);
+    assert_eq!(changed(&bare, &quiet(&mut scene, 0)), []);
 }
