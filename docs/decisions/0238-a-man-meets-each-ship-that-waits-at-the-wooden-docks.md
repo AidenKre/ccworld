@@ -34,11 +34,18 @@ label, the selection brackets or the ship.
   his feet, looks round or lifts the lantern, for two seconds at most. By the fire he puts the
   lantern away, turns to the fire and holds out his hands, and rubs them or stamps as rarely.
   No two men move at the same time.
-- He leaves once the ship lies at its berth, a pixel every 400 ms, and turns round where he is
-  when it is answered or gone. The fire is lit after ten minutes and burns until that ship is
+- He leaves once the ship lies at its berth and the door is free, a pixel every 400 ms, and
+  turns round where he is when it is answered or gone. The fire is lit after ten minutes and burns until that ship is
   answered, also when the wall clock steps back.
+- One man at a time is at the door, whichever wharf he belongs to: the first fourteen steps
+  of the ways lie so close that two there would be painted over each other. So of four called
+  at once the last leaves sixteen seconds after the first. A man coming home stands fourteen
+  steps off until the door is free, and keeps as far behind another of his wharf. Nobody
+  comes out while one of his wharf is on his way home. Farther out a man still passes before
+  another of his wharf who stands at his place or comes the other way.
 - Drawn for the first time, or after a time out of sight, he stands as far along his way as
-  the ship has waited, with no walk and no footprints.
+  the ship has waited, with no walk and no footprints. If two would then be at the door, the
+  second is still inside.
 - Footprints are pressed into the scene's snow, in four strengths over two minutes: a boot's two
   pixels where each boot comes down, two pixels of snow between them, the far foot's a row up.
   He sets his boots on the same prints going home. They are a clear blue: among the pines on the

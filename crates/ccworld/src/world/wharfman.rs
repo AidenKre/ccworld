@@ -7,6 +7,7 @@
 //!
 //! Must not know: sessions, files, cells, why a ship waits.
 
+mod door;
 mod grids;
 mod idle;
 mod sprite;
@@ -22,6 +23,7 @@ use super::canvas::Alpha;
 use super::cutout::cutout;
 use super::fleet_draw::Piece;
 use super::geo::{LIGHT, View};
+use door::Traffic;
 use grids::{FLAMES, WALK};
 use way::{FIRES, Ground, Spot, is_west};
 
@@ -38,9 +40,6 @@ pub const KEY: u64 = u64::MAX - 1;
 pub const SLOTS: u32 = 6;
 /// The most steps taken for one frame when the clock has jumped ahead: more than any way has.
 const CATCH_UP: u64 = 120;
-/// How many steps the man before must be from the door for the next to come out, so that two
-/// on one way are seen as two.
-const APART: usize = 11;
 /// The colour a print presses into the snow: a clear blue. A grey or a dark one is taken for the
 /// needles, trunks and rocks the ways pass between.
 const PRINT: Rgb = Rgb::new(28, 88, 222);
@@ -178,6 +177,11 @@ impl Wharfmen {
                 man.facing = outward(place);
                 man.out = true;
             }
+            for place in 0..PLACES {
+                if self.traffic(calls).crowds(place) {
+                    self.men[place].steps = 0;
+                }
+            }
         } else {
             for ago in (0..gone.min(CATCH_UP)).rev() {
                 self.step_all(calls, now - ago);
@@ -228,22 +232,27 @@ impl Wharfmen {
         men.any(|(place, man)| is_west(place) == west && man.lit.is_some())
     }
 
-    /// Moves every man one step, at step `now`: outward while his berth calls, else home.
+    /// Where the men are, and which of them `calls` leaves nobody to wait for.
+    fn traffic(&self, calls: &[Option<Call>; PLACES]) -> Traffic {
+        Traffic {
+            steps: self.men.map(|m| m.steps),
+            homeward: calls.map(|c| c.is_none()),
+        }
+    }
+
+    /// Moves every man one step, at step `now`: outward while his berth calls, else home. One
+    /// who has to let another go first stands where he is.
     fn step_all(&mut self, calls: &[Option<Call>; PLACES], now: u64) {
         let Some(ground) = &self.ground else { return };
         for place in 0..PLACES {
             let way = ground.way(place);
-            let door_free = (0..PLACES).all(|other| {
-                other == place
-                    || is_west(other) != is_west(place)
-                    || !(1..APART).contains(&self.men[other].steps)
-            });
+            let traffic = self.traffic(calls);
             let man = &mut self.men[place];
             let was = man.steps;
             man.steps = match calls[place] {
-                Some(call) if was == 0 => usize::from(call.moored && door_free),
+                Some(call) if was == 0 => usize::from(call.moored && traffic.may_leave(place)),
                 Some(_) => (was + 1).min(way.len()),
-                None => was.saturating_sub(1),
+                None => was - usize::from(was > 0 && traffic.may_return(place)),
             };
             let still = man.steps == was;
             if !still || man.walking {
@@ -316,7 +325,8 @@ impl Wharfmen {
                 all.push((west, slot, at, ground.fire_cut(at), Look::Fire(flame)));
             }
         }
-        // The nearer over the farther. Two wharves' pieces never meet, so each counts its own.
+        // The nearer over the farther. Two wharves' pieces never meet, as one man at a time is
+        // at the door, so each counts its own.
         all.sort_by_key(|p| (p.0, p.2.1));
         let mut pieces = Vec::with_capacity(all.len());
         let mut below = [0, 0];

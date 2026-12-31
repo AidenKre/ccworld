@@ -122,16 +122,20 @@ fn a_man_who_stands_looks_at_the_ship() {
 }
 
 #[test]
-fn two_men_of_one_wharf_come_out_one_after_the_other() {
+fn men_come_out_one_after_the_other_whatever_their_wharf() {
     let mut men = at_home();
-    let calls = [Some(call(1, 0)), Some(call(2, 0)), Some(call(3, 0)), None];
-    for step in 1..=60 {
+    let calls = [1, 2, 3, 4].map(|ship| Some(call(ship, 0)));
+    for step in 1..=80 {
         run(&mut men, &calls, step, step);
-        let [west, east, far, _] = steps(&men);
-        // The door of one wharf's men does not keep the other's in.
-        assert_eq!(west.min(29), east, "step {step}");
-        let behind = usize::try_from(step).unwrap().saturating_sub(10);
-        assert_eq!(far, behind.min(16), "step {step}");
+        // Each leaves when the one before him is fourteen steps out.
+        let since = |first: usize| usize::try_from(step).unwrap().saturating_sub(first);
+        let want = [
+            since(0).min(30),
+            since(13).min(29),
+            since(26).min(16),
+            since(39).min(19),
+        ];
+        assert_eq!(steps(&men), want, "step {step}");
     }
 }
 
@@ -154,19 +158,19 @@ fn after_a_time_out_of_sight_the_men_are_in_their_places_at_once() {
         &mut men,
         &[Some(call(1, 0)), Some(call(2, 0)), None, None],
         1,
-        15,
+        28,
     );
     men.settle();
     // The west ship was answered meanwhile. The clock on the wall was set back, so the east
     // one seems to have waited no time at all: its man still does not go back.
     men.walk(
         &[None, Some(call(2, 0)), None, Some(call(4, 900_000))],
-        15 * STEP_MS,
+        28 * STEP_MS,
     );
     assert_eq!(steps(&men), [0, 15, 0, 19]);
-    // It is asked for once.
-    run(&mut men, &NOBODY, 16, 16);
-    assert_eq!(steps(&men), [0, 14, 0, 18]);
+    // It is asked for once. The man behind lets the one before him go first.
+    run(&mut men, &NOBODY, 29, 29);
+    assert_eq!(steps(&men), [0, 14, 0, 19]);
 }
 
 #[test]
