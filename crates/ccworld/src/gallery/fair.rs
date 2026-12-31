@@ -43,8 +43,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 fewer each time, until the last comes down a minute before the reset and the ice \
                 breaks up.",
             check: &[
-                "the tents read as striped tents with a lantern, in a ring with even gaps, red, blue, green and blue in turn",
-                "the lanterns between them make the ring plain and do not clutter the ice",
+                "striped tents and the lanterns between them make a plain ring with even gaps, red, blue, green and blue in turn",
                 "each cut has one tent fewer, and none of the others moves",
                 "the skaters glide in long curves past the tents, halt at a door now and then, face the way they go, and are gone when the visit is over",
                 "the bare ice is seen for a moment before it breaks up, never a tent on open water",
