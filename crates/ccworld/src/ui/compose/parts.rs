@@ -7,15 +7,23 @@ use super::frames::{CELL_H, CELL_W, Trace};
 use super::{ICE_TEXT_ALPHA, ISLAND_TEXT_ALPHA, SHADE, tone_rgb};
 use crate::model::types::FleetView;
 use crate::render::octant::TextCell;
+use crate::ui::cold::chill;
 use crate::ui::hud::answer_lines;
 use crate::ui::labels::{RESERVED, TextGrid};
 use crate::ui::marker::{Marker, Phase};
-use crate::ui::ships::Placed;
+use crate::ui::ships::{Placed, slacken};
 use crate::world::canvas::Canvas;
 use crate::world::dory::Crews;
 use crate::world::extent::Rect;
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use crate::world::geo::View;
+
+/// Gives the ships of `placed` the looks that come with time alone, as of `now_ms` on the wall
+/// clock: the ice of a cache going cold and the slack sails of a quiet session.
+pub(super) fn by_the_clock(placed: &mut [Placed], view: &FleetView, now_ms: u64) {
+    chill(placed, view, now_ms);
+    slacken(placed, view, now_ms);
+}
 
 /// The ships the scene draws, `placed` then `ghosts`, with their dories at `t_ms`. Ghosts go
 /// last, so the boxes the scene returns start with `placed`'s, in order. A ghost is marked

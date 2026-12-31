@@ -19,7 +19,6 @@ use ccworld_term::{Frame, Rgb};
 use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::{ICE_START_MAX, SeaIce};
 use crate::render::octant::{Encoder, Over, TextCell};
-use crate::ui::cold::chill;
 use crate::ui::labels::{LabelAnchor, MIN_COLS, MIN_ROWS, TextGrid};
 use crate::ui::marker::{self, Marker};
 use crate::ui::rename::RenameState;
@@ -37,7 +36,7 @@ use crate::world::snowfall::Snow;
 use crate::world::things::racks::Catch;
 use bars::Bars;
 use frames::{Snowing, Trace, ring_age};
-use parts::{answer_rows, finish_picture, in_picture, selected_body, with_crews};
+use parts::{answer_rows, by_the_clock, finish_picture, in_picture, selected_body, with_crews};
 use shown::Enter;
 #[cfg(test)]
 use text::label_grid;
@@ -386,7 +385,7 @@ impl Composer {
         self.harbour.resize(scene.view());
         self.harbour.select(input.selected);
         let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
-        chill(&mut placed, view, input.now_ms);
+        by_the_clock(&mut placed, view, input.now_ms);
         self.harbour.bands.note(&placed, view);
         let sprites = with_crews(&mut self.harbour.crews, &placed, ghosts, input.t_ms);
         let cell = scene.view().label_cell();

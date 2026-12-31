@@ -123,6 +123,21 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
             "world/things.rs:paint_lamp",
             "world/spotlight.rs:paint_spotlight",
         ],
+        "limp-sails" => &[
+            "gallery/limp.rs:harbour",
+            "ui/ships/slack.rs:slacken",
+            "world/ship/slack.rs:hang",
+            "world/ship/slack.rs:foresail",
+            "world/ship/slack.rs:mainsail",
+            COMPOSE,
+        ],
+        "limp-sails-close" => &[
+            "gallery/limp.rs:close",
+            FLEET,
+            "world/ship/slack.rs:hang",
+            "world/ship/slack.rs:foresail",
+            "world/ship/slack.rs:mainsail",
+        ],
         "scene-tick" => &["gallery/scene.rs:tick", "world/scene.rs:Scene::paint"],
         "scene-alarm" => &[
             "gallery/scene.rs:alarm",

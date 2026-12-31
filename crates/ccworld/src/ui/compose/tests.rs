@@ -33,6 +33,7 @@ mod resize;
 mod same_screen;
 mod sea_ahead;
 mod size;
+mod slack;
 mod spacing;
 mod text_hold;
 mod text_kept;

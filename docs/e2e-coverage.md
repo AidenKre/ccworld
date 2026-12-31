@@ -142,6 +142,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Session states | done, not looked at: `done 5m`, gold lantern, counts as needing you | R32, R34, R36 | tests/scenarios.rs::without_hooks_the_session_file_drives_the_ship_and_a_visit_anchors_it | scenario |
 | Session states | done, looked at: Enter or window focus anchors it | R16 | src/app/run/tests.rs::a_done_ship_is_checked_once_a_second_and_a_focus_answer_anchors_it; src/model/machine/tests.rs::visit_anchors_done_only | unit |
 | Session states | done replayed at startup older than 30 min | R17 | src/model/machine/tests.rs::settle_replayed_anchors_done_before_the_cutoff | unit |
+| Session states | quiet: slack sails and no wake with the label's words, full again with the next sign | ADR236 | src/ui/ships/tests/slack.rs::a_working_ship_goes_slack_when_the_session_turns_quiet_and_full_with_the_next_sign, only_the_quiet_ship_of_a_fleet_goes_slack, a_ship_that_turns_quiet_under_way_sails_on_along_its_way_without_a_wake; src/ui/compose/tests/slack.rs::the_sails_and_the_label_turn_in_one_frame_and_a_sign_brings_both_back | unit |
 | Session states | error: red flag, `error`, panel `error: ...` | R14, R32, R34 | src/ui/ships/tests.rs::error_shows_half_sails_and_a_red_flag; src/ui/text/tests.rs::done_error_limited_anchored_labels | unit |
 | Session states | error in a story, notice sent | R50 | tests/scenarios/states.rs::a_failed_turn_shows_the_error_and_sends_one_notice | scenario |
 | Session states | error burns, then clears when the session works again | R16 | src/ui/fx/tests.rs::a_second_error_restarts_and_recovery_ends_the_burn | unit |
@@ -249,6 +250,7 @@ looks.
 | Animations | gallery: startup-sail-in | R31 | src/gallery/voyage/tests.rs::at_startup_every_ship_sails_in_from_the_nearer_edge_and_is_in_place_by_five_seconds; src/gallery/pins.rs::startup_sail_in | generator |
 | Animations | gallery: sail-off | R16 | src/gallery/voyage/tests.rs::a_ship_that_leaves_sails_off_and_the_rest_of_the_fleet_stays_put; src/gallery/pins.rs::sail_off | generator |
 | Animations | gallery: ship-states | R32 | src/gallery/ship_looks.rs::every_state_is_held_and_the_ship_changes_between_states; src/gallery/pins.rs::ship_states | generator |
+| Animations | gallery: limp-sails, limp-sails-close | ADR236 | src/gallery/limp.rs::the_three_sessions_turn_quiet_and_show_life_again_one_after_another, the_close_up_goes_slack_for_its_two_middle_seconds; src/gallery/pins.rs::limp_sails, limp_sails_close | generator |
 | Animations | gallery: scene-tick | R39 | src/gallery/scene.rs::the_tick_shows_ten_seconds_with_the_sea_stepping_at_four; src/gallery/pins.rs::scene_tick | generator |
 | Animations | gallery: scene-alarm | R36 | src/gallery/scene.rs::the_alarm_starts_after_a_calm_second_and_turns_once; src/gallery/pins.rs::scene_alarm | generator |
 | Animations | gallery: scene-vs-reference | - | src/gallery/scene_reference.rs::the_second_frame_is_the_scene_block_by_block; tests/art_scene.rs::the_scene_matches_the_reference; src/gallery/pins.rs::scene_vs_reference | generator |
