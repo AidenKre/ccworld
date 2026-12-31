@@ -216,13 +216,13 @@ fn dories_and_after(name: &str) -> &'static [&'static str] {
         "frost-fair" => &[
             "gallery/fair.rs:whole",
             "world/fair.rs:Season::at",
-            "world/fair.rs:Way::spot",
+            "world/fair/ways.rs:Ways::round",
             "world/fair/sprite.rs:paint_tent",
             "world/fair/sprite.rs:paint_skater",
         ],
         "frost-fair-204x60" => &[
             "gallery/fair.rs:crowded",
-            "world/fair/ground.rs:Ground::find",
+            "world/fair/ground.rs:tents",
             "world/fair/sprite.rs:paint_tent",
         ],
         "catch-levels" => &[

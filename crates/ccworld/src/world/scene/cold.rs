@@ -16,7 +16,7 @@ impl Scene {
         cold.sprites = self.sprites.hoists_alone();
         cold.set_catch(self.rack.catch());
         cold.rack.set_pictures(self.rack.piece().is_some());
-        cold.set_tents(self.tents());
+        cold.set_fair(self.stands());
         // The share shown decides whether a fall thaws. The last part is one no paint gives, so
         // that the next paint builds the ice layer again.
         cold.ice_key = (self.ice_key.0, self.ice_key.1, u64::MAX);

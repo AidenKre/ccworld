@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use super::ground::plus;
 use super::*;
 
 const MINUTE: u64 = 60_000;
@@ -85,66 +86,70 @@ fn four_to_six_skaters_are_out_by_the_tents_that_stand() {
 }
 
 #[test]
-fn the_skaters_visit_for_two_minutes_in_ten() {
+fn the_skaters_visit_for_four_minutes_in_ten() {
     let step = |open_ms, left_ms| Season { open_ms, left_ms }.step();
     let long = HOUR;
     assert_eq!(step(0, long), Some(0));
     assert_eq!(step(199, long), Some(0));
     assert_eq!(step(200, long), Some(1));
-    assert_eq!(step(2 * MINUTE - 1, long), Some(599));
-    assert_eq!(step(2 * MINUTE, long), None);
+    assert_eq!(step(4 * MINUTE - 1, long), Some(1199));
+    assert_eq!(step(4 * MINUTE, long), None);
     assert_eq!(step(10 * MINUTE - 1, long), None);
     assert_eq!(step(10 * MINUTE, long), Some(0));
     assert_eq!(step(30 * MINUTE + 1_000, long), Some(5));
     // A visit the end would cut short is not begun.
-    assert_eq!(step(0, 2 * MINUTE), Some(0));
-    assert_eq!(step(0, 2 * MINUTE - 1), None);
-    assert_eq!(step(MINUTE, MINUTE), Some(300));
-    assert_eq!(step(MINUTE, MINUTE - 1), None);
-}
-
-/// A way of two steps out and three about.
-fn small_way() -> Way {
-    Way {
-        out: vec![(0, 0), (1, 1)],
-        round: vec![(2, 2), (3, 2), (2, 3)],
-    }
+    assert_eq!(step(0, 4 * MINUTE), Some(0));
+    assert_eq!(step(0, 4 * MINUTE - 1), None);
+    assert_eq!(step(3 * MINUTE, MINUTE), Some(900));
+    assert_eq!(step(3 * MINUTE, MINUTE - 1), None);
 }
 
 #[test]
-fn a_skater_goes_out_about_and_home_the_same_way() {
-    let way = small_way();
-    let all = |steps| {
-        (0..30)
-            .map_while(|s| way.spot(s, steps))
-            .collect::<Vec<_>>()
-    };
-    let (out, lap, home) = ([(0, 0), (1, 1)], [(2, 2), (3, 2), (2, 3)], [(1, 1), (0, 0)]);
-    let twice = [&out[..], &lap, &lap, &home].concat();
-    assert_eq!(all(10), twice);
-    // Two steps over are not enough for a third time about.
-    assert_eq!(all(12), twice);
-    assert_eq!(all(13).len(), 13);
-    assert_eq!(all(7).len(), 7);
-    assert_eq!(all(6), [], "no time to go about once");
-    assert_eq!(all(3), []);
-    assert_eq!(way.spot(usize::MAX, 10), None);
-    assert_eq!(Way::default().spot(0, 10), None);
+fn the_skaters_go_in_only_at_tents_that_outlast_their_visit() {
+    let stay = |open_ms, left_ms| Season { open_ms, left_ms }.stay_up();
+    assert_eq!(stay(0, 60 * MINUTE), 2);
+    // The second comes down in the middle of the visit, and is counted out from its start.
+    assert_eq!(stay(0, 32 * MINUTE), 1);
+    assert_eq!(stay(MINUTE, 31 * MINUTE), 1);
+    assert_eq!(stay(0, 34 * MINUTE), 1);
+    assert_eq!(stay(0, 34 * MINUTE + 1), 2);
+    assert_eq!(stay(20 * MINUTE + MINUTE, 33 * MINUTE + 1), 2);
+    assert_eq!(stay(0, 4 * MINUTE), 1, "the last stands a moment longer");
 }
 
 #[test]
 fn a_skater_faces_the_side_the_next_step_across_goes_to() {
-    let way = small_way();
-    let faces = |step| way.at(step, 7).map(|(_, right)| right);
-    let all: Vec<_> = (0..8).map(faces).collect();
-    let (right, left) = (Some(true), Some(false));
-    // The last stands at the door with nowhere to go.
-    assert_eq!(all, [right, right, right, left, left, left, right, None]);
-    let tall = Way {
-        out: vec![(5, 0), (5, 1), (5, 2), (5, 3), (5, 4), (4, 5)],
-        round: vec![(4, 6)],
+    let round = [
+        (0, 0),
+        (1, 1),
+        (2, 2),
+        (2, 3),
+        (1, 3),
+        (1, 3),
+        (1, 3),
+        (1, 4),
+    ];
+    let all: Vec<_> = (0..9).map(|step| place(&round, step)).collect();
+    let (right, left) = (true, false);
+    let want = [
+        Some(((0, 0), right, true)),
+        Some(((1, 1), right, true)),
+        Some(((2, 2), left, true)),
+        Some(((2, 3), left, true)),
+        // Halted, and then straight down: still the way of the last step across.
+        Some(((1, 3), left, false)),
+        Some(((1, 3), left, false)),
+        Some(((1, 3), left, true)),
+        Some(((1, 4), left, false)),
+        None,
+    ];
+    assert_eq!(all, want);
+    let tall = |down: i32| {
+        let mut round: Vec<Spot> = (0..down).map(|y| (5, y)).collect();
+        round.push((4, down));
+        place(&round, 0).unwrap().1
     };
-    assert_eq!(tall.at(0, 13), Some(((5, 0), false)), "five steps ahead");
+    assert_eq!((tall(6), tall(7)), (left, right), "six steps ahead");
 }
 
 /// Every skater's feet at each step of a visit, by skater, read from the pictures.
@@ -169,23 +174,24 @@ fn open_fair() -> Fair {
     let (view, water) = plot();
     let mut fair = Fair::default();
     let season = season(9 * HOUR, HOUR).unwrap();
-    assert_eq!(fair.tents(&view, &water, Vec::new(), season).len(), 8);
+    let stands = fair.stands(&view, &water, Vec::new(), season);
+    assert_eq!((stands.tents.len(), stands.lights.is_empty()), (8, false));
     fair
 }
 
 #[test]
-fn a_whole_visit_begins_and_ends_at_the_door_of_the_last_tent() {
+fn a_whole_visit_begins_and_ends_at_the_doors_of_tents() {
     let mut fair = open_fair();
-    let door = fair.ground.tents[0].0.1 + 17;
+    let doors: Vec<i32> = fair.tents.iter().map(|t| t.0.1 + 17).collect();
     for (who, feet) in visit(&mut fair).iter().enumerate() {
         let first = feet.iter().position(Option::is_some).unwrap();
-        assert_eq!(first, 15 * who, "they come out one after the other");
+        assert_eq!(first, 5 * who, "they come out one after the other");
         let last = feet.iter().rposition(Option::is_some).unwrap();
         assert!(last < feet.len() - 1, "{who} is home when the visit ends");
-        assert!(last > 400, "{who} stays for most of it: {last}");
+        assert!(last > 1_000, "{who} stays for most of it: {last}");
         assert!(feet[first..=last].iter().all(Option::is_some), "{who}");
-        let rows = [feet[first].unwrap().1, feet[last].unwrap().1];
-        assert_eq!(rows, [door; 2], "{who}");
+        assert_eq!(feet[first].unwrap().1, doors[who], "{who}");
+        assert!(doors.contains(&feet[last].unwrap().1), "{who}");
         // The left edge of a picture also moves with the pose, by five pixels at most.
         for pair in feet[first..=last].windows(2) {
             let (a, b) = (pair[0].unwrap(), pair[1].unwrap());
@@ -195,10 +201,35 @@ fn a_whole_visit_begins_and_ends_at_the_door_of_the_last_tent() {
 }
 
 #[test]
+fn skaters_from_one_tent_come_out_well_apart_and_go_in_there() {
+    let mut fair = open_fair();
+    let rounds = fair.rounds_of((1, 0));
+    let late: Vec<usize> = rounds.iter().map(|r| r.late).collect();
+    assert_eq!(late, [0, 65, 130, 195, 260, 325]);
+    let door = plus(fair.tents[0].0, (6, 17));
+    for round in &rounds {
+        assert_eq!((round.spots[0], round.spots.last()), (door, Some(&door)));
+        assert!(round.late + round.spots.len() <= 1_200);
+    }
+    let late: Vec<usize> = fair.rounds_of((4, 0)).iter().map(|r| r.late).collect();
+    assert_eq!(late, [0, 5, 10, 15, 80, 85]);
+    // The next visit begins at other tents.
+    let first = |number| fair.rounds_of((8, number))[0].spots[0];
+    assert_ne!(first(0), first(1));
+    assert_eq!(fair.rounds_of((0, 0))[0].spots, []);
+    // With one tent left there are four of them.
+    let season = Season {
+        open_ms: MINUTE,
+        left_ms: TENT_MS,
+    };
+    assert_eq!(fair.skaters(season).len(), 4);
+}
+
+#[test]
 fn the_skaters_come_the_farthest_first_and_under_every_ship() {
     let mut fair = open_fair();
     let mut poses = BTreeSet::new();
-    for second in 20..80 {
+    for second in 10..200 {
         let season = Season {
             open_ms: second * 1_000,
             left_ms: 9 * HOUR,
@@ -230,7 +261,7 @@ fn a_stroke_lasts_a_second() {
     assert_eq!(first(&mut fair, 4), standing);
     assert_ne!(first(&mut fair, 5), standing);
     assert_eq!(first(&mut fair, 9), first(&mut fair, 5));
-    assert_eq!(first(&mut fair, 10), standing);
+    assert_ne!(first(&mut fair, 10), first(&mut fair, 9));
 }
 
 #[test]
@@ -242,34 +273,37 @@ fn a_tent_that_comes_down_moves_no_other() {
             open_ms: 0,
             left_ms: stand * TENT_MS,
         };
-        fair.tents(&view, &water, Vec::new(), season).to_vec()
+        fair.stands(&view, &water, Vec::new(), season).clone()
     };
     let all = at(8);
     for stand in 1..8 {
-        assert_eq!(at(stand), all[..usize::try_from(stand).unwrap()]);
+        let left = at(stand);
+        assert_eq!(left.tents, all.tents[..usize::try_from(stand).unwrap()]);
+        assert_eq!(left.lights, all.lights, "the ring stays lit");
     }
 }
 
 #[test]
-fn the_plot_is_worked_out_again_when_the_view_or_a_ship_changes_and_only_then() {
+fn it_is_set_out_again_when_the_view_or_a_ship_changes_and_only_then() {
     let (view, water) = plot();
     let season = season(9 * HOUR, HOUR).unwrap();
     let mut fair = Fair::default();
-    let first = fair.tents(&view, &water, Vec::new(), season).to_vec();
-    // A mark that a plot worked out again would not have.
-    fair.ground.tents[0].1 = 99;
-    assert_eq!(fair.tents(&view, &water, Vec::new(), season)[0].1, 99);
-    let (x, y) = first[0].0;
+    let first = fair.stands(&view, &water, Vec::new(), season).clone();
+    // A mark that a fair set out again would not have.
+    fair.stands.lights.clear();
+    assert_eq!(fair.stands(&view, &water, Vec::new(), season).lights, []);
+    let (x, y) = first.tents[0].0;
     let ship = Rect {
         x0: x,
         y0: y,
         x1: x,
         y1: y,
     };
-    let moved = fair.tents(&view, &water, vec![ship], season).to_vec();
-    assert!(moved.iter().all(|t| t.0 != (x, y) && t.1 != 99));
-    assert_eq!(fair.tents(&view, &water, Vec::new(), season), first);
+    let moved = fair.stands(&view, &water, vec![ship], season).clone();
+    assert_ne!(moved.lights, []);
+    assert!(moved.tents.iter().all(|t| t.0 != (x, y)));
+    assert_eq!(*fair.stands(&view, &water, Vec::new(), season), first);
     let wide = View::sized(204, 60);
-    let there = fair.tents(&wide, &Water::for_view(&wide), Vec::new(), season);
-    assert_ne!(there, first);
+    let there = fair.stands(&wide, &Water::for_view(&wide), Vec::new(), season);
+    assert_ne!(there.tents, first.tents);
 }

@@ -2,7 +2,7 @@
 //! and stands clear of every ship's place, of the longest its label can be, of the water
 //! its dories fish in and of the fish rack.
 //!
-//! Must not know: how a tent or a skater looks, where the plot is looked for.
+//! Must not know: how a tent or a skater looks, where the places are.
 
 use super::ComposeInput;
 use super::afloat::Shown;
@@ -11,7 +11,7 @@ use crate::text::width;
 use crate::ui::labels::FREE_CELLS;
 use crate::ui::ships::Placed;
 use crate::world::extent::Rect;
-use crate::world::fair::{Fair, Season};
+use crate::world::fair::{Fair, Season, Stands};
 use crate::world::geo::View;
 use crate::world::ice::ICE_FULL;
 use crate::world::scene::Scene;
@@ -69,24 +69,21 @@ fn taken(view: &View, ship: &Placed, session: &Session) -> Rect {
 }
 
 impl Shown {
-    /// Gives `scene` the tents that stand at `input`'s moment, off all the ships of
+    /// Gives `scene` the fair that stands at `input`'s moment, off all the ships of
     /// `placed` and the fish rack.
     pub(super) fn pitch(&mut self, scene: &mut Scene, placed: &[Placed], input: &ComposeInput) {
         let Some(season) = season(input) else {
             // The next fair may be hours away.
             self.fair = Fair::default();
-            scene.set_tents(&[]);
+            scene.set_fair(&Stands::default());
             return;
         };
         let view = *scene.view();
         let ships = placed.iter();
         let ships = ships.map(|p| taken(&view, p, &input.view.ships[p.ship_idx]));
         let boxes = ships.chain([scene.rack_reach()]).collect();
-        let tents = self
-            .fair
-            .tents(&view, scene.water(), boxes, season)
-            .to_vec();
-        scene.set_tents(&tents);
+        let fair = self.fair.stands(&view, scene.water(), boxes, season);
+        scene.set_fair(fair);
     }
 
     /// Takes the pictures of the skaters out at `input`'s moment, once `scene` has painted the
@@ -108,6 +105,6 @@ impl super::Composer {
     /// How many tents stood in the last composed frame.
     pub(crate) fn tents_up(&self) -> usize {
         let scene = self.scene.as_ref();
-        scene.map_or(0, |(_, scene)| scene.tents().len())
+        scene.map_or(0, |(_, scene)| scene.stands().tents.len())
     }
 }

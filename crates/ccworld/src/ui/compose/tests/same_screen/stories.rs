@@ -389,8 +389,8 @@ fn the_screen_holds_while_men_walk_the_snow_where_blocks_are_taken_back() {
     assert!(tally.patches >= 40 && tally.blocks >= 60, "{tally:?}");
 }
 
-/// A fair opens on the ice, its skaters come out, a tent comes down, a ship ties up on the
-/// plot and the limit ends, over a resize and a time out of sight, on a terminal that lays
+/// A fair opens on the ice, its skaters come out, a tent comes down, ships tie up on the
+/// places of the tents and the limit ends, over a resize and a time out of sight, on a terminal that lays
 /// pictures over its cells.
 fn fair_held(size: (u16, u16)) -> Tally {
     let ship = |id: &str| session(id, id, Activity::Anchored { since_ms: NOW_MS });

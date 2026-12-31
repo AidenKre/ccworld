@@ -155,7 +155,7 @@ pub struct Scene {
     drifting: Option<Snowfall>,
     /// The footprints in the snow of the land.
     prints: Vec<Print>,
-    /// The tents of the frost fair, which stand on full ice only.
+    /// The frost fair, which stands on full ice only.
     fair: shown::Pitched,
     /// The pixels the drifting snow on `frame` blended, with what they held before.
     flaked: Vec<(i32, i32, Rgb)>,

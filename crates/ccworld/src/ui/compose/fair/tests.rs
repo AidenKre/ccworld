@@ -140,7 +140,7 @@ impl Rig {
     /// The tents in the last frame.
     fn standing(&self) -> Vec<Tent> {
         let scene = self.composer.scene.as_ref();
-        scene.map_or_else(Vec::new, |(_, scene)| scene.tents().to_vec())
+        scene.map_or_else(Vec::new, |(_, scene)| scene.stands().tents.clone())
     }
 
     /// The skaters over the last frame.
@@ -266,7 +266,8 @@ fn the_skaters_come_and_go_and_lie_under_every_ship() {
     let by_minute: Vec<usize> = (10..32).map(|m| out(&mut rig, m)).collect();
     let mut want = vec![0; 22];
     for visit in [0, 10, 20] {
-        (want[visit], want[visit + 1]) = (1, 6);
+        want[visit] = 1;
+        want[visit + 1..22.min(visit + 4)].fill(6);
     }
     assert_eq!(by_minute, want);
 }
@@ -366,7 +367,47 @@ fn no_tent_or_skater_meets_a_ship_a_label_or_a_bar_in_any_window() {
 }
 
 #[test]
-fn a_ship_that_ties_up_on_the_plot_has_the_tents_make_way() {
+fn no_skater_passes_over_a_ship_or_a_label_all_visit_long() {
+    for size in [(136, 40), (150, 47), (204, 60)] {
+        let view = limited(crowd(6), 5 * HOUR);
+        let mut rig = Rig::new(size);
+        for tick in 0..SAILED {
+            rig.frame(&view, 10 * MINUTE + tick * 200);
+        }
+        let (mut out, mut places) = (0, std::collections::BTreeSet::new());
+        for second in (6..240).step_by(3) {
+            rig.frame(&view, 10 * MINUTE + second * 1_000);
+            let sprites = rig.composer.sprites();
+            // The owls, which fly over all of it, have a key of their own.
+            let all = sprites.into_iter().filter(|s| s.key.0 != u64::MAX);
+            let (skaters, others): (Vec<_>, Vec<_>) = all.partition(|s| s.key.0 == KEY);
+            let reach = |s: &Sprite| {
+                (
+                    s.x,
+                    s.y,
+                    s.x + i32::from(s.picture.width),
+                    s.y + i32::from(s.picture.height),
+                )
+            };
+            for skater in &skaters {
+                assert_eq!(skater.clip, None, "{size:?} {second}: on text");
+                let a = reach(skater);
+                for other in &others {
+                    let b = reach(other);
+                    let apart = a.0 >= b.2 || b.0 >= a.2 || a.1 >= b.3 || b.1 >= a.3;
+                    assert!(apart, "{size:?} {second}: {a:?} {b:?} {:?}", other.key);
+                }
+                places.insert((a.0 / 16, a.1 / 16));
+            }
+            out += skaters.len();
+        }
+        assert!(out > 78 * 4, "{size:?}: {out}");
+        assert!(places.len() > 12, "{size:?}: {}", places.len());
+    }
+}
+
+#[test]
+fn a_ship_that_ties_up_on_a_place_has_the_tents_make_way() {
     let mut rig = Rig::new(SIZE);
     let one = limited(crowd(6)[..1].to_vec(), 5 * HOUR);
     let first = rig.tents(&one, HOUR);

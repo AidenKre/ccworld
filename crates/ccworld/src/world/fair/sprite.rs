@@ -12,13 +12,14 @@ use crate::world::canvas::{Alpha, Canvas, shade};
 #[cfg(test)]
 mod tests;
 
-/// The cloth of a tent's coloured stripes, by the tent's number: mulled red, pine green, dusk
-/// blue and plum, all dark enough to stand out from the ice.
+/// The cloth of a tent's coloured stripes, by the number of its place round the oval: mulled
+/// red, dusk blue, pine green and blue again, so that the tents across from each other are
+/// alike. All are dark enough to stand out from the ice.
 const CLOTHS: [Rgb; 4] = [
     Rgb::new(176, 46, 48),
+    Rgb::new(50, 82, 150),
     Rgb::new(38, 110, 84),
     Rgb::new(50, 82, 150),
-    Rgb::new(128, 58, 116),
 ];
 /// The stripes between them.
 const CREAM: Rgb = Rgb::new(244, 224, 184);
@@ -58,6 +59,32 @@ const TENT: [&str; 18] = [
 
 /// The pixels a tent takes from its top left: across and down, its lit ice included.
 pub const TENT_SIZE: (i32, i32) = (16, 18);
+
+/// A lantern on the ice, `L` its light and `*` lit ice, stronger beneath it.
+const FLAME: [&str; 4] = [
+    ".--.", //
+    ".LL.", //
+    "-LL-", //
+    ".**.",
+];
+/// How strongly the ice beside a lantern is lit, out of 256.
+const GLOW: Alpha = 56;
+/// How far a lantern and its light reach from where it stands: left, up, right and down.
+pub const LIGHT: (i32, i32, i32, i32) = (1, 2, 2, 1);
+
+/// Paints a lantern that stands at `at`.
+pub fn paint_light(c: &mut Canvas, at: (i32, i32)) {
+    for (y, row) in (at.1 - LIGHT.1..).zip(FLAME) {
+        for (x, letter) in (at.0 - LIGHT.0..).zip(row.chars()) {
+            match letter {
+                'L' => c.set(x, y, LANTERN),
+                '*' => c.blend(x, y, DOOR, POOL),
+                '-' => c.blend(x, y, DOOR, GLOW),
+                _ => {}
+            }
+        }
+    }
+}
 
 /// Paints tent `number` with its top left at `at`.
 pub fn paint_tent(c: &mut Canvas, at: (i32, i32), number: usize) {

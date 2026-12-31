@@ -6,12 +6,12 @@
 //! Must not know: the clock, ships, sessions, files, cells.
 
 use super::super::canvas::{Backing, Canvas, Packed};
-use super::super::fair::{Tent, paint_tents};
+use super::super::fair::{Stands, paint_stands};
 use super::super::layer::Layer;
 use super::super::things::racks::Rack;
 
-/// What lies over the sea: the layers in turn, the rack and the tents on the ice.
-type Over<'a> = ([&'a Layer; 2], &'a Rack, &'a [Tent]);
+/// What lies over the sea: the layers in turn, the rack and what stands on the ice.
+type Over<'a> = ([&'a Layer; 2], &'a Rack, &'a Stands);
 
 /// The base picture of a scene, as it is held.
 #[derive(Debug)]
@@ -24,7 +24,7 @@ pub(super) enum Base {
 
 impl Base {
     /// Makes the base anew: `sea` with the layers of `over` laid over it in turn, then the
-    /// rack and the tents. `frame`, which is to take the base with [`Base::put_into`] next, may
+    /// rack and the fair. `frame`, which is to take the base with [`Base::put_into`] next, may
     /// be painted over. A frame that tracks is changed for its reader only where the new base
     /// differs from the old. `holds_sea` says that `frame` already holds `sea` pixel for pixel,
     /// so that a base held as runs need not write it there again.
@@ -52,13 +52,13 @@ fn compose(canvas: &mut Canvas, sea: &Packed, over: Over) {
 }
 
 /// Lays the layers of `over` on `canvas` in turn, then the rack, unless it is a picture, and
-/// the tents.
-fn lay_over(canvas: &mut Canvas, (layers, rack, tents): Over) {
+/// the fair.
+fn lay_over(canvas: &mut Canvas, (layers, rack, fair): Over) {
     for layer in layers {
         canvas.lay(layer, (0, 0));
     }
     rack.lay(canvas);
-    paint_tents(canvas, tents);
+    paint_stands(canvas, fair);
 }
 
 #[cfg(test)]

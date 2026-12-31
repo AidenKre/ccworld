@@ -1,5 +1,5 @@
-//! Tests of the plot: what it keeps off, how close together it stays, and where the skaters
-//! can go, with nothing in the way and with much.
+//! Tests of the places: that they are evenly round the harbour in every window, and what a
+//! tent keeps off with nothing in the way and with much.
 
 use super::*;
 
@@ -28,104 +28,139 @@ fn meet(a: &Rect, b: &Rect) -> bool {
     a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0
 }
 
-/// Checks all that holds of any plot, and returns it.
-fn checked(size: (u16, u16), taken: &[Rect]) -> Ground {
+/// Checks all that holds of any fair, and returns its tents.
+fn checked(size: (u16, u16), taken: &[Rect]) -> Vec<Tent> {
     let view = View::sized(size.0, size.1);
     let water = Water::for_view(&view);
-    let ground = Ground::find(&view, &water, taken);
-    let boxes: Vec<Rect> = ground.tents.iter().map(|t| tent_box(t.0)).collect();
+    let ice = Ice {
+        water: &water,
+        taken,
+    };
+    let tents = tents(&view, ice);
+    let boxes: Vec<Rect> = tents.iter().map(|t| tent_box(t.0)).collect();
     for (i, b) in boxes.iter().enumerate() {
         assert_eq!((b.x0 % 2, b.y0 % 4), (0, 0), "{size:?}: whole cells");
         assert!(!water.covered((b.x0 - 3, b.y0 - 3, b.x1 + 3, b.y1 + 3)));
         assert!(!taken.iter().any(|t| meet(t, b)), "{size:?} tent {i}");
         for other in &boxes[..i] {
             let apart = Rect {
-                x0: other.x0 - 2,
-                x1: other.x1 + 2,
-                ..*other
+                x0: other.x0 - 4,
+                y0: other.y0 - 4,
+                x1: other.x1 + 4,
+                y1: other.y1 + 4,
             };
             assert!(!meet(&apart, b), "{size:?}: {i} stands on another");
         }
     }
-    let mut numbers: Vec<usize> = ground.tents.iter().map(|t| t.1).collect();
+    let mut numbers: Vec<usize> = tents.iter().map(|t| t.1).collect();
     numbers.sort_unstable();
     numbers.dedup();
-    assert_eq!(numbers.len(), ground.tents.len());
-    let front = |t: &&Tent| t.1 >= BACK;
-    let fronts: Vec<Rect> = ground
-        .tents
-        .iter()
-        .filter(front)
-        .map(|t| tent_box(t.0))
-        .collect();
-    for (who, way) in &ground.ways {
-        let door = plus(ground.tents[0].0, (6, 17));
-        let whole = way.out.iter().chain(&way.round).chain(&way.round[..1]);
-        let whole: Vec<Spot> = whole.copied().collect();
-        assert_eq!(whole[0], door, "{size:?} {who}");
-        for pair in whole.windows(2) {
-            let step = ((pair[0].0 - pair[1].0).abs(), (pair[0].1 - pair[1].1).abs());
-            assert!(step.0.max(step.1) == 1, "{size:?} {who}: {pair:?}");
-        }
-        for &(x, y) in &whole {
-            let feet = Rect {
-                x0: x - 3,
-                y0: y - 5,
-                x1: x + 3,
-                y1: y,
-            };
-            assert!(!water.covered((feet.x0, feet.y0, feet.x1, feet.y1)));
-            assert!(!taken.iter().chain(&fronts).any(|t| meet(t, &feet)));
-        }
-    }
-    ground
+    assert_eq!(numbers.len(), tents.len());
+    tents
+}
+
+/// The tents by place, clockwise from the lowest.
+fn round_the_oval(mut tents: Vec<Tent>) -> Vec<Spot> {
+    tents.sort_by_key(|t| t.1);
+    tents.into_iter().map(|t| t.0).collect()
+}
+
+/// How far each of `ring` is from the next, the last from the first.
+fn gaps(ring: &[Spot]) -> Vec<i32> {
+    let next = ring.iter().cycle().skip(1);
+    let far = |(a, b): (&Spot, &Spot)| round(hypot(fx(b.0 - a.0), fx(b.1 - a.1)));
+    ring.iter().zip(next).map(far).collect()
 }
 
 #[test]
-fn an_empty_harbour_has_room_for_all_of_it_in_every_window() {
+fn an_empty_harbour_has_all_eight_round_the_island_with_even_gaps() {
     for size in SIZES {
-        let ground = checked(size, &[]);
-        assert_eq!((ground.tents.len(), ground.ways.len()), (8, 6), "{size:?}");
-        let who: Vec<usize> = ground.ways.iter().map(|w| w.0).collect();
-        assert_eq!(who, [0, 1, 2, 3, 4, 5]);
-        assert!(ground.tents[0].1 < BACK, "the last tent opens on the rink");
-        // It is one fair, not eight tents about the sea.
-        for t in &ground.tents {
-            let far = (
-                (t.0.0 - ground.tents[0].0.0).abs(),
-                (t.0.1 - ground.tents[0].0.1).abs(),
-            );
-            assert!(far.0 <= 90 && far.1 <= 60, "{size:?}: {far:?}");
-        }
-    }
-}
-
-#[test]
-fn with_room_for_it_the_fair_lies_south_west_of_the_island() {
-    for size in [(204, 60), (272, 80), (680, 200)] {
         let view = View::sized(size.0, size.1);
-        for (at, _) in checked(size, &[]).tents {
-            let from = (at.0 - view.w / 2, at.1 - view.anchor_y);
-            assert!((-150..-10).contains(&from.0), "{size:?}: {from:?}");
-            assert!((-40..90).contains(&from.1), "{size:?}: {from:?}");
+        let tents = checked(size, &[]);
+        let order: Vec<usize> = tents.iter().map(|t| t.1).collect();
+        assert_eq!(order, ORDER, "{size:?}");
+        let ring = round_the_oval(tents);
+        let gaps = gaps(&ring);
+        let (least, most) = (*gaps.iter().min().unwrap(), *gaps.iter().max().unwrap());
+        assert!(2 * most <= 5 * least, "{size:?}: {gaps:?}");
+        // The island's middle is inside, and each goes on clockwise about it.
+        let from = |s: &Spot| (s.0 + 8 - view.w / 2, s.1 + 9 - view.anchor_y);
+        for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            let (a, b) = (from(a), from(b));
+            assert!(a.0 * b.1 - a.1 * b.0 > 0, "{size:?}: {a:?} {b:?}");
         }
     }
 }
 
 #[test]
-fn a_ship_on_the_plot_sends_the_fair_elsewhere() {
+fn the_oval_goes_out_to_the_edges_of_the_sea_or_as_far_as_it_is_seen_as_one() {
+    for size in SIZES {
+        let view = View::sized(size.0, size.1);
+        let ring = round_the_oval(checked(size, &[]));
+        let (left, right) = (
+            ring.iter().map(|s| s.0).min().unwrap(),
+            ring.iter().map(|s| s.0 + 16).max().unwrap(),
+        );
+        let wide = right - left;
+        assert!(wide >= (view.w * 3 / 4).min(760), "{size:?}: {wide}");
+        assert!(wide <= 2 * WIDEST.0 + 16 + 40, "{size:?}: {wide}");
+    }
+}
+
+#[test]
+fn the_places_of_the_widest_oval_are_an_eighth_of_the_way_round_apart() {
+    let view = View::sized(204, 60);
+    let half_a_gap_on = places(&view, 16, 4);
+    let on_the_axes = places(&view, 16, 0);
+    // The lowest, the leftmost, the highest and the rightmost.
+    assert_eq!(
+        [0, 2, 4, 6].map(|n| on_the_axes[n]),
+        [(196, 196), (6, 112), (196, 28), (386, 112)]
+    );
+    // Between two of those, and the same on every side.
+    let across = |s: Spot| (s.0 + 8 - 204, s.1 + 12 - 124);
+    for (n, spot) in half_a_gap_on.into_iter().enumerate() {
+        let (a, b) = (across(spot), across(half_a_gap_on[(n + 4) % 8]));
+        assert!((a.0 + b.0).abs() <= 2 && (a.1 + b.1).abs() <= 4, "{n}");
+    }
+    let smaller = places(&view, 8, 0);
+    assert_eq!((smaller[2].0, smaller[6].0), (100, 290));
+}
+
+#[test]
+fn every_second_and_every_fourth_tent_left_is_a_ring_again() {
+    let ring: Vec<usize> = checked((204, 60), &[]).iter().map(|t| t.1).collect();
+    let gaps = |up: usize| {
+        let mut up: Vec<usize> = ring[..up].to_vec();
+        up.sort_unstable();
+        let next = up.iter().cycle().skip(1);
+        up.iter()
+            .zip(next)
+            .map(|(a, b)| (b + 8 - a) % 8)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        (gaps(2), gaps(4), gaps(8)),
+        (vec![4; 2], vec![2; 4], vec![1; 8])
+    );
+}
+
+#[test]
+fn a_ship_on_a_place_has_its_tent_stand_aside_and_the_others_stay() {
     for size in SIZES {
         let before = checked(size, &[]);
-        let ship = |at: Spot| Rect {
-            x0: at.0 - 10,
-            y0: at.1 - 6,
-            x1: at.0 + 26,
-            y1: at.1 + 26,
-        };
-        let taken = [ship(before.tents[0].0)];
+        let at = before[1].0;
+        // Only the corner of the tent, so that there is room beside it.
+        let taken = [Rect {
+            x0: at.0 - 2,
+            y0: at.1,
+            x1: at.0 + 1,
+            y1: at.1 + 4,
+        }];
         let after = checked(size, &taken);
-        assert!(after.tents.len() >= 7, "{size:?}: {}", after.tents.len());
-        assert_ne!(after, before);
+        let moved = before.iter().zip(&after).filter(|(a, b)| a != b).count();
+        assert_eq!((after.len(), moved), (8, 1), "{size:?}");
+        assert_ne!(after[1], before[1]);
         // And it comes back when the ship has gone.
         assert_eq!(checked(size, &[]), before);
     }
@@ -134,115 +169,90 @@ fn a_ship_on_the_plot_sends_the_fair_elsewhere() {
 #[test]
 fn where_there_is_room_for_few_there_are_few_and_with_none_nobody() {
     let view = View::sized(136, 40);
-    let open = checked((136, 40), &[]);
-    let (x, y) = open.tents[0].0;
+    let (x, y) = checked((136, 40), &[])[0].0;
     // Everything is taken but the first tent's box, up to the sides of the window.
     let around = |b: Rect| {
+        let all = Rect {
+            x0: 0,
+            y0: 0,
+            x1: view.w,
+            y1: view.h,
+        };
         [
             Rect {
-                x0: 0,
-                y0: 0,
-                x1: view.w,
                 y1: b.y0 - 1,
+                ..all
             },
             Rect {
-                x0: 0,
                 y0: b.y1 + 1,
-                x1: view.w,
-                y1: view.h,
+                ..all
             },
             Rect {
-                x0: 0,
-                y0: 0,
                 x1: b.x0 - 1,
-                y1: view.h,
+                ..all
             },
             Rect {
                 x0: b.x1 + 1,
-                y0: 0,
-                x1: view.w,
-                y1: view.h,
+                ..all
             },
         ]
     };
+    // Without the ice before it, too: better a tent with none than no tent.
     let one = checked((136, 40), &around(tent_box((x, y))));
-    assert_eq!(one.tents.len(), 1);
-    assert_eq!((one.tents[0].0, one.ways.len()), ((x, y), 0));
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].0, (x, y));
     let small = Rect {
         x1: x + 14,
         ..tent_box((x, y))
     };
-    assert_eq!(checked((136, 40), &around(small)), Ground::default());
-    let all = Rect {
-        x0: 0,
-        y0: 0,
-        x1: view.w,
-        y1: view.h,
+    assert_eq!(checked((136, 40), &around(small)), []);
+}
+
+#[test]
+fn ice_is_free_up_to_a_box_that_is_taken_and_not_on_it() {
+    let view = View::sized(204, 60);
+    let water = Water::for_view(&view);
+    let taken = [Rect {
+        x0: 100,
+        y0: 60,
+        x1: 110,
+        y1: 70,
+    }];
+    let ice = Ice {
+        water: &water,
+        taken: &taken,
     };
-    assert_eq!(checked((136, 40), &[all]), Ground::default());
-}
-
-#[test]
-fn a_ship_on_the_rink_keeps_home_only_those_it_is_in_the_way_of() {
-    // Everything but the plot is taken, and one pixel at its right end.
-    let open = checked((272, 80), &[]);
-    let boxes: Vec<Rect> = open.tents.iter().map(|t| tent_box(t.0)).collect();
-    let edge = |pick: fn(&Rect) -> i32| boxes.iter().map(pick);
-    let (left, right) = (edge(|b| b.x0).min().unwrap(), edge(|b| b.x1).max().unwrap());
-    let (top, bottom) = (edge(|b| b.y0).min().unwrap(), edge(|b| b.y1).max().unwrap());
-    let view = View::sized(272, 80);
-    let feet = open.ways[2].1.round.iter().max().copied().unwrap();
-    let taken = [
-        Rect {
-            x0: 0,
-            y0: 0,
-            x1: left - 1,
-            y1: view.h,
-        },
-        Rect {
-            x0: right + 1,
-            y0: 0,
-            x1: view.w,
-            y1: view.h,
-        },
-        Rect {
-            x0: 0,
-            y0: 0,
-            x1: view.w,
-            y1: top - 1,
-        },
-        Rect {
-            x0: 0,
-            y0: bottom + 1,
-            x1: view.w,
-            y1: view.h,
-        },
-        Rect {
-            x0: feet.0,
-            y0: feet.1,
-            x1: feet.0,
-            y1: feet.1,
-        },
+    // A skater reaches three to either side and five up.
+    let skater = [
+        (96, 65),
+        (97, 65),
+        (113, 65),
+        (114, 65),
+        (105, 75),
+        (105, 76),
     ];
-    let ground = checked((272, 80), &taken);
-    let who: Vec<usize> = ground.ways.iter().map(|w| w.0).collect();
-    assert!(!who.contains(&2) && who.contains(&0), "{who:?}");
-}
-
-#[test]
-fn half_the_skaters_go_the_other_way_about() {
-    let ground = checked((272, 80), &[]);
-    // Twice the area the round encloses, whose sign is the way about.
-    let turns = ground.ways.iter().map(|(_, way)| {
-        let next = way.round.iter().cycle().skip(1);
-        let sum: i32 = way
-            .round
-            .iter()
-            .zip(next)
-            .map(|(a, b)| a.0 * b.1 - b.0 * a.1)
-            .sum();
-        sum > 0
-    });
-    let turns: Vec<bool> = turns.collect();
-    assert_eq!(turns, [true, false, true, false, false, true]);
+    assert_eq!(
+        skater.map(|at| ice.holds(at)),
+        [true, false, false, true, false, true]
+    );
+    assert_eq!(
+        [(105, 59), (105, 60)].map(|at| ice.holds(at)),
+        [true, false]
+    );
+    // A lantern one to the left, two up, two to the right and one down.
+    let light = [
+        (97, 65),
+        (98, 65),
+        (111, 65),
+        (112, 65),
+        (105, 58),
+        (105, 59),
+        (105, 72),
+        (105, 73),
+    ];
+    assert_eq!(
+        light.map(|at| ice.holds_light(at)),
+        [true, false, false, true, true, false, false, true]
+    );
+    assert!(!ice.holds((204, view.anchor_y)), "the island");
 }

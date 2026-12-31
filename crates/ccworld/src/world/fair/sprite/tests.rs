@@ -54,6 +54,28 @@ fn a_tent_is_striped_and_lit_with_a_lantern_beside_it() {
 }
 
 #[test]
+fn a_lantern_is_a_small_light_on_lit_ice() {
+    let letter = |rgb: Rgb| match rgb {
+        ICE => '.',
+        LANTERN => 'L',
+        Rgb { b: 178..=183, .. } => '*',
+        Rgb { b: 197..=200, .. } => '-',
+        _ => '?',
+    };
+    let got = drawn((6, 6), |c| paint_light(c, (2, 3)), letter);
+    let want = ["......", "..--..", "..LL..", ".-LL-.", "..**..", "......"];
+    assert_eq!(got, want);
+}
+
+#[test]
+fn the_tents_across_from_each_other_are_alike_and_blue_is_every_second() {
+    let round: Vec<Rgb> = (0..8).map(|n| CLOTHS[n % 4]).collect();
+    assert_eq!(round[..4], round[4..]);
+    assert!(round.iter().skip(1).step_by(2).all(|c| *c == round[1]));
+    assert!(round[0] != round[2] && round[0] != round[1] && round[2] != round[1]);
+}
+
+#[test]
 fn a_cell_of_a_tents_cloth_is_one_stripe() {
     for row in &TENT[8..16] {
         for pair in row.as_bytes()[..14].chunks(2) {

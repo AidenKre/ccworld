@@ -36,15 +36,17 @@ pub(crate) fn entries() -> Vec<Entry> {
             name: "frost-fair",
             title: "The frost fair",
             what_it_shows: "The plan limit was hit ten minutes ago and the sea is frozen. A fair \
-                opens on the ice: eight striped tents for the four hours that are left, and six \
-                skaters who come out of the tent that stands longest, go round and go home, at \
+                opens on the ice: eight striped tents in a ring round the whole harbour for the \
+                four hours that are left, lanterns between them, and six skaters who come out of \
+                six of the tents, travel from tent to tent and go in again, at \
                 four times the speed and with the middle of their visit left out. Then it is cut to every half hour, a tent \
                 fewer each time, until the last comes down a minute before the reset and the ice \
                 breaks up.",
             check: &[
-                "the tents read as striped tents with a lantern, and no two touch",
+                "the tents read as striped tents with a lantern, in a ring with even gaps, red, blue, green and blue in turn",
+                "the lanterns between them make the ring plain and do not clutter the ice",
                 "each cut has one tent fewer, and none of the others moves",
-                "the skaters glide between the tents, facing the way they go, and are gone when the visit is over",
+                "the skaters glide in long curves past the tents, halt at a door now and then, face the way they go, and are gone when the visit is over",
                 "the bare ice is seen for a moment before it breaks up, never a tent on open water",
                 "no tent or skater is on a ship, a label, the island, a rock or the panel",
                 "the red beam and the top bar are as they are without a fair",
@@ -58,11 +60,11 @@ pub(crate) fn entries() -> Vec<Entry> {
             title: "The frost fair in a full harbour",
             what_it_shows: "Twelve ships in a 204 x 60 window, some stopped by the limit, some \
                 waiting and two still working with their dories out, with the fair at its \
-                fullest. Six seconds.",
+                fullest. Thirty six seconds at four times the speed.",
             check: &[
-                "eight tents stand together off the ships, their labels and their dories",
+                "eight tents stand round the whole harbour, off the ships, their labels and their dories",
                 "every label is as easy to read as without the fair",
-                "the skaters keep to the ice between the tents",
+                "the skaters are spread over the harbour and pass over no ship, label, tent or land",
             ],
             fps: 5,
             scale: 1,
@@ -210,7 +212,9 @@ fn full(_: u64) -> FleetView {
 
 fn crowded() -> Vec<RgbFrame> {
     let mut out = Vec::new();
-    let moments: Vec<u64> = (0..30).map(|n| OPENS_MS + 30_000 + n * TICK_MS).collect();
+    let moments: Vec<u64> = (0..45)
+        .map(|n| OPENS_MS + 30_000 + n * SPEED * TICK_MS)
+        .collect();
     film(LARGE, full, &moments, |composer, frame| {
         out.push(composed(composer, frame, CELL.0, CELL.1));
     });
@@ -241,7 +245,7 @@ mod tests {
     #[test]
     fn the_full_harbour_has_eight_tents_and_its_skaters_out() {
         let frames = crowded();
-        assert_eq!((frames.len(), frames[0].width), (30, 204 * 6));
+        assert_eq!((frames.len(), frames[0].width), (45, 204 * 6));
         assert!(frames.windows(2).all(|w| w[0] != w[1]));
         film(LARGE, full, &[OPENS_MS + 30_000], |composer, _| {
             assert_eq!(composer.tents_up(), 8);

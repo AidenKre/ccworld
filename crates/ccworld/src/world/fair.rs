@@ -1,14 +1,16 @@
-//! The frost fair: striped tents on the full sea ice while a limit is in force, one for each
-//! half hour that is left of it, and a few skaters between them who come and go. The tents
-//! are painted into the scene; a skater is a picture to lay over the cells, as an owl is.
+//! The frost fair: striped tents in a ring round the harbour, joined by lanterns, on the full
+//! sea ice while a limit is in force, one for each half hour that is left of it, and a few
+//! skaters between them who come and go. The tents and the lanterns are painted into the scene; a skater is a picture to lay over the cells, as an owl is.
 //! What shows follows from the clock alone, so a fair begun by one run goes on in the next.
 //!
 //! Must not know: sessions, files, cells, what the limit measures.
 
 mod ground;
+mod lane;
 mod sprite;
 #[cfg(test)]
 mod tests;
+mod ways;
 
 use std::sync::Arc;
 
@@ -20,8 +22,9 @@ use super::dory::Water;
 use super::extent::Rect;
 use super::fleet_draw::Piece;
 use super::geo::View;
-use ground::{Ground, Way};
+use ground::Ice;
 use sprite::Look;
+use ways::Ways;
 
 pub use ground::{Spot, Tent};
 
@@ -38,15 +41,17 @@ pub const CLOSES_MS: u64 = 60_000;
 pub const TENT_MS: u64 = 1_800_000;
 /// The skaters come out this often.
 pub const COME_MS: u64 = 600_000;
-/// How long they stay: a fifth of the time, so that a fair of days is mostly still.
-pub const STAY_MS: u64 = 120_000;
+/// How long they stay: under half of the time, so that a fair of days is mostly still.
+pub const STAY_MS: u64 = 240_000;
 /// How long a skater takes for a step of one pixel.
 pub const STEP_MS: u64 = 200;
 /// The first half of the key of every piece: no ship, dory, rack, owl or man on shore has it.
 pub const KEY: u64 = u64::MAX - 2;
 
-/// Steps between one skater coming out of the tent and the next.
-const APART: usize = 15;
+/// Steps between one skater coming out and the next.
+const APART: usize = 5;
+/// Steps between two who come out of the same tent, so that they are not a bunch.
+const BEHIND: usize = 60;
 /// Steps of one stroke.
 const STROKE: usize = 5;
 /// How many steps ahead a skater looks for the side to face.
@@ -93,69 +98,113 @@ impl Season {
         let stays = into < STAY_MS && self.left_ms >= STAY_MS - into;
         usize::try_from(into / STEP_MS).ok().filter(|_| stays)
     }
+
+    /// How many tents still stand when the visit is over: the skaters go in at no other, so
+    /// that none is left before one that has come down.
+    fn stay_up(self) -> usize {
+        let rest = STAY_MS.saturating_sub(self.open_ms % COME_MS);
+        let left_ms = self.left_ms.saturating_sub(rest).max(1);
+        Season { left_ms, ..self }.tents()
+    }
 }
 
-/// Paints `tents` on `c`.
-pub fn paint_tents(c: &mut Canvas, tents: &[Tent]) {
-    for &(at, number) in tents {
+/// What stands on the ice.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Stands {
+    /// The tents, in the order they are counted: the last to stand is the first.
+    pub tents: Vec<Tent>,
+    /// Where the lanterns between them stand.
+    pub lights: Vec<Spot>,
+}
+
+/// Paints `stands` on `c`.
+pub fn paint_stands(c: &mut Canvas, stands: &Stands) {
+    for &at in &stands.lights {
+        sprite::paint_light(c, at);
+    }
+    for &(at, number) in &stands.tents {
         sprite::paint_tent(c, at, number);
     }
 }
 
-/// The plot of the fair and what is kept to show it.
+/// The way of a skater through a visit.
+#[derive(Debug)]
+struct Round {
+    /// How many steps after the first skater this one comes out.
+    late: usize,
+    /// Where the skater is at each step from then on.
+    spots: Vec<Spot>,
+}
+
+/// What a set of rounds is for: the tents that stand to the end of the visit, and its number.
+type Visit = (usize, u64);
+
+/// The tents of the fair, the ways between them and what is kept to show them.
 #[derive(Debug, Default)]
 pub struct Fair {
-    /// What the plot was worked out for.
+    /// What the tents were set out for.
     asked: Option<(View, Vec<Rect>)>,
-    ground: Ground,
+    /// Every tent there is room for, in the order they are counted.
+    tents: Vec<Tent>,
+    /// The ways between them.
+    ways: Ways,
+    /// What stands of it.
+    stands: Stands,
+    /// Every skater's round of the visit it was last asked for.
+    rounds: Option<(Visit, Vec<Round>)>,
     /// The pictures of the looks shown so far, with where each lies from the feet.
     kept: Vec<(Look, Arc<Picture>, Spot)>,
 }
 
 impl Fair {
-    /// The tents that stand at `season` in `view`: on its ice, off the land `water` says there
-    /// is and off every box of `taken`. Fewer where there is no room. The plot is worked out
-    /// again only when the view or a box has changed.
-    pub fn tents(
+    /// What stands at `season` in `view`: on its ice, off the land `water` says there is and
+    /// off every box of `taken`. Fewer tents where there is no room; the lanterns stay to the
+    /// end. All is set out again only when the view or a box has changed.
+    pub fn stands(
         &mut self,
         view: &View,
         water: &Water,
         taken: Vec<Rect>,
         season: Season,
-    ) -> &[Tent] {
+    ) -> &Stands {
         let asked = Some((*view, taken));
         if self.asked != asked {
             self.asked = asked;
             let taken = self.asked.as_ref().map_or(&[][..], |a| &a.1);
-            self.ground = Ground::find(view, water, taken);
+            let ice = Ice { water, taken };
+            self.tents = ground::tents(view, ice);
+            self.ways = Ways::find(ice, &self.tents);
+            self.stands = Stands {
+                tents: Vec::new(),
+                lights: ways::lights(ice, &self.tents),
+            };
+            self.rounds = None;
         }
-        let n = season.tents().min(self.ground.tents.len());
-        &self.ground.tents[..n]
+        let up = &self.tents[..season.tents().min(self.tents.len())];
+        if self.stands.tents != up {
+            self.stands.tents = up.to_vec();
+        }
+        &self.stands
     }
 
-    /// The skaters out at `season` about the tents of the last [`Fair::tents`], the farthest
+    /// The skaters out at `season` about the tents of the last [`Fair::stands`], the farthest
     /// first.
     pub fn skaters(&mut self, season: Season) -> Vec<Piece> {
         let Some(step) = season.step() else {
             return Vec::new();
         };
-        let mut out: Vec<(Spot, Look)> = self
-            .ground
-            .ways
-            .iter()
-            .filter(|(who, _)| *who < season.skaters())
-            .filter_map(|(who, way)| {
-                let step = step.checked_sub(who * APART)?;
-                let (at, right) = way.at(step, visit_steps() - who * APART)?;
-                let stroke = step / STROKE % 2 == 1;
-                Some((
-                    at,
-                    Look {
-                        who: *who,
-                        right,
-                        stroke,
-                    },
-                ))
+        let visit = (season.stay_up(), season.open_ms / COME_MS);
+        if self.rounds.as_ref().is_none_or(|r| r.0 != visit) {
+            self.rounds = Some((visit, self.rounds_of(visit)));
+        }
+        let rounds = self.rounds.iter().flat_map(|r| &r.1);
+        let mut out: Vec<(Spot, Look)> = (0..season.skaters())
+            .zip(rounds)
+            .filter_map(|(who, round)| {
+                let step = step.checked_sub(round.late)?;
+                let (at, right, moves) = place(&round.spots, step)?;
+                let stroke = moves && step / STROKE % 2 == 1;
+                Some((at, Look { who, right, stroke }))
             })
             .collect();
         out.sort_by_key(|(at, look)| (at.1, look.who));
@@ -163,6 +212,20 @@ impl Fair {
         pieces
             .filter_map(|(place, (at, look))| self.piece(place, at, look))
             .collect()
+    }
+
+    /// The round of every skater in the visit.
+    fn rounds_of(&self, (stay, number): Visit) -> Vec<Round> {
+        let up = self.tents.iter().take(stay).map(|t| t.1).collect();
+        let doors = self.ways.open(up);
+        let number = usize::try_from(number).unwrap_or(0);
+        let round = |who| {
+            let late = who * APART + who / doors.len().max(1) * BEHIND;
+            let steps = visit_steps().saturating_sub(late);
+            let spots = self.ways.round(who, &doors, number, steps);
+            Round { late, spots }
+        };
+        (0..MAX_SKATERS).map(round).collect()
     }
 
     /// The picture of `look` with its feet at `at`, `place` skaters behind it.
@@ -190,33 +253,17 @@ fn visit_steps() -> usize {
     usize::try_from(STAY_MS / STEP_MS).unwrap_or(0)
 }
 
-impl Way {
-    /// Where the skater is at `step` of a visit of `steps`, and whether facing right: out to
-    /// the round, as many whole times about it as the visit leaves time for, and home the way
-    /// they came; `None` once inside.
-    fn at(&self, step: usize, steps: usize) -> Option<(Spot, bool)> {
-        let at = self.spot(step, steps)?;
-        let turns = (step + 1..=step + AHEAD)
-            .map_while(|s| self.spot(s, steps))
-            .find(|p| p.0 != at.0);
-        Some((at, turns.is_none_or(|p| p.0 > at.0)))
-    }
-
-    /// Where the skater is at `step` of a visit of `steps`.
-    fn spot(&self, step: usize, steps: usize) -> Option<Spot> {
-        let (out, lap) = (self.out.len(), self.round.len());
-        let laps = steps.checked_sub(2 * out)?.checked_div(lap)?;
-        if laps == 0 {
-            return None;
-        }
-        let back = out + laps * lap;
-        if step < out {
-            self.out.get(step).copied()
-        } else if step < back {
-            self.round.get((step - out) % lap).copied()
-        } else {
-            let home = (step - back).checked_add(1)?;
-            out.checked_sub(home).and_then(|i| self.out.get(i)).copied()
-        }
-    }
+/// Where a skater of `round` is at `step`, whether facing right, and whether moving; `None`
+/// once inside. One who halts looks the way of the last step across.
+fn place(round: &[Spot], step: usize) -> Option<(Spot, bool, bool)> {
+    let at = *round.get(step)?;
+    let moves = round.get(step + 1).is_some_and(|p| *p != at);
+    let across = |p: &&Spot| p.0 != at.0;
+    let ahead = round.iter().skip(step).take(AHEAD + 1).find(across);
+    let behind = || round[..step].iter().rev().find(across);
+    let right = match ahead {
+        Some(p) => p.0 > at.0,
+        None => behind().is_none_or(|p| p.0 < at.0),
+    };
+    Some((at, right, moves))
 }
