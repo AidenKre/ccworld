@@ -76,6 +76,5 @@ under way passes over a tent. When a ship ties up, or sends out its first or its
 during a visit the skaters may jump to other ways. In the smallest windows with ten ships or
 more, some of them at work, the free ice is in pieces: a few tents then stand close together and
 the skaters go over the piece they come out on, where one may hide another for up to 20
-seconds. A terminal without pictures shows the tents and
-lanterns and no skaters. If the session that met the limit is no longer among those read, the
-limit is not known, and there is no fair.
+seconds. A terminal without pictures shows the tents and lanterns and no skaters. If the session
+that met the limit is no longer among those read, the limit is not known, and there is no fair.
