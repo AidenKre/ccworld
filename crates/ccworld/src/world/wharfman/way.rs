@@ -19,34 +19,43 @@ pub const PLACES: usize = 4;
 /// A picture pixel, counted from the lighthouse's foot: right, then down.
 pub type Spot = (i32, i32);
 
-/// The corners of the way to each standing place. A way keeps above the rows a ship's label
-/// takes, so the west ones follow the crest behind the pines there. It ends on the snow at the
-/// landward end of the wharf, clear of the hulls and of the cells a ship's label or its
-/// selection brackets take. The two men of a wharf stand apart, with room for the fire between
-/// them.
+/// The corners of the way to each standing place. Each comes down from the door over open snow
+/// and then turns to its side. A way keeps above the rows a ship's label takes, so the west ones
+/// climb to the crest and follow it behind the pines and the house there. A man stands clear of
+/// the hulls and of the cells a ship's label or its selection brackets take, his lantern and its
+/// light included, and the two of a wharf with the fire between them. The one whose place is
+/// nearer the water passes before the fire and before the other.
 const CORNERS: [&[Spot]; PLACES] = [
     &[
-        (0, 1),
-        (-3, 0),
-        (-7, -2),
-        (-9, -3),
-        (-19, -3),
+        (0, 0),
+        (0, 2),
+        (-7, 2),
+        (-8, 1),
+        (-8, -1),
         (-21, -1),
-        (-25, -1),
-        (-29, 0),
+        (-22, -2),
+        (-25, -2),
     ],
-    &[(0, 1), (6, 2), (12, 1), (18, 1), (20, 0), (27, 0)],
-    &[(0, 1), (-3, 0), (-7, -2), (-9, -3), (-23, -3)],
-    &[(0, 1), (6, 2), (12, 1), (22, 1)],
+    &[(0, 0), (0, 2), (11, 2), (12, 1), (26, 1)],
+    &[
+        (0, 0),
+        (0, 2),
+        (-7, 2),
+        (-8, 1),
+        (-8, -1),
+        (-10, -1),
+        (-11, -2),
+    ],
+    &[(0, 0), (0, 2), (11, 2), (12, 1), (12, -1), (14, -1)],
 ];
 
 /// Where the fire of the west and of the east wharf burns.
-pub const FIRES: [Spot; 2] = [(-26, -2), (30, 2)];
+pub const FIRES: [Spot; 2] = [(-18, -3), (20, 0)];
 
 /// How many pixels of a way lie from the start of one print to the start of the next.
 const PRINT_EVERY: usize = 4;
-/// How many of them the print takes. Prints and gaps of a cell's width make an even broken
-/// line; shorter ones get lost in the speckle of the snow.
+/// How many of them the print takes: a boot's length. Prints and gaps of a cell's width make an
+/// even broken line; shorter ones get lost in the speckle of the snow.
 const PRINT_LONG: usize = 2;
 
 /// Whether `place` is on the west wharf.
@@ -59,14 +68,16 @@ pub fn is_west(place: usize) -> bool {
 pub struct Step {
     /// Where the man's feet are.
     pub at: Spot,
-    /// The pixel of snow his foot marks; `None` between two prints and where no snow is seen.
+    /// The pixel of snow his foot marks, the near and the far foot in turn; `None` between two
+    /// prints and where no snow is seen.
     pub print: Option<Spot>,
     /// Whether something nearer covers part of him here.
     pub cut: bool,
 }
 
-/// How far a man reaches from his feet: left, up, right and down, his lantern's light included.
-pub const REACH: (i32, i32, i32, i32) = (3, 5, 3, 0);
+/// How far a man or the fire reaches from his feet: left, up, right and down, the edge round him
+/// and his lantern's light included.
+pub const REACH: (i32, i32, i32, i32) = (6, 9, 6, 1);
 
 /// Something that stands on the land.
 #[derive(Clone, Debug)]
@@ -91,6 +102,8 @@ impl Thing {
 pub struct Ground {
     /// The way to each standing place, the door first.
     ways: [Vec<Step>; PLACES],
+    /// Whether something nearer covers part of the fire of the west and of the east wharf.
+    fires_cut: [bool; 2],
     /// Everything on the home island that could hide a man.
     things: Vec<Thing>,
 }
@@ -101,20 +114,24 @@ impl Ground {
         // Any view of the composer's gives the same: see the top of this file.
         let view = View::sized(136, 40);
         let things = things(&view);
+        let cut = |at: Spot| around(at).any(|spot| hides(&things, spot, at.1 + 1));
         let ways = CORNERS.map(|corners| {
             let steps = walked(corners);
             (0_usize..)
-                .zip(steps)
-                .map(|(i, at)| Step {
+                .zip(&steps)
+                .map(|(i, &at)| Step {
                     at,
-                    print: Some(at).filter(|&p| {
-                        i % PRINT_EVERY < PRINT_LONG && on_snow(&view, p) && !hides(&things, p, p.1)
-                    }),
-                    cut: around(at).any(|spot| hides(&things, spot, at.1 + 1)),
+                    print: foot_mark(&steps, i)
+                        .filter(|&p| on_snow(&view, p) && !hides(&things, p, p.1)),
+                    cut: cut(at),
                 })
                 .collect()
         });
-        Ground { ways, things }
+        Ground {
+            ways,
+            fires_cut: FIRES.map(cut),
+            things,
+        }
     }
 
     /// The way to `place`.
@@ -122,10 +139,32 @@ impl Ground {
         self.ways.get(place).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether something nearer covers part of the fire at `at`.
+    pub fn fire_cut(&self, at: Spot) -> bool {
+        (FIRES.iter().zip(self.fires_cut)).any(|(&fire, cut)| fire == at && cut)
+    }
+
     /// Whether something nearer than a man whose feet are on row `feet` covers `spot`.
     pub fn hidden(&self, spot: Spot, feet: i32) -> bool {
         hides(&self.things, spot, feet + 1)
     }
+}
+
+/// The pixel a boot marks at step `i` of `steps`, if one does: the near foot's on the way
+/// itself, the far foot's one row up. Where he goes up or down the picture his feet are to
+/// either side of the way.
+fn foot_mark(steps: &[Spot], i: usize) -> Option<Spot> {
+    let (x, y) = *steps.get(i)?;
+    let near = (i / PRINT_EVERY).is_multiple_of(2);
+    let next = steps.get(i + 1).or_else(|| steps.get(i.checked_sub(1)?));
+    let upright = next.is_some_and(|n| n.0 == x);
+    let mark = match (upright, near) {
+        (true, true) => (x + 1, y),
+        (true, false) => (x - 1, y),
+        (false, true) => (x, y),
+        (false, false) => (x, y - 1),
+    };
+    (i % PRINT_EVERY < PRINT_LONG).then_some(mark)
 }
 
 /// Whether one of `things` that stands on row `from` or below it covers `spot`.

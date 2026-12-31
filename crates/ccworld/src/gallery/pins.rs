@@ -41,7 +41,7 @@ macro_rules! spec {
 
 /// One row per registry entry, in page order. A function, not a constant: some flags follow
 /// from what an entry's frames are computed from.
-fn specs() -> [Spec; 70] {
+fn specs() -> [Spec; 71] {
     [
         spec!("test-pattern", false, false),
         spec!("text-raster", false, false),
@@ -111,6 +111,7 @@ fn specs() -> [Spec; 70] {
         spec!("owl-sheet", false, false),
         spec!("wharfman-errand", false, false),
         spec!("wharfmen-four", false, false),
+        spec!("wharfman-sheet", false, false),
         spec!("frost-fair", false, false),
         spec!("frost-fair-204x60", false, false),
         spec!("catch-levels", false, false),
@@ -399,6 +400,7 @@ entry_tests! {
     owl_sheet: "owl-sheet",
     wharfman_errand: "wharfman-errand",
     wharfmen_four: "wharfmen-four",
+    wharfman_sheet: "wharfman-sheet",
     frost_fair: "frost-fair",
     frost_fair_204x60: "frost-fair-204x60",
     catch_levels: "catch-levels",

@@ -1,5 +1,6 @@
 //! Gallery entries for the men who meet the ships: one man's whole errand, from the ship that
-//! ties up to his footprints filling with snow, and all four of them at their fires.
+//! ties up to his footprints filling with snow, all four of them at their fires, and a sheet of
+//! his pictures.
 //!
 //! Must not know: how a man finds his way; a story gives the ships and the clock by hand.
 
@@ -12,6 +13,8 @@ use crate::model::types::{Activity, BlockReason, FleetView};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 use crate::ui::text::LocalTime;
+
+mod sheet;
 
 /// The window of the stories, in cells: the smallest the harbour fills.
 const SIZE: (u16, u16) = (136, 40);
@@ -40,8 +43,8 @@ const STRETCH: u64 = 8;
 const LEFT_OUT: u64 = 130;
 /// Ten minutes and a little, in milliseconds.
 const LONG_MS: u64 = 610_000;
-/// Frames of the four men at their fires.
-const FOUR: u64 = 30;
+/// Frames of the four men at their fires: two of them move meanwhile.
+const FOUR: u64 = 60;
 
 /// This module's entries.
 pub(crate) fn entries() -> Vec<Entry> {
@@ -49,13 +52,15 @@ pub(crate) fn entries() -> Vec<Entry> {
         Entry {
             name: "wharfman-errand",
             title: "A man meets the ship",
-            what_it_shows: "A ship ties up at the west wharf and waits for a permission. A man \
-                in yellow oilskins comes out of the lighthouse with a lantern, walks over the \
-                snow and stands beside it. Ten minutes later he has a fire burning. The person \
+            what_it_shows: "A ship ties up at the west wharf and waits for a permission. A \
+                bearded man in yellow oilskins comes out of the lighthouse with a lantern, walks \
+                over the snow and stands by the wharf. Ten minutes later he warms his hands at \
+                a fire. The person \
                 answers, he walks home, and the snow fills his footprints. Twice as fast as in \
                 the program, with half a minute left out at each cut near the end.",
             check: &[
                 "he sets out only once the ship lies at the wharf, and is inside again at the end",
+                "his legs pass each other and his lantern swings; he shows his face as he comes out of the door and his back where the way climbs",
                 "he walks on snow all the way, before or behind the trees and houses, never through one",
                 "he is easy to find and dimmer than the beam on the ship",
                 "he covers no label, no flag and no part of the ship",
@@ -72,13 +77,30 @@ pub(crate) fn entries() -> Vec<Entry> {
                 waited more than ten minutes, as they stand when ccworld starts: two men and a \
                 fire at each wharf.",
             check: &[
-                "each wharf has two men who stand apart by the fire, their lanterns put away",
-                "the flames move and the men stand still",
+                "each wharf has two men who face each other over the fire and hold out their hands, their lanterns put away",
+                "the flames move, and the men stand still but for a short rub of the hands or a stamp",
                 "no man or fire touches a label or the brackets of the selected ship",
             ],
             fps: 5,
             scale: 1,
             frames: four,
+        },
+        Entry {
+            name: "wharfman-sheet",
+            title: "Wharfman sheet",
+            what_it_shows: "The man on the dark sea, on snow and on the night sky. Above: his walk \
+                to the right, to the left, towards the viewer and away, and a look round. Below: \
+                he lifts his lantern, stamps his feet and rubs his hands; the fire; and a stamp \
+                beside it.",
+            check: &[
+                "he is the same man in every picture: sou'wester, beard, oilskin coat and boots",
+                "one leg passes the other in his walk and the lantern swings",
+                "his edge is soft and shows him on snow, and all but vanishes on the dark",
+                "the lantern and the fire light him and what is round them",
+            ],
+            fps: 3,
+            scale: 6,
+            frames: sheet::frames,
         },
     ]
 }

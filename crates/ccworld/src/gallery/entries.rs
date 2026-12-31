@@ -121,6 +121,7 @@ mod tests {
                 "owl-sheet",
                 "wharfman-errand",
                 "wharfmen-four",
+                "wharfman-sheet",
                 "frost-fair",
                 "frost-fair-204x60",
                 "catch-levels",

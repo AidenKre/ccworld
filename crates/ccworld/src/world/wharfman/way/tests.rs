@@ -8,7 +8,8 @@ use crate::world::geo::LandMask;
 use crate::world::shore::{WHARVES, paint_harbour, paint_snow, wharf_pixels};
 use crate::world::things::paint_things;
 use crate::world::wharfman::AROUND;
-use crate::world::wharfman::sprite::{self, Look};
+use crate::world::wharfman::grids::{FLAMES, WALK};
+use crate::world::wharfman::sprite::{self, Facing, Look, Pose};
 
 /// Windows the composer draws: the smallest, one with its rows cut otherwise, and large ones.
 const SIZES: [(u16, u16); 5] = [(136, 40), (137, 43), (150, 45), (272, 80), (680, 200)];
@@ -20,11 +21,11 @@ fn view() -> View {
 #[test]
 fn a_way_leads_from_the_door_to_its_wharf_a_pixel_a_step() {
     let ground = Ground::new();
-    let ends = [(-29, 0), (27, 0), (-23, -3), (22, 1)];
-    let lengths = [30, 28, 24, 23];
+    let ends = [(-25, -2), (26, 1), (-11, -2), (14, -1)];
+    let lengths = [30, 29, 16, 19];
     for place in 0..PLACES {
         let way = ground.way(place);
-        assert_eq!(way[0].at, (0, 1), "place {place}");
+        assert_eq!(way[0].at, (0, 0), "place {place}");
         assert_eq!(way[way.len() - 1].at, ends[place], "place {place}");
         assert_eq!(way.len(), lengths[place], "place {place}");
         for pair in way.windows(2) {
@@ -74,7 +75,12 @@ fn the_men_stand_at_the_landward_ends_of_the_wharves() {
         let (x, y) = (foot.0 + at.0, foot.1 + at.1);
         let near = deck.iter().map(|d| (d.0 - x).abs().max((d.1 - y).abs()));
         let apart = near.min().unwrap();
-        assert!(apart <= 12, "place {place}: {apart} pixels from its wharf");
+        // The far man of a wharf has the fire and the near man before him.
+        let most = if place < 2 { 9 } else { 20 };
+        assert!(
+            apart <= most,
+            "place {place}: {apart} pixels from its wharf"
+        );
     }
 }
 
@@ -135,7 +141,7 @@ fn a_step_is_cut_exactly_where_something_nearer_reaches_the_man() {
     }
     assert!(cut > 0 && cut < 105, "{cut}");
     // No look reaches farther than that, so none is cut unnoticed.
-    for look in LOOKS {
+    for look in looks() {
         let reach = (left, up, right, down);
         let all = |_: i32, _: i32| false;
         let paint = |c: &mut Canvas| sprite::paint(c, (AROUND, AROUND), look, &all);
@@ -152,22 +158,18 @@ fn a_step_is_cut_exactly_where_something_nearer_reaches_the_man() {
     }
 }
 
-/// Some looks: the widest ones and the fire.
-const LOOKS: [Look; 5] = [
-    Look::Man {
-        right: true,
-        stride: true,
-        lantern: true,
-    },
-    Look::Man {
-        right: false,
-        stride: false,
-        lantern: true,
-    },
-    Look::Fire(0),
-    Look::Fire(1),
-    Look::Fire(2),
-];
+/// Every picture there is of a man and of the fire.
+fn looks() -> Vec<Look> {
+    let mut poses: Vec<Pose> = (0..WALK).map(Pose::Walk).collect();
+    poses.extend([Pose::Stand, Pose::Lift, Pose::Glance]);
+    poses.extend([Pose::Stamp(true), Pose::Stamp(false)]);
+    poses.extend([Pose::Warm, Pose::Rub, Pose::WarmStamp]);
+    let ways = [Facing::Left, Facing::Right, Facing::Toward, Facing::Away];
+    let men = ways
+        .iter()
+        .flat_map(|&f| poses.iter().map(move |&p| Look::Man(f, p)));
+    men.chain((0..FLAMES).map(Look::Fire)).collect()
+}
 
 #[test]
 fn a_print_is_only_where_snow_is_seen() {
@@ -194,17 +196,25 @@ fn the_prints_make_a_broken_line_from_the_door_to_the_wharf() {
     let ground = Ground::new();
     // Two pixels of print and two of snow; the pixels missing lie behind a house or a pine.
     let marked: [&[usize]; PLACES] = [
-        &[0, 1, 4, 5, 8, 12, 13, 16, 17, 25, 28, 29],
-        &[0, 1, 4, 5, 8, 9, 12, 17, 20, 21, 24, 25],
-        &[0, 1, 4, 5, 8, 12, 13, 16, 17],
-        &[0, 1, 4, 5, 8, 9, 12, 17, 20, 21],
+        &[0, 1, 4, 5, 8, 9, 12, 13, 17, 20, 21, 28, 29],
+        &[0, 1, 4, 5, 8, 9, 12, 13, 20, 21, 24, 25, 28],
+        &[0, 1, 4, 5, 8, 9, 12, 13],
+        &[0, 1, 4, 5, 8, 9, 12, 13, 16, 17],
     ];
     for (place, marked) in marked.into_iter().enumerate() {
         let way = ground.way(place);
         let prints: Vec<usize> = (0..way.len()).filter(|&i| way[i].print.is_some()).collect();
         assert_eq!(prints, marked, "place {place}");
         for i in prints {
-            assert_eq!(way[i].print, Some(way[i].at), "under his feet");
+            let (at, print) = (way[i].at, way[i].print.unwrap());
+            let from = (print.0 - at.0, print.1 - at.1);
+            let near = i % 8 < 4;
+            // Beside him where he goes up or down, else his far boot's a row up.
+            let next = way.get(i + 1).map_or(way[way.len() - 2].at, |s| s.at);
+            let upright = next.0 == at.0;
+            let beside = if near { (1, 0) } else { (-1, 0) };
+            let along = if near { (0, 0) } else { (0, -1) };
+            assert_eq!(from, if upright { beside } else { along }, "{place} {i}");
         }
     }
 }

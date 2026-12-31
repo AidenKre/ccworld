@@ -127,9 +127,17 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
             "gallery/limp.rs:harbour",
             "ui/ships/slack.rs:slacken",
             "world/ship/slack.rs:hang",
+            "world/ship/slack.rs:foresail",
+            "world/ship/slack.rs:mainsail",
             COMPOSE,
         ],
-        "limp-sails-close" => &["gallery/limp.rs:close", FLEET, "world/ship/slack.rs:hang"],
+        "limp-sails-close" => &[
+            "gallery/limp.rs:close",
+            FLEET,
+            "world/ship/slack.rs:hang",
+            "world/ship/slack.rs:foresail",
+            "world/ship/slack.rs:mainsail",
+        ],
         "scene-tick" => &["gallery/scene.rs:tick", "world/scene.rs:Scene::paint"],
         "scene-alarm" => &[
             "gallery/scene.rs:alarm",
@@ -211,6 +219,11 @@ fn dories_and_after(name: &str) -> &'static [&'static str] {
         "wharfmen-four" => &[
             "gallery/wharfman.rs:four",
             "world/wharfman.rs:Wharfmen::lay",
+            "world/wharfman/sprite.rs:paint",
+        ],
+        "wharfman-sheet" => &[
+            "gallery/wharfman/sheet.rs:frames",
+            "world/wharfman/grids.rs:SIDE",
             "world/wharfman/sprite.rs:paint",
         ],
         "frost-fair" => &[

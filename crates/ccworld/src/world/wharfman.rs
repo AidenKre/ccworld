@@ -1,11 +1,15 @@
 //! The men who meet the ships: for each ship tied up at the wooden docks and waiting for the
 //! person, one walks out of the lighthouse with a lantern, stands beside its wharf, lights a
 //! small fire there when the wait is long, and walks home when the ship is answered. At most
-//! four are out, one for each berth. A man is a picture to lay over the cells, as an owl is;
-//! the prints he leaves in the snow are painted into the scene and fade.
+//! four are out, one for each berth. While he stands he moves now and then. A man is a picture
+//! to lay over the cells, as an owl is; the prints he leaves in the snow are painted into the
+//! scene and fade.
 //!
 //! Must not know: sessions, files, cells, why a ship waits.
 
+mod door;
+mod grids;
+mod idle;
 mod sprite;
 #[cfg(test)]
 mod tests;
@@ -19,9 +23,11 @@ use super::canvas::Alpha;
 use super::cutout::cutout;
 use super::fleet_draw::Piece;
 use super::geo::{LIGHT, View};
-use sprite::{FLAMES, Look};
+use door::Traffic;
+use grids::{FLAMES, WALK};
 use way::{FIRES, Ground, Spot, is_west};
 
+pub use sprite::{Facing, Look, Pose};
 pub use way::PLACES;
 
 /// How long a man takes for a step of one pixel.
@@ -34,9 +40,6 @@ pub const KEY: u64 = u64::MAX - 1;
 pub const SLOTS: u32 = 6;
 /// The most steps taken for one frame when the clock has jumped ahead: more than any way has.
 const CATCH_UP: u64 = 120;
-/// How many steps the man before must be from the door for the next to come out, so that two
-/// on one way are seen as two.
-const APART: usize = 7;
 /// The colour a print presses into the snow: a clear blue. A grey or a dark one is taken for the
 /// needles, trunks and rocks the ways pass between.
 const PRINT: Rgb = Rgb::new(28, 88, 222);
@@ -45,7 +48,7 @@ const FADING: [Alpha; 4] = [230, 170, 110, 60];
 /// How many steps' time a print keeps each strength: half a minute.
 const FADE_STEPS: u64 = 75;
 /// Room round a man's feet, more than any look reaches.
-const AROUND: i32 = 8;
+const AROUND: i32 = 10;
 
 /// A ship at a berth of the wooden docks that waits for the person.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,10 +78,22 @@ struct Man {
     steps: usize,
     /// He took a step the last time he could.
     walking: bool,
-    /// He faces right.
-    right: bool,
+    /// The way he is turned.
+    facing: Facing,
+    /// He last walked out, away from the lighthouse.
+    out: bool,
     /// The ship whose wait he lit the fire for.
     lit: Option<u64>,
+}
+
+/// A look's picture and where it lies from the feet. One that something covers in part is kept
+/// for the place it was made at.
+#[derive(Debug)]
+struct Kept {
+    look: Look,
+    cut_at: Option<Spot>,
+    picture: Arc<Picture>,
+    from: Spot,
 }
 
 /// The men, the ground they walk and the prints they left.
@@ -95,7 +110,9 @@ pub struct Wharfmen {
     /// Worked out when the first man is called.
     ground: Option<Ground>,
     /// The pictures of the looks shown so far, with where each lies from the feet.
-    kept: Vec<(Look, Arc<Picture>, Spot)>,
+    kept: Vec<Kept>,
+    /// What each man was seen doing last, inside or not.
+    looks: [Option<Look>; PLACES],
     /// What the last frame showed, and the lighthouse's foot in it; `None` when a step has
     /// been taken since.
     foot: Option<Spot>,
@@ -112,6 +129,7 @@ impl Default for Wharfmen {
             unseen: true,
             ground: None,
             kept: Vec::new(),
+            looks: [None; PLACES],
             foot: None,
             pieces: Vec::new(),
             pressed: Vec::new(),
@@ -156,7 +174,13 @@ impl Wharfmen {
             self.foot = None;
             for (place, man) in self.men.iter_mut().enumerate() {
                 man.put(calls[place].as_ref(), lengths[place]);
-                man.right = !is_west(place);
+                man.facing = outward(place);
+                man.out = true;
+            }
+            for place in 0..PLACES {
+                if self.traffic(calls).crowds(place) {
+                    self.men[place].steps = 0;
+                }
             }
         } else {
             for ago in (0..gone.min(CATCH_UP)).rev() {
@@ -170,25 +194,65 @@ impl Wharfmen {
                 self.foot = None;
             }
         }
+        self.look();
         self.fade(stepped);
     }
 
-    /// Moves every man one step, at step `now`: outward while his berth calls, else home.
+    /// Notes what every man is to be seen doing, and has him painted anew if that has changed.
+    fn look(&mut self) {
+        let Some(ground) = &self.ground else { return };
+        for place in 0..PLACES {
+            let man = &self.men[place];
+            let end = ground.way(place).len();
+            let look = (man.steps > 0).then(|| {
+                if man.walking {
+                    return Look::Man(man.facing, Pose::Walk(man.stride()));
+                }
+                let fire = FIRES[usize::from(!is_west(place))];
+                match ground.way(place).last().filter(|_| man.steps == end) {
+                    Some(step) if self.burns(is_west(place)) => {
+                        let right = fire.0 > step.at.0;
+                        let facing = if right { Facing::Right } else { Facing::Left };
+                        Look::Man(facing, idle::warming(self.step, place))
+                    }
+                    Some(_) => Look::Man(man.facing, idle::waiting(self.step, place)),
+                    None => Look::Man(man.facing, Pose::Stand),
+                }
+            });
+            if self.looks[place] != look {
+                self.looks[place] = look;
+                self.foot = None;
+            }
+        }
+    }
+
+    /// Whether the fire of the west wharf burns, or that of the east one.
+    fn burns(&self, west: bool) -> bool {
+        let mut men = self.men.iter().enumerate();
+        men.any(|(place, man)| is_west(place) == west && man.lit.is_some())
+    }
+
+    /// Where the men are, and which of them `calls` leaves nobody to wait for.
+    fn traffic(&self, calls: &[Option<Call>; PLACES]) -> Traffic {
+        Traffic {
+            steps: self.men.map(|m| m.steps),
+            homeward: calls.map(|c| c.is_none()),
+        }
+    }
+
+    /// Moves every man one step, at step `now`: outward while his berth calls, else home. One
+    /// who has to let another go first stands where he is.
     fn step_all(&mut self, calls: &[Option<Call>; PLACES], now: u64) {
         let Some(ground) = &self.ground else { return };
         for place in 0..PLACES {
             let way = ground.way(place);
-            let door_free = (0..PLACES).all(|other| {
-                other == place
-                    || is_west(other) != is_west(place)
-                    || !(1..APART).contains(&self.men[other].steps)
-            });
+            let traffic = self.traffic(calls);
             let man = &mut self.men[place];
             let was = man.steps;
             man.steps = match calls[place] {
-                Some(call) if was == 0 => usize::from(call.moored && door_free),
+                Some(call) if was == 0 => usize::from(call.moored && traffic.may_leave(place)),
                 Some(_) => (was + 1).min(way.len()),
-                None => was.saturating_sub(1),
+                None => was - usize::from(was > 0 && traffic.may_return(place)),
             };
             let still = man.steps == was;
             if !still || man.walking {
@@ -197,14 +261,17 @@ impl Wharfmen {
             man.walking = !still;
             let at = |steps: usize| steps.checked_sub(1).and_then(|i| way.get(i));
             let (from, to) = (at(was), at(man.steps));
-            if let (Some(from), Some(to)) = (from, to)
-                && from.at.0 != to.at.0
-            {
-                man.right = to.at.0 > from.at.0;
-            } else if was == 0 || man.steps == way.len() {
-                // At the door he looks the way he will go, and at the wharf towards the ship.
-                man.right = !is_west(place);
+            if !still {
+                man.out = man.steps > was;
             }
+            man.facing = match (from, to) {
+                (Some(from), Some(to)) if !still => turned(from.at, to.at),
+                // He comes out of the door towards the viewer.
+                (None, _) => Facing::Toward,
+                // At the wharf he looks at the ship.
+                _ if man.steps == way.len() => outward(place),
+                _ => man.facing,
+            };
             if let Some(print) = to.filter(|_| man.walking).and_then(|s| s.print) {
                 self.prints.retain(|p| p.0 != print);
                 self.prints.push((print, now));
@@ -242,39 +309,32 @@ impl Wharfmen {
         let Some(ground) = self.ground.take() else {
             return Vec::new();
         };
-        let burns = |west: bool| {
-            let men = self.men.iter().enumerate();
-            men.into_iter()
-                .any(|(place, man)| is_west(place) == west && man.lit.is_some())
-        };
         let mut all: Vec<(bool, u32, Spot, bool, Look)> = Vec::new();
         for (slot, (place, man)) in (0..).zip(self.men.iter().enumerate()) {
-            let way = ground.way(place);
-            if let Some(step) = man.steps.checked_sub(1).and_then(|i| way.get(i)) {
-                let look = Look::Man {
-                    right: man.right,
-                    stride: man.walking && man.steps.is_multiple_of(2),
-                    lantern: man.walking || !burns(is_west(place)),
-                };
+            let step = man
+                .steps
+                .checked_sub(1)
+                .and_then(|i| ground.way(place).get(i));
+            if let (Some(step), Some(look)) = (step, self.looks[place]) {
                 all.push((is_west(place), slot, step.at, step.cut, look));
             }
         }
         let flame = usize::try_from(self.step).unwrap_or(0) % FLAMES;
         for ((slot, west), at) in (4..).zip([true, false]).zip(FIRES) {
-            if burns(west) {
-                all.push((west, slot, at, false, Look::Fire(flame)));
+            if self.burns(west) {
+                all.push((west, slot, at, ground.fire_cut(at), Look::Fire(flame)));
             }
         }
-        // The nearer over the farther. Two wharves' pieces never meet, so each counts its own.
+        // The nearer over the farther. Two wharves' pieces never meet, as one man at a time is
+        // at the door, so each counts its own.
         all.sort_by_key(|p| (p.0, p.2.1));
         let mut pieces = Vec::with_capacity(all.len());
         let mut below = [0, 0];
         for (west, slot, at, cut, look) in all {
             let wharf = &mut below[usize::from(west)];
-            // Every ship's first order is 3, and a ship is nearer than all of this. The fish
-            // rack's is 0, and the men of the east wharf walk before it. Their third piece is
-            // the fire, which the man it shares an order with never comes near.
-            let order = (*wharf + i32::from(!west)).min(2);
+            // Every ship's first order is 4, and a ship is nearer than all of this. The fish
+            // rack's is 0, and the men of the east wharf walk before it.
+            let order = *wharf + i32::from(!west);
             *wharf += 1;
             if let Some((picture, from)) = self.picture(at, look, cut.then_some(&ground)) {
                 pieces.push(Piece {
@@ -292,31 +352,72 @@ impl Wharfmen {
 
     /// The picture of `look` with its feet at `at` and where it lies from them, without what
     /// the things of `ground` hide; `None` when they hide all of it. One that nothing hides,
-    /// with no `ground`, is made once and kept.
+    /// with no `ground`, is made once and kept, and so is one of somebody who stays there.
     fn picture(
         &mut self,
         at: Spot,
         look: Look,
         ground: Option<&Ground>,
     ) -> Option<(Arc<Picture>, Spot)> {
-        let kept = self.kept.iter().find(|k| ground.is_none() && k.0 == look);
-        if let Some((_, picture, from)) = kept {
-            return Some((Arc::clone(picture), *from));
+        let cut_at = ground.map(|_| at);
+        let mut kept = self.kept.iter();
+        if let Some(k) = kept.find(|k| (k.look, k.cut_at) == (look, cut_at)) {
+            return Some((Arc::clone(&k.picture), k.from));
         }
-        let hidden = |x: i32, y: i32| {
-            ground.is_some_and(|g| g.hidden((at.0 + x - AROUND, at.1 + y - AROUND), at.1))
-        };
-        let paint = |c: &mut _| sprite::paint(c, (AROUND, AROUND), look, &hidden);
-        let (picture, (x, y)) = cutout((2 * AROUND, 2 * AROUND), &paint)?;
-        let made = (Arc::new(picture), (x - AROUND, y - AROUND));
-        if ground.is_none() {
-            self.kept.push((look, Arc::clone(&made.0), made.1));
+        let hidden = |x: i32, y: i32| ground.is_some_and(|g| g.hidden((at.0 + x, at.1 + y), at.1));
+        let (picture, from) = portrait(look, &hidden)?;
+        let made = (Arc::new(picture), from);
+        if cut_at.is_none() || !matches!(look, Look::Man(_, Pose::Walk(_))) {
+            self.kept.push(Kept {
+                look,
+                cut_at,
+                picture: Arc::clone(&made.0),
+                from: made.1,
+            });
         }
         Some(made)
     }
 }
 
+/// The picture of `look` without the pixels `hidden` says are covered, and where its top left
+/// lies; both are counted from his feet, or from the fire's foot. `None` when all is covered.
+pub fn portrait(look: Look, hidden: &dyn Fn(i32, i32) -> bool) -> Option<(Picture, Spot)> {
+    let covered = |x: i32, y: i32| hidden(x - AROUND, y - AROUND);
+    let paint = |c: &mut _| sprite::paint(c, (AROUND, AROUND), look, &covered);
+    let (picture, (x, y)) = cutout((2 * AROUND, 2 * AROUND), &paint)?;
+    Some((picture, (x - AROUND, y - AROUND)))
+}
+
+/// The way the man of `place` turns to look at his ship.
+fn outward(place: usize) -> Facing {
+    if is_west(place) {
+        Facing::Left
+    } else {
+        Facing::Right
+    }
+}
+
+/// The way a man turns to go from `from` to the pixel `to` beside it.
+fn turned(from: Spot, to: Spot) -> Facing {
+    match (to.0 - from.0, to.1 - from.1) {
+        (0, down) if down > 0 => Facing::Toward,
+        (0, _) => Facing::Away,
+        (right, _) if right > 0 => Facing::Right,
+        _ => Facing::Left,
+    }
+}
+
 impl Man {
+    /// How far he is into his eight steps. It follows from where he is, so that his boots come
+    /// down on the prints of the way, going home as well as going out.
+    fn stride(&self) -> usize {
+        if self.out {
+            self.steps % WALK
+        } else {
+            (WALK + 3 - self.steps % WALK) % WALK
+        }
+    }
+
     /// Puts him where he belongs with nobody watching: as far along his way of `length` steps
     /// as `call` has waited, and no nearer the door than he was; inside without a call.
     fn put(&mut self, call: Option<&Call>, length: usize) {
