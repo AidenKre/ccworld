@@ -53,8 +53,8 @@ panel or the lighthouse, never stand on open water, and be the same after a rest
 - No two skaters travel as one. The rounds of a visit are compared step by step when they are
   planned, and one who would go along with another takes the first of 36 manners in which the
   two only meet: other tents to halt and turn at, the other way about, or a longer first halt.
-  Where none will do, it is the one that keeps them apart the most. This takes at most 5 ms,
-  once in a visit.
+  Where none will do, it is the one that keeps them apart the most. This takes some 5 ms at
+  most, once in a visit and again when the ice changes during it.
 
 ## Alternatives
 
@@ -73,8 +73,8 @@ panel or the lighthouse, never stand on open water, and be the same after a rest
 A change to where labels go, or to how far a ship, its dories or its smoke reach, must be
 matched in `ui::compose::fair`; its tests look for a tent under anything in six windows. A ship
 under way passes over a tent. When a ship ties up, or sends out its first or its third dory,
-during a visit the skaters may jump to other ways. In the smallest windows with ten ships or
-more, some of them at work, the free ice is in pieces: a few tents then stand close together and
-the skaters go over the piece they come out on, where one may hide another for up to 20
-seconds. A terminal without pictures shows the tents and lanterns and no skaters. If the session
+during a visit the skaters may jump to other ways. In windows 40 or 41 rows high with
+ten ships or more the free ice is in pieces: a few tents then stand close together, and the
+skaters keep to the piece they come out on, where two may go side by side for minutes and one
+may hide another for some 20 seconds. A terminal without pictures shows the tents and lanterns and no skaters. If the session
 that met the limit is no longer among those read, the limit is not known, and there is no fair.
