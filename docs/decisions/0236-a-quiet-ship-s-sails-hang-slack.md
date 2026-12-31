@@ -19,9 +19,15 @@ long thinking are normal, so the picture may inform and must not raise an alarm.
 - The look is put on after the ships have been moved along their voyages. A ship that turns
   quiet under way goes on along its route with slack sails and no wake; one whose session ends
   while quiet sails off under full sail, as a session that has ended is not quiet.
-- Slack canvas is grey, hangs in folds and narrows downwards, where a full sail is light and
-  widens to its foot. On a mast too short for a fold to show in each sail, as in every window
+- Slack canvas is grey and hangs in folds, where a full sail is light and smooth.
+- Square sails, and the jib and spanker beside them, narrow downwards, where a full sail widens
+  to its foot. On a mast too short for a fold to show in each sail, as in every window
   today, it hangs as one cloth over the yards; sail by sail it could not be told from furled.
+- The sloop's two sails are all it has, so they keep every edge they are tied by, pixel for
+  pixel where the full sails have it, and only the loose edges give. The foresail stays on its
+  stay from masthead to bowsprit and its free corner droops to the deck, clear of the mast. The
+  mainsail stays on the gaff, the mast and the boom's end; its after edge falls in and its belly
+  sags over the boom.
 - In ice, as its prompt cache goes cold, a quiet ship keeps its slack sails.
 
 ## Alternatives
@@ -29,6 +35,8 @@ long thinking are normal, so the picture may inform and must not raise an alarm.
 - **A state of its own beside `Working`.** Every list of states would have to answer for it, and
   it would need events of its own to begin and end, a second copy of the rule.
 - **Furled or half sails.** They mean at rest, and blocked or failed.
+- **The sloop's sails cut narrower downwards too.** The foresail then lets go of its stay and
+  the mainsail of its boom, and the two read as one grey lump round the mast.
 - **Sails that go slack by degrees.** The label turns in one frame, and a ship between the two
   looks would say neither.
 - **A dimmed ship or a light.** Dim is lost at night, and a light asks for the person.
@@ -36,5 +44,6 @@ long thinking are normal, so the picture may inform and must not raise an alarm.
 ## Consequences
 
 The sprite is built again only when a ship turns quiet or shows life, as for any change of look.
-A new rig has to draw slack sails too. A ship that sails in when ccworld starts, its session
-already quiet, does so without a wake.
+A new rig has to draw slack sails too, and a change to the edges of the sloop's full sails has
+to be made to its slack ones. A ship that sails in when ccworld starts, its session already
+quiet, does so without a wake.
