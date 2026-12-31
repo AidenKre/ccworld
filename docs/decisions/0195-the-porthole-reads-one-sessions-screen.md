@@ -1,7 +1,7 @@
 # 0195. The porthole reads one session's screen, and keeps none of it
 
 Date: 2026-12-24
-Status: accepted; amended by 0233
+Status: accepted; amended by 0233 and 0240
 
 ## Context
 

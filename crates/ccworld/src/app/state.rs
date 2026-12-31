@@ -283,7 +283,7 @@ impl App {
             }
             Input::Key(key) => match self.rename.as_mut().map(|r| r.key(*key)) {
                 Some(outcome) => self.handle_rename(outcome, now_ms),
-                None if self.porthole.is_some() => self.handle_porthole(*key, term),
+                None if self.porthole.is_some() => self.handle_porthole(*key, term, now_ms),
                 None if *key == Key::CtrlC => self.quit = true,
                 None if self.settings.is_some() => self.handle_settings(*key, now_ms),
                 None if self.usage.is_some() => self.handle_usage(*key, term, now_ms),

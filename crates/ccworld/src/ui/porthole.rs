@@ -4,10 +4,12 @@
 //!
 //! A window larger than the box shows its bottom, where the prompt and a permission dialog
 //! are, or as far above it as the view was moved, and is cut on the right; the key line says
-//! what was left out.
+//! what was left out. Where the window shows an image the box shows an empty frame of its
+//! size that says so.
 //!
 //! Must not know: keys, how the screen is read, or how anything is sent.
 
+use ccworld_term::pane::IMAGE_CELL;
 use ccworld_term::{Cell, Frame, PaneCell, PaneColor, PaneStyle, Rgb, ScreenText, Style};
 
 use crate::text::{clean, truncate, width};
@@ -15,6 +17,7 @@ use crate::ui::compose::tone_rgb;
 use crate::ui::settings::{BG, clear_blocks, draw_box, put};
 use crate::ui::text::Tone;
 
+mod image;
 #[cfg(test)]
 mod tests;
 
@@ -111,9 +114,15 @@ pub fn draw(frame: &mut Frame, view: &PortholeView) -> Option<(u16, u16, u16, u1
     put(frame, x + INSET, y, &truncate(&title, inner), tone);
     let rows = usize::from(h - 3);
     let area = (x + INSET, y + 1);
-    let cut = view
-        .screen
-        .map(|s| lay_screen(frame, area, (inner, rows), view.up, s));
+    let cut = view.screen.map(|s| {
+        // Enter is the session's while typing, and does nothing after typing has stopped.
+        let label = if view.keys == Keys::Look {
+            image::ENTER_LABEL
+        } else {
+            image::TAB_LABEL
+        };
+        lay_screen(frame, area, (inner, rows), (view.up, label), s)
+    });
     if let Some(problem) = view.problem {
         let text = truncate(&clean(problem), inner);
         let left = (inner - width(&text)) / 2;
@@ -122,18 +131,31 @@ pub fn draw(frame: &mut Frame, view: &PortholeView) -> Option<(u16, u16, u16, u1
     } else if view.screen.is_none() {
         put(frame, x + INSET, y + 1, "reading the window…", Tone::Quiet);
     }
-    let (line, tone) = key_line(view, cut.unwrap_or_default());
+    let (line, tone) = key_line(view, cut.unwrap_or_default(), inner);
     put(frame, x + INSET, y + h - 2, &truncate(&line, inner), tone);
     Some((x, y, w, h))
 }
 
-/// The line under the screen.
-fn key_line(view: &PortholeView, cut: Cut) -> (String, Tone) {
-    let (mut line, tone) = match view.keys {
-        Keys::Look => (look_line(view, cut), Tone::Quiet),
-        Keys::Type => (type_line(view), Tone::Alert),
-        Keys::Stopped(why) => (format!("typing stopped: {why} · Esc to go on"), Tone::Alert),
-    };
+/// The line under the screen, `room` cells wide. Enter is named while looking only where that
+/// pushes nothing out of it.
+fn key_line(view: &PortholeView, cut: Cut, room: usize) -> (String, Tone) {
+    match view.keys {
+        Keys::Look => {
+            let line = and_cut(look_line(view, cut), cut);
+            let enter = format!("Enter goes to its tab · {line}");
+            let fits = view.screen.is_some() && width(&enter) <= room;
+            (if fits { enter } else { line }, Tone::Quiet)
+        }
+        Keys::Type => (and_cut(type_line(view), cut), Tone::Alert),
+        Keys::Stopped(why) => {
+            let line = format!("typing stopped: {why} · Esc to go on");
+            (and_cut(line, cut), Tone::Alert)
+        }
+    }
+}
+
+/// `line` with what was left out of the screen after it.
+fn and_cut(mut line: String, cut: Cut) -> String {
     let rows: Vec<String> = [(cut.above, "above"), (cut.below, "below")]
         .iter()
         .filter(|(n, _)| *n > 0)
@@ -150,7 +172,7 @@ fn key_line(view: &PortholeView, cut: Cut) -> (String, Tone) {
         let and = if rows.is_empty() { " · cut:" } else { " and" };
         line = format!("{line}{and} the right side");
     }
-    (line, tone)
+    line
 }
 
 /// Where what is typed goes. Clicks are named only for a screen they are sent to.
@@ -232,12 +254,12 @@ pub fn hidden_rows(screen: &ScreenText, shown: usize) -> usize {
 }
 
 /// Writes `rows` rows of `screen` that matter at `(x, y)`, `up` rows above the last of them,
-/// each cut to `cols` cells.
+/// each cut to `cols` cells, with its images framed and labelled with `label`.
 fn lay_screen(
     frame: &mut Frame,
     (x, y): (u16, u16),
     (cols, rows): (usize, usize),
-    up: usize,
+    (up, label): (usize, &str),
     screen: &ScreenText,
 ) -> Cut {
     let used = used_rows(screen);
@@ -259,16 +281,26 @@ fn lay_screen(
                 style: PaneStyle::default(),
             };
             let cell = row.get(i).copied().unwrap_or(blank);
-            let style = style_of(cell.style, cursor == Some(i));
+            let here = cursor == Some(i);
+            let style = if cell.ch == Some(IMAGE_CELL) {
+                image::style(here)
+            } else {
+                style_of(cell.style, here)
+            };
             let wide = row.get(i + 1).is_some_and(|next| next.ch.is_none());
             let drawn = match cell.ch {
                 // A two-cell character the box would cut in half is left blank.
                 Some(_) if wide && i + 1 == cols => Cell::Glyph { ch: ' ', style },
+                // Never drawn as it is: ccworld's own terminal would take it for an image.
+                Some(IMAGE_CELL) => Cell::Glyph { ch: ' ', style },
                 Some(ch) => Cell::Glyph { ch, style },
                 None => Cell::Covered,
             };
             frame.set(col, line, drawn);
         }
+    }
+    for found in &screen.images {
+        image::draw(frame, (x, y), (cols, start..end), found, label);
     }
     cut
 }
