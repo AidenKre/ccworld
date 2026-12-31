@@ -213,6 +213,11 @@ fn dories_and_after(name: &str) -> &'static [&'static str] {
             "world/wharfman.rs:Wharfmen::lay",
             "world/wharfman/sprite.rs:paint",
         ],
+        "wharfman-sheet" => &[
+            "gallery/wharfman/sheet.rs:frames",
+            "world/wharfman/grids.rs:SIDE",
+            "world/wharfman/sprite.rs:paint",
+        ],
         "catch-levels" => &[
             "gallery/catch.rs:frames",
             "world/catch.rs:paint_catch",

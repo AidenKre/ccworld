@@ -120,6 +120,7 @@ mod tests {
                 "owl-sheet",
                 "wharfman-errand",
                 "wharfmen-four",
+                "wharfman-sheet",
                 "catch-levels",
                 "dock-berths",
                 "ship-pictures",

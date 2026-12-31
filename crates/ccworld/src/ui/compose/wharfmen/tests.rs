@@ -17,7 +17,7 @@ const SIZE: (u16, u16) = (136, 40);
 /// Ticks in which a ship has sailed in from anywhere.
 const SAILED: u64 = 30;
 /// Ticks in which a man has walked any way, one step in two of them.
-const WALKED: u64 = 62;
+const WALKED: u64 = 64;
 
 fn session(id: &str, model: &str, activity: Activity) -> Session {
     Session {
@@ -219,6 +219,41 @@ fn a_man_at_his_place_touches_no_label_and_no_bracket() {
                 for s in sprites {
                     assert_eq!(s.clip, None, "{rows} {model} {selected:?}: {:?}", s.key);
                 }
+            }
+        }
+    }
+}
+
+/// Before the fires are lit their lanterns are out, and each man lifts his now and then, which
+/// is as far as he ever reaches.
+#[test]
+fn a_man_who_lifts_his_lantern_touches_no_label_and_no_bracket() {
+    let long = |i: usize| ["a", "b", "c", "d"][i].repeat(30);
+    for rows in 40..48 {
+        let ships: Vec<Session> = (0..4)
+            .map(|i| Session {
+                name: long(i),
+                ..asking(["a", "b", "c", "d"][i], NOW_MS - 60_000)
+            })
+            .collect();
+        let view = fleet(ships);
+        let mut rig = Rig::fresh();
+        rig.size = (136, rows);
+        rig.run(&view, SAILED);
+        for selected in [Some("a"), Some("b"), Some("c"), Some("d")] {
+            rig.selected = selected;
+            let mut shown = Vec::new();
+            // Two ticks a step: all stand, and then the men of the four berths lift theirs.
+            for step in [180, 190, 207, 224, 241] {
+                rig.tick = 2 * step;
+                let sprites = rig.run(&view, 1);
+                let slots: Vec<u32> = sprites.iter().map(|s| s.key.1).collect();
+                assert_eq!(slots, [3, 1, 0, 2], "{rows} {selected:?} {step}");
+                shown.push(sprites);
+            }
+            for (lifted, man) in shown[1..].iter().zip([2, 1, 3, 0]) {
+                let moved = (0..4).filter(|&i| lifted[i].picture != shown[0][i].picture);
+                assert_eq!(moved.collect::<Vec<_>>(), [man], "{rows} {selected:?}");
             }
         }
     }

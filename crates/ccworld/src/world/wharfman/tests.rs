@@ -91,10 +91,10 @@ fn an_answered_ship_sends_him_home_from_where_he_is_and_a_new_wait_turns_him_bac
     let calls = [None, Some(call(7, 0)), None, None];
     run(&mut men, &calls, 1, 12);
     assert_eq!(steps(&men)[1], 12);
-    assert!(men.men[1].right);
+    assert_eq!(men.men[1].facing, Facing::Right);
     run(&mut men, &NOBODY, 13, 17);
     assert_eq!(steps(&men)[1], 7);
-    assert!(!men.men[1].right, "he looks where he goes");
+    assert_eq!(men.men[1].facing, Facing::Left, "he looks where he goes");
     run(&mut men, &calls, 18, 20);
     assert_eq!(steps(&men)[1], 10);
     run(&mut men, &NOBODY, 21, 29);
@@ -115,8 +115,9 @@ fn a_man_who_stands_looks_at_the_ship() {
         Some(call(4, 0)),
     ];
     run(&mut men, &calls, 1, 60);
-    assert_eq!(steps(&men), [30, 28, 24, 23]);
-    assert_eq!(men.men.map(|m| m.right), [false, true, false, true]);
+    assert_eq!(steps(&men), [30, 29, 16, 19]);
+    let (left, right) = (Facing::Left, Facing::Right);
+    assert_eq!(men.men.map(|m| m.facing), [left, right, left, right]);
     assert_eq!(men.men.map(|m| m.walking), [false; 4]);
 }
 
@@ -128,9 +129,9 @@ fn two_men_of_one_wharf_come_out_one_after_the_other() {
         run(&mut men, &calls, step, step);
         let [west, east, far, _] = steps(&men);
         // The door of one wharf's men does not keep the other's in.
-        assert_eq!(west.min(28), east, "step {step}");
-        let behind = usize::try_from(step).unwrap().saturating_sub(6);
-        assert_eq!(far, behind.min(24), "step {step}");
+        assert_eq!(west.min(29), east, "step {step}");
+        let behind = usize::try_from(step).unwrap().saturating_sub(10);
+        assert_eq!(far, behind.min(16), "step {step}");
     }
 }
 
@@ -140,7 +141,8 @@ fn men_nobody_has_seen_are_where_the_wait_puts_them() {
         let mut men = Wharfmen::default();
         men.walk(&[Some(call(7, waited)), None, None, None], 5_000);
         assert_eq!(steps(&men), [stands, 0, 0, 0], "{waited}");
-        assert!(!men.men[0].walking && !men.men[0].right, "{waited}");
+        assert!(!men.men[0].walking, "{waited}");
+        assert_eq!(men.men[0].facing, Facing::Left, "{waited}");
         assert_eq!(men.shown(&view()).1, [], "no print of a walk nobody saw");
     }
 }
@@ -161,10 +163,10 @@ fn after_a_time_out_of_sight_the_men_are_in_their_places_at_once() {
         &[None, Some(call(2, 0)), None, Some(call(4, 900_000))],
         15 * STEP_MS,
     );
-    assert_eq!(steps(&men), [0, 15, 0, 23]);
+    assert_eq!(steps(&men), [0, 15, 0, 19]);
     // It is asked for once.
     run(&mut men, &NOBODY, 16, 16);
-    assert_eq!(steps(&men), [0, 14, 0, 22]);
+    assert_eq!(steps(&men), [0, 14, 0, 18]);
 }
 
 #[test]
@@ -195,9 +197,9 @@ fn fires(men: &mut Wharfmen) -> [bool; 2] {
 fn a_fire_is_lit_after_ten_minutes_by_a_man_who_has_arrived() {
     let mut men = at_home();
     let calls = |ms: u64| [None, Some(call(7, ms)), None, None];
-    run(&mut men, &calls(FIRE_MS), 1, 27);
+    run(&mut men, &calls(FIRE_MS), 1, 28);
     assert_eq!(fires(&mut men), [false, false], "he is still walking");
-    run(&mut men, &calls(FIRE_MS - 1), 28, 40);
+    run(&mut men, &calls(FIRE_MS - 1), 29, 40);
     assert_eq!(fires(&mut men), [false, false], "it is not time");
     men.walk(&calls(FIRE_MS), 40 * STEP_MS);
     assert_eq!(
@@ -231,12 +233,14 @@ fn one_fire_does_for_both_men_of_a_wharf() {
     );
     let pieces = men.shown(&view()).0;
     let keys: Vec<u32> = pieces.iter().map(|p| p.key.1).collect();
-    // The farthest first: the man at the back, the fire, the man in front.
-    assert_eq!(keys, [2, 4, 0]);
+    // The farthest first: the fire, then the men before it.
+    assert_eq!(keys, [4, 0, 2]);
     let orders: Vec<i32> = pieces.iter().map(|p| p.order).collect();
     assert_eq!(orders, [0, 1, 2]);
-    // Neither holds his lantern while it burns.
-    assert_eq!((pieces[0].picture.width, pieces[2].picture.width), (3, 3));
+    // They face each other over it and hold out their hands, their lanterns put away.
+    let warm = |facing| Some(Look::Man(facing, Pose::Warm));
+    let looks = [warm(Facing::Right), None, warm(Facing::Left), None];
+    assert_eq!(men.looks, looks);
 }
 
 #[test]
@@ -245,80 +249,125 @@ fn each_wharf_stacks_its_own_pieces_below_every_ship() {
     men.walk(&[1, 2, 3, 4].map(|ship| Some(call(ship, FIRE_MS))), 0);
     let pieces = men.shown(&view()).0.to_vec();
     assert_eq!(pieces.len(), 6);
-    assert!(pieces.iter().all(|p| (0..3).contains(&p.order)));
+    assert!(pieces.iter().all(|p| (0..4).contains(&p.order)));
     let mut keys: Vec<_> = pieces.iter().map(|p| p.key).collect();
     keys.sort_unstable();
     assert_eq!(keys, (0..SLOTS).map(|slot| (KEY, slot)).collect::<Vec<_>>());
     let of = |slot: u32| pieces.iter().find(|p| p.key.1 == slot).unwrap().order;
-    // East: the near man on row 0, the far one on row 1, the fire on row 2.
-    // The fish rack, which has order 0, is behind them all.
-    assert_eq!([of(1), of(3), of(5)], [1, 2, 2]);
-    assert_eq!([of(2), of(4), of(0)], [0, 1, 2]);
+    // No two pieces of a wharf share an order. The fish rack, which has order 0, is behind all
+    // of the east wharf's: the far man, the fire, the near man.
+    assert_eq!([of(3), of(5), of(1)], [1, 2, 3]);
+    assert_eq!([of(4), of(0), of(2)], [0, 1, 2]);
 }
 
 #[test]
 fn the_flames_flicker_and_a_man_who_stands_costs_nothing() {
     let mut men = Wharfmen::default();
     let still = [None, None, Some(call(3, 60_000)), None];
-    men.walk(&still, 0);
+    men.walk(&still, 5 * STEP_MS);
     men.shown(&view());
     men.walk(&still, 10 * STEP_MS);
     assert!(men.foot.is_some(), "nothing is laid out anew");
     let burning = [None, None, Some(call(3, FIRE_MS)), None];
-    let shapes: Vec<Arc<Picture>> = (11..18)
+    let shapes: Vec<Arc<Picture>> = (11..19)
         .map(|step| {
             men.walk(&burning, step * STEP_MS);
             let pieces = men.shown(&view()).0;
             Arc::clone(&pieces.iter().find(|p| p.key.1 == 4).unwrap().picture)
         })
         .collect();
-    assert!(!Arc::ptr_eq(&shapes[0], &shapes[1]) && !Arc::ptr_eq(&shapes[1], &shapes[2]));
-    // Each shape is made once, so the terminal is sent it once.
-    assert!((0..4).all(|i| Arc::ptr_eq(&shapes[i], &shapes[i + 3])));
+    assert!((0..3).all(|i| !Arc::ptr_eq(&shapes[i], &shapes[i + 1])));
+    // Each shape is made once, so the terminal is sent it once, though a pine hides a part.
+    assert!((0..4).all(|i| Arc::ptr_eq(&shapes[i], &shapes[i + 4])));
+    assert!(men.ground.as_ref().unwrap().fire_cut(FIRES[0]));
 }
 
 #[test]
-fn he_strides_every_other_step_with_his_lantern_out() {
+fn a_man_who_waits_moves_now_and_then_and_is_laid_out_anew_only_then() {
+    let mut men = Wharfmen::default();
+    let calls = [Some(call(1, 60_000)), None, None, None];
+    men.walk(&calls, 0);
+    men.shown(&view());
+    let (mut laid, mut pictures) = (Vec::new(), Vec::<Arc<Picture>>::new());
+    for step in 1..=225 {
+        men.walk(&calls, step * STEP_MS);
+        if men.foot.is_none() {
+            laid.push(step);
+        }
+        let picture = &men.shown(&view()).0[0].picture;
+        if !pictures.iter().any(|p| Arc::ptr_eq(p, picture)) {
+            pictures.push(Arc::clone(picture));
+        }
+    }
+    // Stamping, looking round and lifting his lantern, and standing again after each.
+    assert_eq!(laid, [40, 41, 42, 43, 44, 45, 115, 120, 190, 194]);
+    assert_eq!(pictures.len(), 5, "each is made once");
+}
+
+#[test]
+fn his_legs_pass_each_other_and_his_boots_stay_where_he_set_them_down() {
     let mut men = at_home();
     let calls = [None, Some(call(7, 0)), None, None];
-    let mut widths = Vec::new();
-    let mut looks: Vec<Arc<Picture>> = Vec::new();
-    for step in 1..=4 {
+    let mut looks = Vec::new();
+    for step in 1..=20 {
         run(&mut men, &calls, step, step);
-        let piece = &men.shown(&view()).0[0];
-        widths.push(piece.picture.width);
-        looks.push(Arc::clone(&piece.picture));
+        looks.push(men.looks[1].unwrap());
     }
-    // Three pixels of man, his lantern and its light.
-    assert_eq!(widths, [5; 4]);
-    assert!(!Arc::ptr_eq(&looks[0], &looks[1]));
-    assert!(Arc::ptr_eq(&looks[0], &looks[2]) && Arc::ptr_eq(&looks[1], &looks[3]));
+    let toward = |n| Look::Man(Facing::Toward, Pose::Walk(n));
+    assert_eq!(looks[..3], [toward(1), toward(2), toward(3)]);
+    for (step, look) in (1..).zip(looks).skip(3) {
+        assert_eq!(look, Look::Man(Facing::Right, Pose::Walk(step % 8)));
+    }
+    // Home again he sets his boots down on the same prints: the near one at a step of three.
+    run(&mut men, &NOBODY, 21, 21);
+    for (tick, steps_out) in (22..).zip((6..19).rev()) {
+        run(&mut men, &NOBODY, tick, tick);
+        let stride = (11 - steps_out % 8) % 8;
+        let look = Look::Man(Facing::Left, Pose::Walk(stride));
+        assert_eq!((steps(&men)[1], men.looks[1]), (steps_out, Some(look)));
+    }
+}
+
+#[test]
+fn he_shows_his_back_where_the_way_climbs() {
+    let mut men = at_home();
+    let calls = [Some(call(7, 0)), None, None, None];
+    let mut away = Vec::new();
+    for step in 1..=31 {
+        run(&mut men, &calls, step, step);
+        if men.men[0].facing == Facing::Away {
+            away.push(step);
+        }
+    }
+    assert_eq!(away, [12, 13]);
+    run(&mut men, &NOBODY, 32, 60);
+    assert_eq!(steps(&men), [1, 0, 0, 0]);
+    assert_eq!(men.men[0].facing, Facing::Away, "in at the door");
 }
 
 #[test]
 fn a_man_behind_a_tree_is_painted_without_what_it_hides() {
     let mut men = at_home();
     let calls = [None, Some(call(7, 0)), None, None];
-    let solid = |men: &mut Wharfmen| {
-        let piece = &men.shown(&view()).0[0];
-        let pixels = piece.picture.rgba.as_chunks::<4>().0;
+    let solid = |picture: &Picture| {
+        let pixels = picture.rgba.as_chunks::<4>().0;
         pixels.iter().filter(|p| p[3] == u8::MAX).count()
     };
-    let mut seen = Vec::new();
-    for step in 1..=28 {
-        run(&mut men, &calls, step, step);
-        seen.push(solid(&mut men));
-    }
     let ground = Ground::new();
-    let cut: Vec<usize> = (0..28).filter(|&i| ground.way(1)[i].cut).collect();
-    let whole = seen[27];
-    assert!(
-        !cut.is_empty() && cut.iter().any(|&i| seen[i] < whole - 1),
-        "{seen:?}"
-    );
-    for i in (0..28).filter(|i| !cut.contains(i)) {
-        assert!(seen[i] >= whole, "{i}: {seen:?}");
+    let mut hidden = Vec::new();
+    for step in 1..=29 {
+        run(&mut men, &calls, step, step);
+        let seen = solid(&men.shown(&view()).0[0].picture);
+        let look = men.looks[1].unwrap();
+        let whole = solid(&men.picture((0, 0), look, None).unwrap().0);
+        let on = ground.way(1)[steps(&men)[1] - 1];
+        assert!(seen <= whole && (on.cut || seen == whole), "step {step}");
+        if seen < whole {
+            hidden.push(step);
+        }
     }
+    // A pine and the church's tower, and the chimney by his place.
+    assert_eq!(hidden, [15, 16, 17, 18, 19, 20, 21, 28, 29]);
 }
 
 #[test]
@@ -338,7 +387,7 @@ fn the_men_and_their_prints_lie_by_the_lighthouse_in_every_window() {
         (man, prints)
     };
     let small = rel(&mut men, SIZES[0]);
-    assert_eq!(small.0, (9 - 1, 2 - 5));
+    assert_eq!(small.0, (7 - 3, 2 - 9));
     assert_ne!(small.1, []);
     for size in SIZES {
         assert_eq!(rel(&mut men, size), small, "{size:?}");
@@ -357,13 +406,14 @@ fn prints_mark_the_snow_both_ways_and_fade_as_it_falls() {
             .map(|p| (p.0 - foot.0, p.1 - foot.1, p.2))
             .collect()
     };
-    // Two pixels of print and two of snow in turn.
-    let out = [(0, 1), (1, 1), (4, 2), (5, 2)];
+    // Two pixels of print and two of snow in turn: the near boot's beside the way down from the
+    // door, the far one's a row up.
+    let out = [(1, 0), (1, 1), (2, 1), (3, 1)];
     assert_eq!(marks(&mut men), out.map(|p| (p.0, p.1, 230)));
     // Going back presses the same ones again.
     run(&mut men, &NOBODY, 7, 10);
     let back: Vec<_> = marks(&mut men).iter().map(|p| (p.0, p.1)).collect();
-    assert_eq!(back, [(0, 1), (5, 2), (4, 2), (1, 1)]);
+    assert_eq!(back, [(1, 0), (3, 1), (2, 1), (1, 1)]);
     run(&mut men, &NOBODY, 11, 12);
     for (step, strength) in [(76, 230), (87, 170), (162, 110), (237, 60)] {
         men.walk(&NOBODY, step * STEP_MS);
