@@ -58,6 +58,9 @@ pub struct QuotaHit {
     pub window: String,
     /// When it resets, in seconds since the epoch.
     pub resets_at_s: u64,
+    /// When the transcript first ran into this limit, in milliseconds since the epoch: the
+    /// person may have tried again since.
+    pub hit_ms: u64,
 }
 
 /// An API error line in a transcript.
@@ -94,6 +97,8 @@ pub struct TranscriptFacts {
     pub last_line_ms: Option<u64>,
     /// Latest API error.
     pub api_error: Option<ApiError>,
+    /// The plan limit last run into, whatever errors came after it.
+    pub last_quota: Option<QuotaHit>,
     /// Token count before the last automatic compaction.
     pub auto_compact_pre_tokens: Option<u64>,
     /// The newest compaction of either kind: (`ts_ms`, tokens before it when stated).
@@ -200,7 +205,11 @@ fn apply_assistant(
     }
     if is_true(v.get("isApiErrorMessage")) {
         if let Some(ts) = ts {
-            f.api_error = Some(api_error(&v, ts));
+            let error = api_error(&v, ts, f.last_quota.as_ref());
+            if error.quota.is_some() {
+                f.last_quota.clone_from(&error.quota);
+            }
+            f.api_error = Some(error);
         }
         cache::note_failure(f);
         return None;

@@ -105,6 +105,7 @@ fn the_plan_limit_has_no_countdown() {
     v.plan_limit = Some(crate::model::types::PlanLimit {
         window: "5h".into(),
         resets_at_s: NOW_S + 600,
+        hit_ms: NOW_MS,
     });
     let text = bar(&v, NOW_MS, BOTH);
     assert!(

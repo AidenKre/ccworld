@@ -47,6 +47,7 @@ fn a_plan_limit_is_logged_at_the_time_the_first_session_under_it_hit_it() {
     seen.plan_limit = Some(PlanLimit {
         window: "seven_day".to_owned(),
         resets_at_s: 50,
+        hit_ms: T0,
     });
     let mut log = Logbook::open(&paths, T0);
     log.note(&seen, false, T0 + 1_000);

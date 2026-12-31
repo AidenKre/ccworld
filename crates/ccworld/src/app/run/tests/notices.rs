@@ -32,6 +32,7 @@ fn a_plan_limit_notice_names_the_reset_against_the_tick_time() {
     notice.kind = NoticeKind::PlanLimit(PlanLimit {
         window: "5h".to_owned(),
         resets_at_s: START / 1000 + 3_600,
+        hit_ms: START,
     });
     app.held = vec![(notice, at)];
     app.tick(&mut src, &mut term, START).unwrap();

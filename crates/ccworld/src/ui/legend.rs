@@ -75,10 +75,13 @@ const SIGNS: [(&str, &str); 16] = [
         "tokens in each of the last eight hours",
     ),
     (
-        "sea ice",
-        "your plan limit is near; it closes in as you reach it",
+        "sea ice, then a red lamp",
+        "your plan limit: closing in as you reach it, then hit",
     ),
-    ("red lamp on the lighthouse", "the plan limit is hit"),
+    (
+        "tents on the ice",
+        "each is half an hour until the limit resets (at most eight)",
+    ),
 ];
 
 /// Whether `key` closes the box.

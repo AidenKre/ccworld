@@ -29,6 +29,7 @@ mod way_tests;
 use std::collections::BTreeMap;
 
 use super::canvas::Canvas;
+use super::extent::Rect;
 use super::fixed::{Fx, fx, mul, sin};
 use super::fleet_draw::{DrawnShip, ShipDraw};
 use super::geo::View;
@@ -159,6 +160,13 @@ impl Crews {
     /// Whether no ship has a crew.
     pub fn is_empty(&self) -> bool {
         self.crews.is_empty()
+    }
+
+    /// How many of the dories of the ship with `key`, counted from the first, hold all that are
+    /// not aboard.
+    pub fn in_use(&self, key: u64) -> usize {
+        let last = |crew: &Crew| crew.phases.iter().rposition(|p| *p != DoryPhase::Aboard);
+        self.crews.get(&key).and_then(last).map_or(0, |i| i + 1)
     }
 
     /// Moves every crew to `t_ms` and writes it into each draw's `fx.crew`. A ship wants
@@ -344,6 +352,36 @@ pub fn dory_rest_points(view: &View, water: &Water, ship: &ShipDraw) -> Vec<(i32
         .filter_map(|(_, plan)| plan.as_ref())
         .map(|p| view.to_screen(ship.x + p.off.0, ship.y + p.off.1))
         .collect()
+}
+
+/// The box of all the water the first `count` dories of `ship` row over and fish on, with the
+/// room their drift and the glow of their lanterns take; `None` where none of them has any.
+/// `water` is `view`'s own.
+pub fn dory_waters(view: &View, water: &Water, ship: &ShipDraw, count: usize) -> Option<Rect> {
+    if count == 0 {
+        return None;
+    }
+    let room = dory_margin(view);
+    let middle = view.to_screen(ship.x, ship.y);
+    let plans = plans(view, water, ship);
+    let points = plans.iter().take(count).flatten().flat_map(|plan| {
+        let spot = view.to_screen(ship.x + plan.off.0, ship.y + plan.off.1);
+        let way = match &plan.way {
+            Way::Straight => &[],
+            Way::Round(along) => &along[..],
+        };
+        [middle, spot].into_iter().chain(way.iter().copied())
+    });
+    let boxes = points.map(|at| {
+        let b = dory_box(view, at);
+        Rect {
+            x0: b.0 - room,
+            y0: b.1 - room,
+            x1: b.2 + room,
+            y1: b.3 + room,
+        }
+    });
+    boxes.reduce(Rect::union)
 }
 
 /// One dory on the water in a frame.

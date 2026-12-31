@@ -6,8 +6,12 @@
 //! Must not know: the clock, ships, sessions, files, cells.
 
 use super::super::canvas::{Backing, Canvas, Packed};
+use super::super::fair::{Stands, paint_stands};
 use super::super::layer::Layer;
 use super::super::things::racks::Rack;
+
+/// What lies over the sea: the layers in turn, the rack and what stands on the ice.
+type Over<'a> = ([&'a Layer; 2], &'a Rack, &'a Stands);
 
 /// The base picture of a scene, as it is held.
 #[derive(Debug)]
@@ -19,18 +23,12 @@ pub(super) enum Base {
 }
 
 impl Base {
-    /// Makes the base anew: `sea` with the layers of `over` laid over it in turn, and then the
-    /// rack. `frame`, which is to take the base with [`Base::put_into`] next, may be painted over. A frame
-    /// that tracks is changed for its reader only where the new base differs from the old.
-    /// `holds_sea` says that `frame` already holds `sea` pixel for pixel, so that a base held
-    /// as runs need not write it there again.
-    pub(super) fn build(
-        &mut self,
-        sea: &Packed,
-        over: ([&Layer; 2], &Rack),
-        frame: &mut Canvas,
-        holds_sea: bool,
-    ) {
+    /// Makes the base anew: `sea` with the layers of `over` laid over it in turn, then the
+    /// rack and the fair. `frame`, which is to take the base with [`Base::put_into`] next, may
+    /// be painted over. A frame that tracks is changed for its reader only where the new base
+    /// differs from the old. `holds_sea` says that `frame` already holds `sea` pixel for pixel,
+    /// so that a base held as runs need not write it there again.
+    pub(super) fn build(&mut self, sea: &Packed, over: Over, frame: &mut Canvas, holds_sea: bool) {
         match self {
             Base::Pixels(base) => compose(base, sea, over),
             Base::Runs(runs) if holds_sea => frame.rebase(runs, |frame| lay_over(frame, over)),
@@ -48,17 +46,19 @@ impl Base {
 }
 
 /// Paints `sea` on `canvas` and lays the layers of `over` on it.
-fn compose(canvas: &mut Canvas, sea: &Packed, over: ([&Layer; 2], &Rack)) {
+fn compose(canvas: &mut Canvas, sea: &Packed, over: Over) {
     sea.unpack_into(canvas);
     lay_over(canvas, over);
 }
 
-/// Lays the layers of `over` on `canvas` in turn, then the rack, unless it is a picture.
-fn lay_over(canvas: &mut Canvas, (layers, rack): ([&Layer; 2], &Rack)) {
+/// Lays the layers of `over` on `canvas` in turn, then the rack, unless it is a picture, and
+/// the fair.
+fn lay_over(canvas: &mut Canvas, (layers, rack, fair): Over) {
     for layer in layers {
         canvas.lay(layer, (0, 0));
     }
     rack.lay(canvas);
+    paint_stands(canvas, fair);
 }
 
 #[cfg(test)]

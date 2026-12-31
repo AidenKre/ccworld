@@ -89,6 +89,7 @@ fn crowded(r: &Rig, app: &mut App, src: &mut Sources, term: &mut Term) -> u64 {
             quota: Some(QuotaHit {
                 window: "five_hour".to_owned(),
                 resets_at_s: START / 1000 + 3_600,
+                hit_ms: START,
             }),
         }),
         ..TranscriptFacts::default()

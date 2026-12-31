@@ -224,6 +224,7 @@ fn a_plan_limit_is_logged_once_across_a_restart() {
         plan_limit: Some(PlanLimit {
             window: "seven_day".to_owned(),
             resets_at_s,
+            hit_ms: T0,
         }),
         ..FleetView::default()
     };

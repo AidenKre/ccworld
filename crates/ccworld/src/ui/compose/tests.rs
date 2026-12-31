@@ -360,6 +360,7 @@ fn the_plan_limit_turns_the_alarm_on() {
     v.plan_limit = Some(PlanLimit {
         window: "5h".into(),
         resets_at_s: 1_700_010_000,
+        hit_ms: NOW_MS,
     });
     assert_ne!(calm, draw(&v, None, (136, 40)));
 }

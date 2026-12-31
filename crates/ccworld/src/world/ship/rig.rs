@@ -96,21 +96,28 @@ fn fore_and_aft_slack(sp: &mut Sprite, (mx, y1, y2): (i32, i32, i32), w: i32) {
     sp.line((mx - 1, y1), (mx - w, end), WOOD);
 }
 
-/// The sloop's gaff mainsail: set in full, slack from its gaff, reefed to its lower part or
-/// furled on its boom.
+/// The sloop's gaff mainsail: set in full, slack between its spars, reefed to its lower part
+/// or furled on its boom.
 fn mainsail(sp: &mut Sprite, d: &Dims, state: Sails) {
     let m = &d.masts[0];
     let hgt = m.base - m.top;
     let foot = d.far_at(m.x) - 2;
     let w = pct(d.l, 34).max(3);
+    // The boom, under the foot in every state: without it a furled sail floats over the deck.
+    let boom = |sp: &mut Sprite| sp.line((m.x - w - 1, foot + 1), (m.x - 1, foot + 1), WOOD);
     match state {
         Sails::Set => fore_and_aft(sp, (m.x, m.top + pct(hgt, 14), foot), w),
-        Sails::Slack => fore_and_aft_slack(sp, (m.x, m.top + pct(hgt, 14), foot), w),
+        Sails::Slack => {
+            let gaff = m.top + pct(hgt, 14);
+            boom(sp);
+            slack::mainsail(sp, (m.x, gaff, foot), w);
+            sp.line((m.x - 1, gaff), (m.x - w, gaff + 2), WOOD);
+            return;
+        }
         Sails::Half => fore_and_aft(sp, (m.x, m.top + pct(hgt, 46), foot), w),
         Sails::Furled => sp.line((m.x - w, foot), (m.x - 1, foot), shade(CANVAS, 225)),
     }
-    // The boom, under the foot in every state: without it a furled sail floats over the deck.
-    sp.line((m.x - w - 1, foot + 1), (m.x - 1, foot + 1), WOOD);
+    boom(sp);
 }
 
 /// The closest another mast stands to `m`, in columns; the room its yards must share.
@@ -221,9 +228,15 @@ fn jib(sp: &mut Sprite, d: &Dims) {
     }
 }
 
-/// The jib with no wind in it: it has slid together down its stay and hangs by the foremast.
+/// The jib with no wind in it. A sloop's stays on its stay and droops from it to just above the
+/// deck; another rig's has slid together down its stay and hangs by the foremast.
 fn jib_slack(sp: &mut Sprite, d: &Dims) {
     let Some(m) = d.masts.last() else { return };
+    if d.rig == Rig::Sloop {
+        let head = (m.x + 1, m.top + pct(m.base - m.top, 15));
+        slack::foresail(sp, head, (d.tip.0 - 1, d.tip.1), d.far_at(head.0) - 1);
+        return;
+    }
     let (fh, reach) = (m.base - m.top, (d.tip.0 - m.x) / 3);
     let (top, foot) = (m.top + pct(fh, 15), m.base - pct(fh, 40));
     let down = top + (d.tip.1 - top) / 3;

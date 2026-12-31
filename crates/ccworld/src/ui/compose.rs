@@ -5,6 +5,7 @@
 
 mod afloat;
 mod bars;
+mod fair;
 mod frames;
 mod island;
 mod owls;
@@ -389,7 +390,7 @@ impl Composer {
         let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
         by_the_clock(&mut placed, view, input.now_ms);
         self.harbour.bands.note(&placed, view);
-        self.afloat.meet(scene, (&placed, &self.harbour), input);
+        self.afloat.stir(scene, (&placed, &self.harbour), input);
         let sprites = with_crews(&mut self.harbour.crews, &placed, ghosts, input.t_ms);
         let cell = scene.view().label_cell();
         let seen: Vec<bool> = placed
@@ -427,7 +428,7 @@ impl Composer {
             .begin(self.snow.is_fast(), scene.frame(), (snow_ms, size));
         self.afloat
             .take(scene.dories(), scene.rack(), scene.pieces());
-        self.afloat.fly(&pic, view, input.t_ms);
+        self.afloat.go_out(scene, input);
         let canvas = scene.frame_mut();
         let pulse = ring_age(self.pressed_ms, input.t_ms)
             .inspect(|&age| paint_pulse(canvas, &pic, lamp, age));

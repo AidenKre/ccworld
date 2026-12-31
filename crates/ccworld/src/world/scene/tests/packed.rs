@@ -3,6 +3,7 @@
 
 use super::super::super::backdrop::paint_sky_and_sea;
 use super::super::super::canvas::Canvas;
+use super::super::super::fair::{Stands, paint_stands};
 use super::super::super::fixed::fx;
 use super::super::super::geo::View;
 use super::super::{Scene, SceneInput, sea_step};
@@ -18,6 +19,7 @@ fn plain(scene: &Scene, t_ms: u64) -> (Canvas, Canvas) {
     base.lay(&scene.ice, (0, 0));
     base.lay(&scene.statics, (0, 0));
     scene.rack.lay(&mut base);
+    paint_stands(&mut base, scene.stands());
     (sea, base)
 }
 
@@ -51,6 +53,10 @@ fn the_packed_sea_and_base_equal_the_plain_pictures_at_every_size_and_step() {
                 (7_900, 600),
                 (8_100, 1_000),
             ];
+            scene.set_fair(&Stands {
+                tents: vec![((4, 32), 0), ((view.w - 8, 28), 1)],
+                lights: vec![(40, 50), (0, 60)],
+            });
             for (t_ms, ice) in frames.into_iter().chain([(12_000, 200), (30_000, 0)]) {
                 scene.paint(&at(t_ms, ice));
                 let (_, base) = plain(&scene, t_ms);

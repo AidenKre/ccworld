@@ -21,6 +21,7 @@ fn limit() -> PlanLimit {
     PlanLimit {
         window: "5h".into(),
         resets_at_s: 1_700_010_000,
+        hit_ms: NOW_MS,
     }
 }
 

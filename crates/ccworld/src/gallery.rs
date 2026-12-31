@@ -21,6 +21,7 @@ mod docks;
 mod dory;
 mod entries;
 mod everything;
+mod fair;
 mod fleet_draw;
 mod font;
 mod frost;

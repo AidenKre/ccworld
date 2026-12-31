@@ -91,6 +91,7 @@ fn the_top_bar_windows_and_the_plan_limit_follow_the_setting() {
     let limit = PlanLimit {
         window: "5h".into(),
         resets_at_s: AT_1305,
+        hit_ms: NOW_MS,
     };
     let bar = words(&top_bar(&view_with(None, Some(limit)), NOW_MS, twelve()));
     assert!(bar.starts_with("plan limit · resets 1:05 PM"), "{bar}");
@@ -116,6 +117,7 @@ fn the_plan_limit_notification_follows_the_setting() {
         kind: NoticeKind::PlanLimit(PlanLimit {
             window: "5h".into(),
             resets_at_s: AT_1305,
+            hit_ms: NOW_MS,
         }),
         session_id: None,
         pid: None,

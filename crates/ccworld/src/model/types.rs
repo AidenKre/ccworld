@@ -263,6 +263,8 @@ pub struct PlanLimit {
     pub window: String,
     /// When it resets, in seconds since the epoch.
     pub resets_at_s: u64,
+    /// When it was first hit, in milliseconds since the epoch.
+    pub hit_ms: u64,
 }
 
 /// What the UI draws: the fleet at one instant.

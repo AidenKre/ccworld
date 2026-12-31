@@ -238,6 +238,30 @@ fn the_plan_limit_is_the_latest_reset_and_outlives_its_session() {
 }
 
 #[test]
+fn the_plan_limit_was_hit_when_the_first_session_ran_into_one() {
+    let (near, far) = (START / 1000 + 50, START / 1000 + 100);
+    // Whichever session holds the later reset, and whichever of the two was read first.
+    for (a, b, reset) in [
+        (quota(START - 9, near), quota(START - 2, far), far),
+        (quota(START - 2, far), quota(START - 9, near), far),
+        (quota(START - 9, far), quota(START - 2, near), far),
+        (quota(START - 2, near), quota(START - 9, near), near),
+    ] {
+        let mut f = fleet();
+        let files = [file("a", 1, true, 1), file("b", 2, true, 2)];
+        let mut s = snap(START, &files, vec![]);
+        s.transcripts.insert("a".to_owned(), a);
+        s.transcripts.insert("b".to_owned(), b);
+        f.update(&s);
+        let limit = f.view(START).plan_limit.unwrap();
+        assert_eq!((limit.resets_at_s, limit.hit_ms), (reset, START - 9));
+        // It is kept when the sessions are gone.
+        f.update(&snap(START + 1, &[], vec![]));
+        assert_eq!(f.view(START + 1).plan_limit, Some(limit));
+    }
+}
+
+#[test]
 fn the_view_carries_the_latest_compaction() {
     let mut f = fleet();
     let files = [file("a", 1, true, 1), file("b", 2, true, 1)];

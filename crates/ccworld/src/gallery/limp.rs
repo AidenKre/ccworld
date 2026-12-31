@@ -45,7 +45,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 end. Then each shows life again, db first. The other ships are blocked, \
                 burning, finished, anchored and waiting on background work.",
             check: &[
-                "a quiet ship's sails hang dull and narrow from their yards and the water behind it is dark",
+                "a quiet ship's sails hang dull and heavy from their spars and the water behind it is dark",
                 "the sails go slack in the frame the label turns to quiet, and stand full with a wake in the frame the rate is back",
                 "a quiet ship is told at a glance from api, under full sail, and from the furled and half-set ships",
                 "a quiet ship stays where it was and keeps bobbing, and no other ship changes",
@@ -62,8 +62,9 @@ pub(crate) fn entries() -> Vec<Entry> {
                 and left, under full sail, then with slack sails, then under full sail again: \
                 large above, and at the size a window shows them in the lowest row.",
             check: &[
-                "each slack sail hangs from its spar in folds, longest by the mast",
-                "the jib hangs by the foremast and the bowsprit stands bare",
+                "each slack sail of the ship and the brig hangs from its spar in folds, longest by the mast, and their jib hangs by the foremast with the bowsprit bare",
+                "the sloop's foresail stays on its stay from masthead to bowsprit, its free corner drooping to the deck before the mast",
+                "the sloop's mainsail stays on gaff, mast and boom's end, its loose edge falling in and its belly over the boom",
                 "sea shows between the slack sails, and the masts, yards and hull are the same",
                 "the wake and the foam at the bow are there only under full sail",
                 "a ship facing left is the mirror of one facing right",

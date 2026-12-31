@@ -195,6 +195,7 @@ fn top_bar_plan_limit_and_hidden_count() {
     v.plan_limit = Some(PlanLimit {
         window: "5h".into(),
         resets_at_s: AT_1305,
+        hit_ms: NOW_MS,
     });
     v.hidden = (0..3).map(|i| format!("h{i}")).collect();
     let bar = top_bar(&v, NOW_MS, LocalTime::utc());
@@ -402,6 +403,7 @@ fn notice_text_each_kind() {
     let limit = PlanLimit {
         window: "5h".into(),
         resets_at_s: AT_1305,
+        hit_ms: NOW_MS,
     };
     let capped = notice(NoticeKind::PlanLimit(limit), None);
     assert_eq!(

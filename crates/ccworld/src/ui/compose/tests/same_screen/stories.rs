@@ -193,6 +193,7 @@ fn the_screen_holds_while_the_sea_freezes_thaws_and_the_alarm_sounds() {
     r.view.plan_limit = Some(PlanLimit {
         window: "5h".to_owned(),
         resets_at_s: 1_700_010_000,
+        hit_ms: NOW_MS,
     });
     r.run(3);
     r.view.plan_limit = None;
@@ -246,6 +247,7 @@ fn the_screen_holds_as_snow_reaches_the_keepers_shaded_answer() {
     r.view.plan_limit = Some(PlanLimit {
         window: "5h".to_owned(),
         resets_at_s: 1_700_010_000,
+        hit_ms: NOW_MS,
     });
     r.run(1);
     assert!(r.composer.ice_shown() > 0);
@@ -385,4 +387,54 @@ fn the_screen_holds_while_men_walk_the_snow() {
 fn the_screen_holds_while_men_walk_the_snow_where_blocks_are_taken_back() {
     let tally = men_ashore(LARGE);
     assert!(tally.patches >= 40 && tally.blocks >= 60, "{tally:?}");
+}
+
+/// A fair opens on the ice, its skaters come out, a tent comes down, ships tie up on the
+/// places of the tents and the limit ends, over a resize and a time out of sight, on a terminal that lays
+/// pictures over its cells.
+fn fair_held(size: (u16, u16)) -> Tally {
+    let ship = |id: &str| session(id, id, Activity::Anchored { since_ms: NOW_MS });
+    let limit = PlanLimit {
+        window: "5h".to_owned(),
+        // The ice takes four seconds to grow in: two tents a second later, and one from two
+        // seconds after that on.
+        resets_at_s: (NOW_MS + T0) / 1000 + 1_800 + 60 + 7,
+        hit_ms: NOW_MS + T0 - 600_000 + 5_000,
+    };
+    let mut r = Rig::new(size, view(vec![ship("a")]));
+    r.all(|c| c.set_pictures(true));
+    r.view.plan_limit = Some(limit.clone());
+    let tents = |r: &Rig| r.composer.tents_up();
+    let mut stood = Vec::new();
+    for _ in 0..40 {
+        r.run(1);
+        stood.push(tents(&r));
+    }
+    stood.dedup();
+    assert_eq!(stood, [0, 2, 1], "{size:?}");
+    r.size = if size == SMALL { LARGE } else { SMALL };
+    r.run(2);
+    r.size = size;
+    let many = (0..9).map(|i| ship(&format!("s{i}"))).collect();
+    r.view = view(many);
+    r.view.plan_limit = Some(limit);
+    r.run(6);
+    r.hidden_for(40, |_| ());
+    assert_eq!(tents(&r), 1);
+    r.view.plan_limit = None;
+    r.run(4);
+    assert_eq!(tents(&r), 0);
+    r.tally
+}
+
+#[test]
+fn the_screen_holds_while_a_fair_stands_on_the_ice() {
+    let tally = fair_held(SMALL);
+    assert!(tally.patches >= 40 && tally.dories >= 60, "{tally:?}");
+}
+
+#[test]
+fn the_screen_holds_while_a_fair_stands_where_blocks_are_taken_back() {
+    let tally = fair_held(LARGE);
+    assert!(tally.patches >= 40 && tally.blocks >= 40, "{tally:?}");
 }

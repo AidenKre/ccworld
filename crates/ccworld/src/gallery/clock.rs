@@ -70,6 +70,7 @@ fn fleet(limit: bool) -> FleetView {
         plan_limit: limit.then(|| PlanLimit {
             window: "5h".to_string(),
             resets_at_s: FIVE_HOUR_RESET_S,
+            hit_ms: 0,
         }),
         ..view_of(
             vec![working(0, "api", 3_120), working(1, "web", 2_460)],

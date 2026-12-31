@@ -85,6 +85,7 @@ fn a_notice_never_overwrites_the_bar() {
     v.plan_limit = Some(PlanLimit {
         window: "five_hour".into(),
         resets_at_s: AT_1305,
+        hit_ms: NOW_MS,
     });
     let grid = draw(&v, None, &[NO_HOOKS.to_string()]);
     let row = row_text(&grid, 0);

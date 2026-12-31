@@ -119,6 +119,7 @@ fn limited(resets_at_s: u64, now_ms: u64) -> (Tracker, Vec<Transition>) {
             quota: Some(QuotaHit {
                 window: "seven_day".to_owned(),
                 resets_at_s,
+                hit_ms: 1000,
             }),
         }),
         ..TranscriptFacts::default()
@@ -146,6 +147,7 @@ fn a_reset_time_past_the_clock_holds_the_limit_without_overflow() {
     let limit = PlanLimit {
         window: "seven_day".to_owned(),
         resets_at_s: u64::MAX,
+        hit_ms: 1000,
     };
     assert_eq!(t.plan_limit(), Some(&limit));
     assert_eq!(

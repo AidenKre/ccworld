@@ -262,6 +262,7 @@ looks.
 | Animations | gallery: compaction-sweep | R19, R32 | src/gallery/sweep.rs::the_ship_changes_through_the_sweep_and_then_holds_its_new_ports; src/gallery/pins.rs::compaction_sweep | generator |
 | Animations | gallery: dories | R18 | src/gallery/dory.rs::the_dories_are_drawn_while_moored_and_gone_while_sailing; src/gallery/pins.rs::dories | generator |
 | Animations | gallery: catch-levels | R18 | src/gallery/catch.rs::four_ships_stand_at_levels_zero_to_three_and_one_has_dories; src/gallery/pins.rs::catch_levels | generator |
+| Animations | gallery: frost-fair, frost-fair-204x60 | ADR239 | src/gallery/fair.rs::the_story_opens_with_bare_ice_loses_a_tent_at_each_cut_and_ends_on_open_water; src/gallery/pins.rs::frost_fair | generator |
 | Animations | gallery: harbour-everything | R31, R32 | src/gallery/everything.rs::the_harbour_shows_every_state, eight_seconds_of_frames_that_move; src/gallery/pins.rs::harbour_everything | generator |
 | Animations | gallery GIFs are the same every run | - | src/gallery/tests.rs::write_entries_writes_a_gif_per_entry_and_the_page_the_same_every_time | generator |
 | Animations | snow changes every 0.8 s, only on land | R39 | src/world/scene/tests.rs::the_snow_steps_every_0_8_s_a_whole_number_of_times_a_clock_period; src/world/shore/tests.rs::snow_covers_the_land_and_only_the_land | animation |

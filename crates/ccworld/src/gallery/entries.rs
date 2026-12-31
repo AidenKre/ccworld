@@ -40,6 +40,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::dory::entries());
     all.extend(super::owl::entries());
     all.extend(super::wharfman::entries());
+    all.extend(super::fair::entries());
     all.extend(super::catch::entries());
     all.extend(super::docks::entries());
     all.extend(super::pictures::entries());
@@ -121,6 +122,8 @@ mod tests {
                 "wharfman-errand",
                 "wharfmen-four",
                 "wharfman-sheet",
+                "frost-fair",
+                "frost-fair-204x60",
                 "catch-levels",
                 "dock-berths",
                 "ship-pictures",

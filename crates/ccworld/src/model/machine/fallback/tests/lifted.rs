@@ -37,6 +37,7 @@ fn quota_hit(ts_ms: u64, window: &str, resets_at_s: u64) -> TranscriptFacts {
             quota: Some(QuotaHit {
                 window: window.to_owned(),
                 resets_at_s,
+                hit_ms: ts_ms,
             }),
         }),
         ..TranscriptFacts::default()
@@ -82,6 +83,7 @@ fn a_new_limit_after_one_lifted_is_reported_and_limits_again() {
     let second = PlanLimit {
         window: "seven_day".to_owned(),
         resets_at_s: 400,
+        hit_ms: 150_000,
     };
     assert_eq!(
         out,
@@ -118,6 +120,7 @@ fn a_later_limit_while_limited_moves_the_reset() {
     let weekly = PlanLimit {
         window: "seven_day".to_owned(),
         resets_at_s: 400,
+        hit_ms: 40_000,
     };
     assert_eq!(out.len(), 2);
     assert_eq!(

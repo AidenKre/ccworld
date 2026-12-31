@@ -127,9 +127,17 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
             "gallery/limp.rs:harbour",
             "ui/ships/slack.rs:slacken",
             "world/ship/slack.rs:hang",
+            "world/ship/slack.rs:foresail",
+            "world/ship/slack.rs:mainsail",
             COMPOSE,
         ],
-        "limp-sails-close" => &["gallery/limp.rs:close", FLEET, "world/ship/slack.rs:hang"],
+        "limp-sails-close" => &[
+            "gallery/limp.rs:close",
+            FLEET,
+            "world/ship/slack.rs:hang",
+            "world/ship/slack.rs:foresail",
+            "world/ship/slack.rs:mainsail",
+        ],
         "scene-tick" => &["gallery/scene.rs:tick", "world/scene.rs:Scene::paint"],
         "scene-alarm" => &[
             "gallery/scene.rs:alarm",
@@ -217,6 +225,18 @@ fn dories_and_after(name: &str) -> &'static [&'static str] {
             "gallery/wharfman/sheet.rs:frames",
             "world/wharfman/grids.rs:SIDE",
             "world/wharfman/sprite.rs:paint",
+        ],
+        "frost-fair" => &[
+            "gallery/fair.rs:whole",
+            "world/fair.rs:Season::at",
+            "world/fair/ways.rs:Ways::round",
+            "world/fair/sprite.rs:paint_tent",
+            "world/fair/sprite.rs:paint_skater",
+        ],
+        "frost-fair-204x60" => &[
+            "gallery/fair.rs:crowded",
+            "world/fair/ground.rs:tents",
+            "world/fair/sprite.rs:paint_tent",
         ],
         "catch-levels" => &[
             "gallery/catch.rs:frames",

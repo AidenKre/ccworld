@@ -87,7 +87,7 @@ impl Water {
 
     /// Whether any pixel of the inclusive box (left, top, right, bottom) is covered, or lies
     /// off the kept rows or the picture's sides. An empty box is not covered.
-    pub(super) fn covered(&self, (x0, y0, x1, y1): (i32, i32, i32, i32)) -> bool {
+    pub fn covered(&self, (x0, y0, x1, y1): (i32, i32, i32, i32)) -> bool {
         if x0 > x1 || y0 > y1 {
             return false;
         }
